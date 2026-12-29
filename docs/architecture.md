@@ -209,7 +209,7 @@ server's address), so the server, the agent and `wmanager-sign` read a statement
 | the payload: `Provision.ps1`, `Update-Packages.ps1`, `Invoke-*.ps1`, `Notify-User.ps1`, `Show-RestartNotice.ps1`, `Restore-Backup.ps1`, `lib/`, `lang/` | provisioning, the scheduled tasks' scripts, the notices to the user, restoring a backup, the library of functions, the computer's ten languages |
 | `library/` | the library's scripts for the computers (`actions/`, `once/`), as a Go package the server and `wmanager-sign` read (the job values' rules through `verify`) |
 | `server/servertest`, `trials/` | a test server for the agent's and `wmanager-sign`'s tests; the trials' program (`trials/cmd/wmtrial`) |
-| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `oui` (the IEEE's lists) |
+| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `release-tag-signers`, `oui` (the IEEE's lists) |
 | `tests/` | Pester tests of the payload, CI's checks (`tests/ci`), the test VMs (`tests/vm`), trials |
 | `examples/` | the self-hosting kit (`selfhosted/`), Grafana's dashboard and alerts, a sample package list |
 
@@ -839,8 +839,9 @@ while the viewer and the device it runs on are sound.
     that Authenticode can't sign: `SHA256SUMS.sig`, a raw signature with the release certificate's key (decided
     2026-11-30, [Releases](releases.md)).
   - The release key also signs the Windows exe files with Authenticode.
-  - The build is reproducible: the maintainer signs a release only after building it again and getting the same
-    files.
+  - The build is reproducible (the build image by its digest, its Debian packages by a snapshot): the maintainer
+    signs a release only after building it again and getting the same files, and only of a tag signed by a key of
+    `tools/release-tag-signers`, on `main`.
 - **The company's state names the version** with the SHA-256 of its files. A group may have its own version (a pilot
   group first), and going back is naming the older version. `wmanager-sign` checks the hashes against the release's
   signed `SHA256SUMS` before signing.

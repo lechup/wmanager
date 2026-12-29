@@ -5,8 +5,9 @@
 # refuses once a byte changes; then the self-hosting kit fetching that agent (selfhosted.sh agent, from the release
 # here through file://), and refusing one that doesn't match its SHA256SUMS. Also signed with a key on a token
 # (check-release-token.sh, a SoftHSM one), and the draft's mode publishing exactly the files signed (a stand-in for
-# gh: tests/ci/fake-gh).
-# Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, unzip, curl)
+# gh: tests/ci/fake-gh), of a tag signed by a key of tools/release-tag-signers only (a throwaway one here).
+# Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, unzip, curl, ssh-keygen; gpg
+# for the OpenPGP-signed tag's check)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -25,7 +26,11 @@ for _ in $(seq 1 100); do [[ -s $work/tsa/url ]] && break; sleep 0.1; done
 [[ -s $work/tsa/url ]] || { echo "ERROR: the test's timestamp service didn't start" >&2; exit 1; }
 tsa_url=$(cat "$work/tsa/url")
 git clone -q --no-local "$root" "$work/repo"
-git -C "$work/repo" -c user.name=ci -c user.email=ci@example.test tag "$tag"
+# The tag signed, as a release's must be (git tag -s, an SSH key: a throwaway one, the maintainer's in its place)
+ssh-keygen -q -t ed25519 -N '' -C 'ci tag key' -f "$work/tagkey"
+ssh-keygen -q -t ed25519 -N '' -C 'another key' -f "$work/otherkey"
+tagger=(-c user.name=ci -c user.email=ci@example.test -c gpg.format=ssh)
+git -C "$work/repo" "${tagger[@]}" -c user.signingkey="$work/tagkey" tag -s -m "$tag" "$tag"
 rel=$work/releases/$tag
 "$work/repo/tools/build-release.sh" "$tag" "$work/unsigned" > "$work/build.txt"
 "$work/repo/tools/build-release.sh" "$tag" "$work/again" > "$work/build2.txt"
@@ -204,6 +209,9 @@ signer=$work/signer
 git init -q --bare "$work/origin.git"
 git -C "$work/repo" push -q "$work/origin.git" HEAD:refs/heads/main "refs/tags/$tag"
 git clone -q "$work/origin.git" "$signer"
+signers=$signer/tools/release-tag-signers
+cp "$signers" "$work/signers.empty"
+printf 'ci namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$work/tagkey.pub")" >> "$signers"
 cat > "$signer/tools/build-release.sh" <<EOF
 #!/usr/bin/env bash
 # check-release.sh's stand-in: the build made above, of the tag
@@ -249,10 +257,10 @@ if publish > nodraft.txt 2>&1; then
 elif grep -q "is not a draft release" nodraft.txt; then ok "only a draft is signed"
 else fail "a release that isn't a draft: $(cat nodraft.txt)"; fi
 # A tag on a commit that isn't on origin's main (pushed by whoever holds the repository's token, with a release.yml
-# of its own) stops before anything is built; the one on main says which commit it signs
+# of its own) stops before anything is built, signed as it may be; the one on main says which commit it signs
 side_tag=v0.0.1-side
-git -C "$work/repo" tag "$side_tag" "$(git -C "$work/repo" -c user.name=ci -c user.email=ci@example.test commit-tree -p HEAD \
-    -m 'not on main' 'HEAD^{tree}')"
+git -C "$work/repo" "${tagger[@]}" -c user.signingkey="$work/tagkey" tag -s -m "$side_tag" "$side_tag" \
+    "$(git -C "$work/repo" -c user.name=ci -c user.email=ci@example.test commit-tree -p HEAD -m 'not on main' 'HEAD^{tree}')"
 git -C "$work/repo" push -q "$work/origin.git" "refs/tags/$side_tag"
 draft
 echo "$side_tag" > "$work/gh/tag"
@@ -265,6 +273,46 @@ else
 fi
 grep -q "^Signing $tag = $(git -C "$work/repo" rev-parse "$tag^{commit}"): " publish.txt &&
     ok "the commit signed is said" || fail "no commit said: $(cat publish.txt)"
+grep -q "^The tag's signature: Good \"git\" signature for ci with ED25519 key SHA256:" publish.txt &&
+    ok "the tag's signer is said" || fail "no tag signer said: $(cat publish.txt)"
+# Releases come from signed tags only (decided 2026-12-29): on main, a tag that isn't signed by a key of
+# tools/release-tag-signers stops before anything is built: a lightweight one, an annotated one without a signature,
+# one signed by another SSH key, one signed with OpenPGP (whatever keys this computer's keyring trusts)
+refused() {   # <tag> <what> <the refusal's words>
+    draft
+    echo "$1" > "$work/gh/tag"
+    if publish "$1" > refused.txt 2>&1; then
+        fail "$2 signed: $(cat refused.txt)"
+    elif grep -qF -- "$3" refused.txt && ! grep -q 'Built again here' refused.txt; then
+        ok "$2 is refused before anything is built"
+    else
+        fail "$2: $(cat refused.txt)"
+    fi
+}
+git -C "$work/repo" tag v0.0.2-light
+git -C "$work/repo" "${tagger[@]}" tag -a -m v0.0.3-unsigned v0.0.3-unsigned
+git -C "$work/repo" "${tagger[@]}" -c user.signingkey="$work/otherkey" tag -s -m v0.0.4-other v0.0.4-other
+git -C "$work/repo" push -q "$work/origin.git" refs/tags/v0.0.2-light refs/tags/v0.0.3-unsigned refs/tags/v0.0.4-other
+refused v0.0.2-light "a lightweight tag" "is a lightweight tag, not a signed one"
+refused v0.0.3-unsigned "a tag without a signature" "isn't signed by a key of tools/release-tag-signers"
+refused v0.0.4-other "a tag signed by another key" "isn't signed by a key of tools/release-tag-signers"
+if command -v gpg > /dev/null; then
+    export GNUPGHOME=$work/gnupg
+    mkdir -m 700 "$GNUPGHOME"
+    gpg -q --batch --passphrase '' --quick-gen-key 'ci <ci@example.test>' ed25519 sign never 2> /dev/null
+    git -C "$work/repo" -c user.name=ci -c user.email=ci@example.test -c gpg.format=openpgp \
+        -c user.signingkey=ci@example.test tag -s -m v0.0.5-pgp v0.0.5-pgp
+    git -C "$work/repo" push -q "$work/origin.git" refs/tags/v0.0.5-pgp
+    refused v0.0.5-pgp "a tag signed with OpenPGP (a key the keyring trusts)" "isn't signed by a key of tools/release-tag-signers"
+    gpgconf --kill gpg-agent 2> /dev/null || true
+    unset GNUPGHOME
+else
+    [[ -n ${CI:-} ]] && fail "gpg missing in CI: the OpenPGP-signed tag untried" || echo "skip  an OpenPGP-signed tag (no gpg)"
+fi
+# With no key in the file, as the repository starts: no release at all
+cp "$signers" "$work/signers.ci" && cp "$work/signers.empty" "$signers"
+refused "$tag" "a release while tools/release-tag-signers holds no key" "no key in tools/release-tag-signers"
+cp "$work/signers.ci" "$signers"
 
 # Without a key: nothing signed
 WMANAGER_RELEASE_CERT= WMANAGER_RELEASE_KEY= "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$work/nokey" > nokey.txt 2>&1 &&

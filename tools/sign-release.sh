@@ -3,8 +3,9 @@
 # to GitHub; docs/releases.md).
 #
 # Usage:
-#   tools/sign-release.sh <tag>                  the draft release CI built for the tag: its unsigned files downloaded,
-#                                                built again here and compared byte for byte, signed; then every file
+#   tools/sign-release.sh <tag>                  the draft release CI built for the tag (a tag signed by a key of
+#                                                tools/release-tag-signers, on origin's main): its unsigned files
+#                                                downloaded, built again here and compared byte for byte, signed; then every file
 #                                                of the release uploaded from here, anything else in the draft deleted,
 #                                                the draft checked to be exactly these files, the release published, and
 #                                                what it then offers downloaded and checked again (not the same: made a
@@ -34,7 +35,8 @@
 #   SHA256SUMS.sig                          SHA256SUMS signed with the release key: a raw signature of its SHA-256,
 #                                           ECDSA or RSA PKCS #1 v1.5 (openssl dgst -sha256 -sign), which the agent and
 #                                           wmanager-sign check with the certificate's public key (verify.VerifyRelease)
-# Needs git, docker, sha256sum, cmp, osslsigncode, openssl, go, and gh for a draft release.
+# Needs git, docker, sha256sum, cmp, osslsigncode, openssl, go, and gh and ssh-keygen (OpenSSH 8.2 or later) for a
+# draft release.
 set -euo pipefail
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -50,7 +52,11 @@ programs=(wmanager-agent.exe wmanager-sign.exe)
 files=("wmanager-$tag.zip" "wmanager-server-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64)
 
 if [[ $# -eq 1 ]]; then
-    command -v gh >/dev/null || die "gh not found"
+    for c in gh ssh-keygen; do command -v "$c" >/dev/null || die "$c not found"; done
+    # The keys that may sign a release's tag: this checkout's file (changed in a pull request), not the tag's
+    signers=$root/tools/release-tag-signers
+    grep -Eq '^[[:space:]]*[^#[:space:]]' "$signers" 2>/dev/null ||
+        die "no key in tools/release-tag-signers: a release's tag must be signed, and no key may sign one yet (docs/releases.md, \"Signed tags\")"
     repo=${WMANAGER_RELEASE_REPO:-}
     if [[ -z $repo ]]; then
         origin=$(git -C "$root" remote get-url origin) || die "no origin here: name the repository, WMANAGER_RELEASE_REPO=owner/name"
@@ -69,6 +75,16 @@ if [[ $# -eq 1 ]]; then
     git -C "$root" fetch -q --tags origin refs/heads/main:refs/remotes/origin/main ||
         die "couldn't fetch origin's tags and main (above): a tag that differs from the one here, or a main rewritten?"
     commit=$(git -C "$root" rev-parse -q --verify "refs/tags/$tag^{commit}") || die "tag $tag not found"
+    # Only a tag signed by a key of the file (decided 2026-12-29): an SSH signature (git tag -s, gpg.format=ssh),
+    # checked by ssh-keygen against the file; an OpenPGP or X.509 one is never taken (their programs replaced by
+    # false), whatever keys this computer's own keyrings hold
+    [[ $(git -C "$root" cat-file -t "refs/tags/$tag") == tag ]] ||
+        die "$tag is a lightweight tag, not a signed one (git tag -s): nothing built or signed"
+    signed=$(git -C "$root" -c gpg.ssh.allowedSignersFile="$signers" -c gpg.ssh.program=ssh-keygen \
+        -c gpg.openpgp.program=false -c gpg.x509.program=false verify-tag "refs/tags/$tag" 2>&1) ||
+        die "$tag isn't signed by a key of tools/release-tag-signers: nothing built or signed
+$signed"
+    echo "The tag's signature: $(grep -m1 '^Good' <<< "$signed")"
     git -C "$root" merge-base --is-ancestor "$commit" refs/remotes/origin/main ||
         die "$tag ($commit) is not on origin's main: nothing built or signed"
     echo "Signing $tag = $commit: $(git -C "$root" log -1 --format='%s (%an, %ad)' --date=short "$commit")"

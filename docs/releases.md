@@ -28,13 +28,26 @@ ZIP and the Linux program too, which Authenticode can't.
 
 `tools/build-release.sh <tag> <folder>` builds the files, unsigned, from the tag's own files (`git archive`). The
 programs are built in the image `tools/release-image` names, pinned by its digest (Go, and for `wmanager-sign` on
-Linux its C toolchain and libfido2), with no paths, build id or VCS stamp; `wmanager-sign` gets the tag as its version
+Linux its C toolchain), with libfido2-dev and the packages apt pulls in with it installed from the Debian snapshot
+the same file names (`debian-snapshot=`, snapshot.debian.org, in the image's own suite: bookworm for
+`golang:…-bookworm`), not from the live mirrors, which can move between CI's build and the maintainer's; no paths,
+build id or VCS stamp; `wmanager-sign` gets the tag as its version
 (`-X github.com/lechup/wmanager/sign/internal/app.Version=<tag>`: its `update` refuses a release older than the newest
 installed), the tag being the one both builds are given; the two ZIPs have the tagged commit's times and fixed
 permissions and order. So CI's build and the maintainer's are the same, byte for byte, and the maintainer signs only
 what they built themselves too. A new Go version replaces the line in `tools/release-image` (with the server's
 Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a release twice and compares on every change,
 and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
+
+The snapshot is moved by hand: Dependabot doesn't read `tools/release-image` (its proposal of a new golang for
+`server/Dockerfile` fails `tests/ci/check-pins.sh` until the file follows). With a new image, in the same pull
+request, `debian-snapshot=` becomes a time after that image was built: its creation time (`docker image inspect -f
+'{{.Created}}' <image>`, or the registry's config of it), rounded up to the next midnight, UTC, as
+`YYYYMMDDT000000Z` (snapshot.debian.org serves the last snapshot before a time). A snapshot older than the image
+could hold older packages than the image's, which apt won't take. Between new images it is moved alone to take
+Debian's fixes of libfido2, OpenSSL and the like into `wmanager-sign-linux-amd64`, before a tag, never between a tag
+and its signing. A tag rebuilds the same as long as the checkout's `tools/release-image` is the tag's, the snapshot
+service keeping every snapshot; when it can't be reached the build stops (no fallback to the live mirrors).
 
 ## Releasing
 
@@ -50,10 +63,10 @@ and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
    (`server/internal/compliance/windows.json`, v1.2), checked by hand against Microsoft's release information with
    its `checked` date.
 
-1. After the changes are merged, tag `main` and push the tag:
+1. After the changes are merged, tag `main` with a signed tag ([Signed tags](#signed-tags)) and push it:
 
    ```bash
-   git tag v2.0.0 && git push origin v2.0.0
+   git tag -s -m v2.0.0 v2.0.0 && git push origin v2.0.0
    ```
 
    The `release` workflow checks the tag is on `main`, builds the files and puts them, unsigned, in a **draft**
@@ -71,12 +84,13 @@ and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
    ```
 
    It downloads the draft's files, builds them again from the tag here and compares them byte for byte (nothing is
-   signed when one differs: the build isn't reproducible, or CI built something else). It builds only a tag on
-   origin's `main` (the workflow's own check is in the tagged commit's `release.yml`, which whoever pushes a tag
-   writes), takes `main` from origin only as a fast-forward of the one here, and says which commit it signs (its
-   hash, subject, author and date): compare it with the one you tagged. Then it signs the programs
-   with Authenticode, writes `release-certificate.cer`, `SHA256SUMS` and `SHA256SUMS.sig`, and checks the result as
-   the agent will (`tools/checkrelease`). It uploads every file of the release from here, the ZIPs and the Linux
+   signed when one differs: the build isn't reproducible, or CI built something else). It builds only a tag signed
+   by a key of `tools/release-tag-signers` (`git verify-tag`; it says which key signed it) on origin's `main` (the
+   workflow's own check is in the tagged commit's `release.yml`, which whoever pushes a tag writes), takes `main`
+   from origin only as a fast-forward of the one here, and says which commit it signs (its hash, subject, author and
+   date): compare it with the one you tagged. Then it signs the programs with Authenticode, writes
+   `release-certificate.cer`, `SHA256SUMS` and `SHA256SUMS.sig`, and checks the result as the agent will
+   (`tools/checkrelease`). It uploads every file of the release from here, the ZIPs and the Linux
    program too (the draft's could have been replaced since they were compared, by anyone with the repository's
    token), deletes anything else in the draft, checks that the draft is exactly these files, and publishes it; then
    it downloads what the release offers and checks it again, byte for byte and as the agent will: a release that
@@ -88,6 +102,31 @@ and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
 without GitHub, to look at a release first. `WMANAGER_RELEASE_TEST=1` signs with a self-signed test certificate made
 for that release only, named "wmanager test release <tag> (not a publisher's)", which no company should trust (CI's
 check, and trying things out).
+
+### Signed tags
+
+Releases come from signed tags only (decided 2026-12-29). The workflow builds a draft for any tag pushed, so whoever
+holds a token that can push tags could otherwise get a commit of theirs built; `sign-release.sh <tag>` builds and
+signs only a tag signed by one of the keys in `tools/release-tag-signers`, read from the maintainer's own checkout
+(not from the tag's commit), and refuses a lightweight tag, an annotated one without a signature, and one signed by
+any other key. The keys are SSH keys, checked by `ssh-keygen` (OpenSSH 8.2 or later) against that file as its
+allowed signers: one file of public keys in the repository, no keyring, and the same tool everywhere. An OpenPGP or
+X.509 signature is never taken, whatever keys the computer's keyring trusts. The file starts with no key, so no
+release can be signed until the maintainer adds theirs, once:
+
+```bash
+ssh-keygen -t ed25519 -C 'wmanager release tags' -f ~/.ssh/wmanager-release-tags    # with a passphrase
+printf 'release-tags namespaces="git" %s\n' "$(cut -d' ' -f1,2 ~/.ssh/wmanager-release-tags.pub)" \
+    >> tools/release-tag-signers                                                  # then a pull request
+git config gpg.format ssh                                     # in this repository: tags signed with that key
+git config user.signingKey ~/.ssh/wmanager-release-tags
+```
+
+A key on a security key works too (`ssh-keygen -t ed25519-sk`: a touch for each tag). The tag-signing key is not the
+release key: it says which commit is a release, the release key signs the files. A key that leaves (a new
+maintainer, a lost laptop) is removed from the file in a pull request; the tags it signed stay as they are. The
+workflow doesn't check the signature: the `release.yml` it runs is the tagged commit's, written by whoever pushed
+the tag, so only the maintainer's check counts.
 
 ## The release key
 
