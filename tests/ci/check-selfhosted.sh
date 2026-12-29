@@ -223,6 +223,19 @@ dump=$(sed -n 's/^Written \(backups\/[^ ]*\.dump\)\..*/\1/p' backup.txt)
 files_tar=${dump%.dump}.files.tar
 [[ -s $files_tar && $(stat -c %a "$files_tar") == 600 ]] && tar -tf "$files_tar" | grep -qx './c1/f1' &&
     ok 'the files added with add-file, backed up next to the dump' || fail "the files' backup: $(cat backup.txt)"
+# Changed after the backup, for the restore to undo: a company that isn't in the dump, the backed-up file gone from the
+# volume (through a container of the kit's PostgreSQL image mounting it), another file added since
+psql_in() { docker compose -p "$project" exec -T postgres psql -tA -v ON_ERROR_STOP=1 -U postgres -d "$1" -c "$2"; }
+after_id=0c000000-0000-4000-8000-000000000002
+psql_in wmanager "INSERT INTO companies (id, name) VALUES ('$after_id', 'CI after the backup')" > /dev/null
+pg_image=$(sed -n 's|^ *image: *\(postgres:[^ ]*\).*|\1|p' docker-compose.yml | head -1)
+docker run --rm --label "com.docker.compose.project.working_dir=$PWD" --entrypoint rm -v "${project}_files-data:/files" \
+    "$pg_image" -f /files/c1/f1
+mkdir -p filetest2/c2 && echo 'a newer driver' > filetest2/c2/f2
+tar -C filetest2 -cf filetest2.tar . && docker cp -a - "$server_id":/var/lib/wmanager/files < filetest2.tar
+file_in() { docker cp "$(docker compose -p "$project" ps -q wmanager)":/var/lib/wmanager/files/"$1" - 2>/dev/null | tar -xO 2>/dev/null; }
+[[ $(psql_in wmanager "SELECT count(*) FROM companies WHERE id = '$after_id'") == 1 && -z $(file_in c1/f1) &&
+   $(file_in c2/f2) == 'a newer driver' ]] && ok 'changed after the backup' || fail 'the changes after the backup'
 head -c 2000 "$dump" > backups/broken.dump
 if ./selfhosted.sh restore backups/broken.dump > broken.txt 2>&1; then
     fail 'a broken dump restored'
@@ -248,8 +261,14 @@ if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
     kill "$held" 2>/dev/null; wait "$held" 2>/dev/null || true
     for _ in $(seq 1 60); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && break; sleep 1; done
     [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'after a restore the owner still signs in' || fail 'sign-in after the restore'
-    [[ $(docker cp "$(docker compose -p "$project" ps -q wmanager)":/var/lib/wmanager/files/c1/f1 - | tar -xO) == 'a driver' ]] &&
-        ok 'after a restore the files added with add-file are still there' || fail 'the files after the restore'
+    # The dump's data in use, the database before it kept aside
+    [[ $(psql_in wmanager "SELECT count(*) FROM companies WHERE id = '$after_id'") == 0 ]] &&
+        ok "the restore brings the dump's database back (the company made after it gone)" || fail 'the restore left the database as it was'
+    [[ $(psql_in wmanager_old "SELECT count(*) FROM companies WHERE id = '$after_id'") == 1 ]] &&
+        ok 'the database before the restore is kept as wmanager_old' || fail 'no wmanager_old with the database before the restore'
+    # The backup's files put back, those added since kept
+    [[ $(file_in c1/f1) == 'a driver' && $(file_in c2/f2) == 'a newer driver' ]] &&
+        ok "the restore puts the backup's files back, next to those added since" || fail 'the files after the restore'
     for _ in $(seq 1 90); do
         [[ $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health") == *'"status":"OK"'* ]] && break
         sleep 1
