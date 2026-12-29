@@ -14,7 +14,7 @@ import (
 func TestStaticFilesServed(t *testing.T) {
 	e := setup(t)
 	named := map[string]bool{}
-	ref := regexp.MustCompile(`(?:src|href)="/static/([^"]+)"`)
+	ref := regexp.MustCompile(`(?:src|href)=["']/static/([^"'?]+)`)
 	pages, err := fs.Glob(files, "templates/*.html")
 	if err != nil || len(pages) == 0 {
 		t.Fatalf("templates: %v", err)

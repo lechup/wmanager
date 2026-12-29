@@ -168,13 +168,17 @@ var funcs = template.FuncMap{
 // Handler is the panel's routes, with its protections around them.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	// Every embedded static file, not a list kept by hand: a file left off it (go.js) answered 404
+	// Every embedded script and style sheet, not a list kept by hand: a file left off it (go.js) answered 404. Nothing
+	// else under static/ is served (a folder, an editor's backup).
 	statics, err := fs.ReadDir(files, "static")
 	if err != nil {
 		panic(err) // embedded at build time
 	}
 	for _, e := range statics {
 		f := e.Name()
+		if e.IsDir() || !strings.HasSuffix(f, ".js") && !strings.HasSuffix(f, ".css") {
+			continue
+		}
 		mux.HandleFunc("GET /static/"+f, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 			http.ServeFileFS(w, r, files, "static/"+f)
