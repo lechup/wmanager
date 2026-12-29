@@ -170,14 +170,16 @@ flowchart TB
   server --> verify
   agent --> verify
   sign --> verify
+  verify -- "serveraddr" --> shared
   server --> shared
   agent --> shared
   sign --> shared
   agent -- "runs" --> payload
 ```
 
-`verify` imports nothing of the repository's, so the server, the agent and `wmanager-sign` read a statement the same
-way; `internal/agentproto` imports only `verify` and `serveraddr`.
+`verify` imports nothing of the repository's but `internal/serveraddr` (a state's `server` is written as it writes a
+server's address), so the server, the agent and `wmanager-sign` read a statement the same way;
+`internal/agentproto` imports only `verify` and `serveraddr`.
 
 | Where | What |
 | --- | --- |

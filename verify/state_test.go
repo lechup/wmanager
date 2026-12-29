@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/lechup/wmanager/internal/serveraddr"
 	"github.com/lechup/wmanager/verify"
 )
 
@@ -219,6 +220,48 @@ func TestStateMembers(t *testing.T) {
 	}
 	if _, err := ch.CheckState(signed); !errors.Is(err, verify.ErrStatement) {
 		t.Fatalf("a person with an administrator's key, checked again: %v", err)
+	}
+}
+
+// A state's server is written as serveraddr.Normalize writes it, the one form the agents and wmanager-sign keep and
+// compare as text: another spelling of one address (the default port written out, a trailing dot, IPv6 not in its
+// short form) or a host that isn't a name is refused, and every address taken is Normalize's own.
+func TestStateServer(t *testing.T) {
+	c := newCompany(t)
+	parse := func(server string) error {
+		s := state(t, c, 1)
+		s.Server = server
+		_, err := verify.ParseState(marshal(t, s))
+		return err
+	}
+	for _, good := range []string{"https://wm.example.com", "https://wm.example.com:8443", "https://192.0.2.7",
+		"https://192.0.2.7:8443", "https://[::1]", "https://[2001:db8::7]:8443", "https://wm-1.example.com"} {
+		if err := parse(good); err != nil {
+			t.Errorf("%s refused: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"https://wm.example.com:443", "https://wm.example.com.", "https://[0:0:0:0:0:0:0:1]",
+		"https://[2001:DB8::7]", "https://[::ffff:192.0.2.7]", "https://[fe80::1%25eth0]", "https://wm_example.com",
+		"https://-wm.example.com", "https://wm..example.com", "https://0x7f.1", "https://10.1", "https://192.0.2.07",
+		"https://WM.example.com", "https://wm.example.com/", "https://user@wm.example.com", "https://wm.example.com:08443",
+		"https://wm.example.com:0", "http://wm.example.com", "wm.example.com", " https://wm.example.com", ""} {
+		if err := parse(bad); !errors.Is(err, verify.ErrStatement) {
+			t.Errorf("%q taken: %v", bad, err)
+		}
+	}
+	// Every address a state takes is Normalize's own, of hosts and ports spelled many ways
+	for _, host := range []string{"wm.example.com", "WM.Example.COM", "wm.example.com.", "192.0.2.7", "192.0.2.07", "[::1]",
+		"[0::1]", "[2001:DB8::7]", "[::ffff:192.0.2.7]", "0x7f.1", "wm_x.com", "xn--bcher-kva.example"} {
+		for _, port := range []string{"", ":443", ":8443", ":08443", ":0", ":65536"} {
+			for _, end := range []string{"", "/", "?", "#"} {
+				a := "https://" + host + port + end
+				if parse(a) == nil {
+					if n, err := serveraddr.Normalize(a); err != nil || n != a {
+						t.Errorf("%s taken, Normalize gives %q, %v", a, n, err)
+					}
+				}
+			}
+		}
 	}
 }
 

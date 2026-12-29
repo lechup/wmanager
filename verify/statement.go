@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/lechup/wmanager/internal/serveraddr"
 )
 
 // Format is the version of the statements' format this code reads.
@@ -898,26 +898,12 @@ func exact(typ string, raw []byte, v any) error {
 	return nil
 }
 
-// checkServer allows exactly https://host[:port], the host in lower case, the port without leading zeros, and
-// nothing after it: one address has one spelling.
+// checkServer allows exactly the address as serveraddr.Normalize writes it, the one form the agents and wmanager-sign
+// keep and compare as text: https://host[:port], the host in lower case, no default port, nothing after it. One
+// address has one spelling.
 func checkServer(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" {
-		return bad("state: server is not https://host[:port]")
-	}
-	want := "https://" + strings.ToLower(u.Hostname())
-	if strings.Contains(u.Hostname(), ":") {
-		want = "https://[" + strings.ToLower(u.Hostname()) + "]"
-	}
-	if p := u.Port(); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			return bad("state: server has a bad port")
-		}
-		want += ":" + strconv.Itoa(n)
-	}
-	if raw != want {
-		return bad("state: server %q is not written as %q", clip(raw), want)
+	if n, err := serveraddr.Normalize(raw); err != nil || n != raw {
+		return bad("state: server %q is not written as https://host[:port] (lower case, no default port)", clip(raw))
 	}
 	return nil
 }
