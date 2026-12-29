@@ -296,6 +296,11 @@ git -C "$work/repo" push -q "$work/origin.git" refs/tags/v0.0.2-light refs/tags/
 refused v0.0.2-light "a lightweight tag" "is a lightweight tag, not a signed one"
 refused v0.0.3-unsigned "a tag without a signature" "isn't signed by a key of tools/release-tag-signers"
 refused v0.0.4-other "a tag signed by another key" "isn't signed by a key of tools/release-tag-signers"
+# The maintainer's own signed tag of another version, pushed under a newer version's name: the signature is good, the
+# name it covers isn't this one
+git -C "$work/repo" "${tagger[@]}" -c user.signingkey="$work/tagkey" tag -s -m v0.0.6-old v0.0.6-old
+git -C "$work/repo" push -q "$work/origin.git" "$(git -C "$work/repo" rev-parse refs/tags/v0.0.6-old):refs/tags/v0.0.7-renamed"
+refused v0.0.7-renamed "a signed tag pushed under another name" "holds a tag signed as 'v0.0.6-old', not v0.0.7-renamed"
 if command -v gpg > /dev/null; then
     export GNUPGHOME=$work/gnupg
     mkdir -m 700 "$GNUPGHOME"
