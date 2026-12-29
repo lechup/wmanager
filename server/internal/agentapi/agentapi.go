@@ -97,6 +97,7 @@ type API struct {
 	outageSends int             // sends of outages being taken, on the whole server
 	failed      map[string]*window
 	failSwp     time.Time
+	steps       statements.MarkStepLimit // the computers' step reports of their marks written to the audit log
 }
 
 type window struct {
