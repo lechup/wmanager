@@ -2257,6 +2257,7 @@ func TestInstaller(t *testing.T) {
 		want string
 	}{
 		{url.Values{"computers": {strings.Repeat("e", 64)}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "the newest state doesn"},
+		{url.Values{"groups": {"lab"}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "the newest state doesn"},
 		{url.Values{"script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "Choose a computer or a group"},
 		{url.Values{"groups": {"office"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "Choose a script"},
 		{url.Values{"groups": {"office"}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"200"}, "limit_minutes": {"10"}}, "Valid for 1 to 168"},
@@ -2293,6 +2294,11 @@ func TestInstaller(t *testing.T) {
 	if jsonv2.Unmarshal(jd.Body, &body, jsonv2.RejectUnknownMembers(true)) != nil || !slices.Equal(body.Computers, []string{pc.id}) || !slices.Equal(body.Groups, []string{"finance"}) ||
 		body.Script != hex.EncodeToString(scriptHash[:]) || body.ValidFor != 86400 || body.Limit != 600 || !slices.Equal(body.Secrets, []string{"Wifi"}) {
 		t.Fatalf("the job's draft: %s", jd.Body)
+	}
+	// A group in another case: its computers as wmanager-sign has them (verify.State.ViewOf, regardless of case)
+	if code, _ := draftOf(url.Values{"groups": {"FINANCE"}, "script": {"Write-Output 'hi'"}, "run_as": {"system"},
+		"valid_hours": {"24"}, "limit_minutes": {"10"}}); code != http.StatusOK || !strings.Contains(owner.last, "waits for wmanager-sign") {
+		t.Fatalf("a group in another case: %d %.2000s", code, owner.last)
 	}
 	// From the library, with a start: its text as a group's copy, the start in UTC
 	start := e.clock.now().UTC().Add(time.Hour).Truncate(time.Minute)
@@ -2337,6 +2343,12 @@ func TestInstaller(t *testing.T) {
 	setLevel(3)
 	if code, body := draftOf(join(good)); code != http.StatusBadRequest || !strings.Contains(body, "too old to take a job with values") {
 		t.Fatalf("a job with values for an old agent: %d", code)
+	}
+	byGroup := join(good)
+	byGroup.Del("computers")
+	byGroup.Set("groups", "OFFICE") // its computer's group, in another case
+	if code, body := draftOf(byGroup); code != http.StatusBadRequest || !strings.Contains(body, "too old to take a job with values") {
+		t.Fatalf("a job with values for an old agent, by its group: %d", code)
 	}
 	setLevel(verify.JobValuesLevel)
 	owner.get("/c/" + acme + "/jobs")
