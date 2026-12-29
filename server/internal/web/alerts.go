@@ -261,15 +261,7 @@ func (s *Server) alertEmailsChange(r *http.Request, ses auth.Session, company st
 	if err != nil {
 		return false, err
 	}
-	of := func(list []string) []string {
-		out := make([]string, len(list))
-		for i, a := range list {
-			out[i] = strings.ToLower(a)
-		}
-		slices.Sort(out)
-		return slices.Compact(out)
-	}
-	return !slices.Equal(of(kept.Emails), of(set.Emails)), nil
+	return !alerts.SameEmails(kept.Emails, set.Emails), nil
 }
 
 // addWebhook adds a webhook to the company's alerts, as one of its administrators asks: its secret shown only now.

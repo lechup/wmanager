@@ -746,6 +746,101 @@ func TestSSOAlertRecipients(t *testing.T) {
 	}
 }
 
+// The alerts' e-mail addresses changed and the monthly compliance report turned on are e-mailed to all the company's
+// administrators, as an alert webhook added is (decided 2026-12-29), in the alerts' language; the other settings,
+// the same addresses in another order or case, and the report turned off, aren't.
+func TestAlertRecipientNotices(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme := owner.idOf("Acme")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {owner.idOf("owner@example.com")}, "role": {"admin"}})
+	e.person(owner, "pat@example.com", acme, "admin")
+	e.person(owner, "paul@example.com", acme, "person")
+	m := &pageMail{}
+	ns := &notices.Sender{Store: e.panel.Store, Mail: m, Words: Words, PanelURL: "https://wm.example.com", Log: e.panel.Log}
+	mails := func() string {
+		t.Helper()
+		if err := ns.Send(context.Background(), e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		out := strings.Join(m.sent, "\n")
+		m.sent = nil
+		return out
+	}
+	mails() // the memberships'
+	alertsForm := func(emails, offDays, lang string) url.Values {
+		return url.Values{"kinds": {"off"}, "off_days": {offDays}, "disk_pct": {"10"}, "disk_gb": {"15"}, "restart_days": {"7"},
+			"defender_days": {"3"}, "emails": {emails}, "lang": {lang}}
+	}
+	saveAlerts := func(form url.Values) {
+		t.Helper()
+		owner.get("/c/" + acme + "/alerts")
+		if code, body := owner.post("/c/"+acme+"/alerts/settings", form); code != http.StatusOK || !strings.Contains(body, "Saved") {
+			t.Fatalf("the alerts' settings %v: %d %.2000s", form, code, body)
+		}
+	}
+	saveCompliance := func(monthly bool, signatureDays string) {
+		t.Helper()
+		v := url.Values{"checks": {"firewall"}, "signature_days": {signatureDays}, "update_days": {"14"}, "contact_days": {"7"}}
+		if monthly {
+			v.Set("monthly", "on")
+		}
+		owner.get("/c/" + acme + "/compliance")
+		if code, body := owner.post("/c/"+acme+"/compliance/settings", v); code != http.StatusOK || !strings.Contains(body, "Saved.") {
+			t.Fatalf("the compliance settings %v: %d %.2000s", v, code, body)
+		}
+	}
+	const changed = "owner@example.com,pat@example.com|wmanager · Acme: the alerts' e-mail addresses changed by owner@example.com|"
+	const turnedOn = "owner@example.com,pat@example.com|wmanager · Acme: the monthly compliance report turned on by owner@example.com|"
+
+	// Addresses where there were none: e-mailed once, to the administrators (not Paul), with the entry's action
+	saveAlerts(alertsForm("it@acme.example", "3", "en"))
+	if got := mails(); strings.Count(got, changed) != 1 || !strings.Contains(got, "The company's audit log has them (alerts.set).") ||
+		strings.Contains(got, "paul@example.com") {
+		t.Fatalf("the addresses set: %s", got)
+	}
+	// Another threshold, the same address in another case: none
+	saveAlerts(alertsForm("IT@acme.example", "5", "en"))
+	if got := mails(); got != "" {
+		t.Fatalf("a threshold: %s", got)
+	}
+	// One added, the two in another order, one taken away
+	for _, c := range []struct {
+		emails string
+		sent   bool
+	}{{"IT@acme.example\r\nsoc@acme.example", true}, {"soc@acme.example\r\nit@acme.example", false}, {"soc@acme.example", true}, {"", true}} {
+		saveAlerts(alertsForm(c.emails, "5", "en"))
+		if got := mails(); (strings.Count(got, changed) == 1) != c.sent {
+			t.Fatalf("the addresses %q (e-mailed: %v): %s", c.emails, c.sent, got)
+		}
+	}
+	// The monthly report: its other settings none; turned on, e-mailed; other settings while on, and off, none
+	for _, c := range []struct {
+		monthly bool
+		days    string
+		sent    bool
+	}{{false, "3", false}, {true, "3", true}, {true, "4", false}, {false, "4", false}, {true, "4", true}} {
+		saveCompliance(c.monthly, c.days)
+		if got := mails(); (strings.Count(got, turnedOn) == 1) != c.sent ||
+			(c.sent && !strings.Contains(got, "The company's audit log has its settings (compliance.set).")) {
+			t.Fatalf("the report %v, %s days (e-mailed: %v): %s", c.monthly, c.days, c.sent, got)
+		}
+	}
+	// In the alerts' language
+	saveAlerts(alertsForm("", "5", "pl"))
+	saveCompliance(false, "4")
+	saveCompliance(true, "4")
+	if got := mails(); !strings.Contains(got, "|wmanager · Acme: włączenie miesięcznego raportu zgodności, owner@example.com|") {
+		t.Fatalf("in Polish: %s", got)
+	}
+}
+
 // The owner's team (v1.3, requirement 20a): the owner vouches for its passkeys, not a company's administrators, and
 // the owner's vouching counts in each company of the team.
 func TestSSOOwnerTeamVouch(t *testing.T) {

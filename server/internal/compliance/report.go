@@ -63,7 +63,8 @@ func SettingsOf(ctx context.Context, s *store.Store, accountID, companyID string
 }
 
 // SetSettings keeps the company's settings, as one of its administrators asks (another is refused before the
-// settings are checked); in the company's audit log.
+// settings are checked); in the company's audit log, e-mailed to all its administrators when the monthly report is
+// turned on (decided 2026-12-29).
 func SetSettings(ctx context.Context, s *store.Store, accountID, companyID string, set Settings, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := role(ctx, tx, accountID, companyID, true); err != nil {
@@ -71,6 +72,15 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 		}
 		if err := set.Check(); err != nil {
 			return err
+		}
+		was := Defaults().Monthly // (locked: another save waits, then compares with this)
+		if err := tx.QueryRow(ctx, `SELECT monthly FROM compliance_settings WHERE company_id = $1 FOR UPDATE`, companyID).
+			Scan(&was); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		notice := ""
+		if set.Monthly && !was {
+			notice = "compliance.monthly"
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO compliance_settings (company_id, checks, signature_days, update_days, contact_days, admins, win10_esu, monthly, set_at, set_by)
@@ -81,9 +91,9 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 			companyID, set.Checks, set.SignatureDays, set.UpdateDays, set.ContactDays, set.Admins, set.Win10ESU, set.Monthly, now, accountID); err != nil {
 			return err
 		}
-		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "compliance.set",
+		_, err := audit.AppendNoticed(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "compliance.set",
 			map[string]any{"checks": set.Checks, "signature_days": set.SignatureDays, "update_days": set.UpdateDays,
-				"contact_days": set.ContactDays, "admins": set.Admins, "win10_esu": set.Win10ESU, "monthly": set.Monthly})
+				"contact_days": set.ContactDays, "admins": set.Admins, "win10_esu": set.Win10ESU, "monthly": set.Monthly}, notice)
 		return err
 	})
 }
