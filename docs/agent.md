@@ -1092,8 +1092,9 @@ agent's folder, SYSTEM's and the administrators' only, which a short command rea
 PowerShell as SYSTEM: the script with its call is longer than a command line takes, and a script block isn't stopped
 by a Group Policy execution policy as a script file would be; the order in `agent/internal/agent/lost.go`), each step
 told to the server (best effort: a lost computer may not reach it), which
-shows the last in the panel and writes each to the company's audit log (`lost.step`; at most 16 an hour of a
-computer's, past them a report only shown):
+shows the last in the panel and writes each to the company's audit log (`lost.step`, and to its receivers; at most
+16 an hour of a computer's, past them a report only shown, and its repeat within the hour written once the limit
+allows; the same step repeated within an hour of one written isn't written again):
 
 - **The lock:** protection resumed when BitLocker is suspended, and checked on; a new recovery password made and
   given to the server with the others, kept when the server holds it (with no answer, the ones the server said it
