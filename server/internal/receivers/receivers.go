@@ -16,6 +16,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -243,8 +244,9 @@ type Sender struct {
 	Log  *slog.Logger
 	Now  func() time.Time
 
-	mu     sync.Mutex
-	tested map[string]time.Time // each receiver's last test, within alerts.TestEvery
+	mu        sync.Mutex
+	tested    map[string]time.Time   // each receiver's last test, within alerts.TestEvery
+	companies map[string][]time.Time // each company's tests within alerts.TestEvery (at most Max)
 }
 
 func (s *Sender) now() time.Time {
@@ -443,7 +445,8 @@ func (s *Sender) post(ctx context.Context, t target, evs []Event, test bool) err
 var ErrTestTooSoon = alerts.ErrTestTooSoon
 
 // SendTest sends a receiver an event of the type "test", as one of the company's administrators asks: it doesn't
-// count as an event. One a receiver within alerts.TestEvery.
+// count as an event. One a receiver within alerts.TestEvery, and Max a company (a receiver removed and added again
+// is a new one: the company's count still holds).
 func (s *Sender) SendTest(ctx context.Context, accountID, companyID, id string) error {
 	var t target
 	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -464,17 +467,35 @@ func (s *Sender) SendTest(ctx context.Context, accountID, companyID, id string) 
 		return err
 	}
 	now := s.now()
-	s.mu.Lock()
-	if at, ok := s.tested[id]; ok && now.Sub(at) < alerts.TestEvery && !at.After(now) {
-		s.mu.Unlock()
+	if !s.mayTest(t.company, id, now) {
 		return ErrTestTooSoon
 	}
+	return s.deliver(ctx, t, []Event{{At: now.UTC(), Type: "test", Kind: "test", Data: jsontext.Value(`{}`)}}, true)
+}
+
+// mayTest notes a receiver's test now, when it may go: none of the receiver's within alerts.TestEvery and fewer than
+// Max of its company's. The tests past alerts.TestEvery (or ahead of now: the clock set back) are forgotten first.
+func (s *Sender) mayTest(companyID, id string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := func(at time.Time) bool { return now.Sub(at) >= alerts.TestEvery || at.After(now) }
+	maps.DeleteFunc(s.tested, func(_ string, at time.Time) bool { return old(at) })
+	for c, ats := range s.companies {
+		if ats = slices.DeleteFunc(ats, old); len(ats) == 0 {
+			delete(s.companies, c)
+		} else {
+			s.companies[c] = ats
+		}
+	}
+	if _, ok := s.tested[id]; ok || len(s.companies[companyID]) >= Max {
+		return false
+	}
 	if s.tested == nil {
-		s.tested = map[string]time.Time{}
+		s.tested, s.companies = map[string]time.Time{}, map[string][]time.Time{}
 	}
 	s.tested[id] = now
-	s.mu.Unlock()
-	return s.deliver(ctx, t, []Event{{At: now.UTC(), Type: "test", Kind: "test", Data: jsontext.Value(`{}`)}}, true)
+	s.companies[companyID] = append(s.companies[companyID], now)
+	return true
 }
 
 // Loop sends every while, until the context ends.

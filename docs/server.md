@@ -1010,7 +1010,8 @@ over; it starts with the events numbered after its adding. One that fails is tri
 on the page (the detail in the server's log); one further behind than the events kept (7 days) first gets a `gap`
 naming the numbers it missed. An event goes at least once: one sent again (a POST timed out after the receiver took
 it, two servers side by side) has the same `seq`, by which a receiver tells it. A test sends one event of the type
-`test` (a webhook's body with `"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
+`test` (a webhook's body with `"test": true`), once a minute (and 10 of a company's a minute, receivers removed and
+added again counted). Adding and removing one is in the audit log (`receiver.add`,
 `receiver.remove`; a new client certificate `receiver.cert`; an OpenTelemetry receiver's new headers
 `receiver.headers`), by its host and its address's SHA-256, not the address, and an OpenTelemetry receiver's headers
 by their names. A company has 10 at most, the alerts'

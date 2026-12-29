@@ -107,6 +107,49 @@ func (e *env) event(typ, kind string) {
 	}
 }
 
+// The tests' limit: one a receiver and Max a company within alerts.TestEvery, a receiver removed and added again
+// counted (a new id); the tests past it forgotten.
+func TestTestLimit(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	h := &hook{}
+	srv := httptest.NewTLSServer(h)
+	defer srv.Close()
+	clock := time.Now()
+	sender := &receivers.Sender{Store: e.s, Client: srv.Client(), Now: func() time.Time { return clock }}
+	round := func(i int) error {
+		t.Helper()
+		_, id, err := receivers.AddWebhook(ctx, e.s, e.admin, e.acme, "R"+strconv.Itoa(i), srv.URL+"/hook", []string{"alert"}, clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := receivers.Remove(ctx, e.s, e.admin, e.acme, id); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		return sender.SendTest(ctx, e.admin, e.acme, id)
+	}
+	for i := range receivers.Max {
+		if err := round(i); err != nil {
+			t.Fatalf("test %d: %v", i+1, err)
+		}
+	}
+	if err := round(receivers.Max); !errors.Is(err, receivers.ErrTestTooSoon) {
+		t.Fatalf("a receiver added, tested and removed past the company's limit: %v", err)
+	}
+	if len(h.bodies) != receivers.Max {
+		t.Fatalf("%d tests sent, want %d", len(h.bodies), receivers.Max)
+	}
+	clock = clock.Add(alerts.TestEvery + time.Second)
+	if err := round(receivers.Max + 1); err != nil {
+		t.Fatalf("a test past alerts.TestEvery: %v", err)
+	}
+	if n := sender.TestsKept(); n != 1 {
+		t.Fatalf("%d tests kept, want the newest only", n)
+	}
+}
+
 func TestReceivers(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
