@@ -30,8 +30,11 @@ makes installers with it ([The agent's protocol](agent.md#enrolling)).
 
 After updating the kit (`git pull`), run `./selfhosted.sh init` again before `docker compose up -d --build`: it adds
 what a newer kit needs to `.env` and `secrets/` and keeps the rest. Without the panel's name in `.env`, compose stops
-before changing anything. With Caddy on other ports than 443 (`CADDY_HTTPS_PORT`), set `PANEL_PORT_SUFFIX` (e.g.
-`:8443`) so the links the panel gives out carry the port.
+before changing anything. The kit names its images (Caddy, Loki, Grafana, PostgreSQL) by version and digest, so an
+update of the kit is also how they get their security fixes: `docker compose up -d --build` pulls the ones it names
+anew. The repository's Dependabot proposes their new versions as pull requests (`.github/dependabot.yml`), checked by
+CI with the kit: keep the kit up to date, as the server. With Caddy on other ports than 443 (`CADDY_HTTPS_PORT`),
+set `PANEL_PORT_SUFFIX` (e.g. `:8443`) so the links the panel gives out carry the port.
 
 Then open `https://<the panel's name>`, sign in, and set up the second factor: scan the QR code with an
 authenticator app and keep the ten recovery codes it shows once. Later, on the page "Account", add a passkey (a
@@ -112,7 +115,8 @@ party id no web page can claim.
   applied and the newest that names it; the secrets of the signed jobs that named it, which stay when their runs go; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
   agent doesn't ask for marks yet (older than v1.2: the server notes the poll's `mark_after`), when it is Windows
   Home or its system drive has no BitLocker protection (a shutdown at each start instead of the lock), and that a
-  locked computer's wipe is complete only once the server's older backups are gone. The company's list marks it,
+  locked computer's wipe is complete only once the server's older backups are gone (the kit's after
+  `WMANAGER_BACKUP_KEEP_DAYS`, [Backup and restore](#backup-and-restore)). The company's list marks it,
   and the page shows the last step the computer told (`POST /api/agent/v1/mark-step`: locking, locked, shutdown,
   found, failed...; each in the audit log as `lost.step`).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
@@ -137,8 +141,11 @@ party id no web page can claim.
 Networks keep them apart: only Caddy reaches the server (`front`), only the server and the migrations reach
 PostgreSQL (`data`), Grafana reaches PostgreSQL alone (`monitor`), the server reaches Loki for the logs and the
 heads (`heads`), and Caddy reaches Grafana, and Grafana Loki, on `logs`. `data`, `monitor` and `heads` have no way out. Caddy replaces any `X-Forwarded-For` a browser sends, and the server believes it from
-Caddy's address only. Clients that reach Docker over IPv6 come in through Docker's proxy, all from one address, and
-share the limits per address: use an A record only, or give Docker's networks IPv6.
+Caddy's address only. Docker keeps each container's output (the server's has a line for each request) in files of
+20 MB, 5 at most (`x-logging` of the compose file), so it can't fill the disk PostgreSQL and Loki write to: it is
+for a look at what happened lately (`docker compose logs`), not a record, which the audit log is. Clients that
+reach Docker over IPv6 come in through Docker's proxy, all from one address, and share the limits per address: use
+an A record only, or give Docker's networks IPv6.
 
 The server gives a request 30 seconds to arrive and 90 to be answered. The panel's large downloads (an installer, the
 file a run left, the company's export) and a file given in its forms by someone signed in (a CSV file, a release
@@ -644,7 +651,8 @@ deletes what is older; the company's page says when it last did, and what Loki a
 the owner's years (5 by default; a setting of the owner's page), the computers' names in them with the company's runs.
 Hardware records, sites, the employees still there, the company's files and its statements aren't logs or output:
 they stay until removed (a record's "Who had it" loses the lines of a leaver deleted). A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
-in the server's (`retention.limits`). The backups keep what was deleted until they are themselves replaced
+in the server's (`retention.limits`). The backups keep what was deleted until they are themselves deleted: the kit's
+after `WMANAGER_BACKUP_KEEP_DAYS`, 30 days by default, and copies kept elsewhere by their own limit
 ([Backup and restore](#backup-and-restore)). Each hour the same run first deletes the companies closed 168 hours ago,
 whole ([Removing a company](#removing-a-company)).
 
@@ -814,7 +822,8 @@ stateDiagram-v2
      database restored from an older dump, or a new one, lacks the companies made after it, whose folders stay).
 
   The billing's counts stay, kept by month without the company ([Billing](#billing)); the server's backups keep the
-  company until they are themselves replaced ([Backup and restore](#backup-and-restore)); the audit heads the server
+  company until they are themselves deleted (the kit's after `WMANAGER_BACKUP_KEEP_DAYS`, 30 days by default:
+  [Backup and restore](#backup-and-restore)); the audit heads the server
   sent to its own Loki tenant (a chain's number and hash, no content) stay, kept for good. The company's own
   receivers got its events up to `closed`; their copies are theirs. The kit's Grafana keeps the company's data source
   and alert rules (`selfhosted.sh add-company`, its line in `companies`) until they are removed by hand: with no
@@ -1276,9 +1285,19 @@ each company's log and checks that the history still leads to it).
 The `.files.tar` next to each dump holds the files added with `wmanager-sign add-file` (the volume `files-data`).
 They are kept by their hash, so a restore puts those of the backup back next to any added since.
 
+**How long backups are kept.** After writing its two files, `backup` deletes the dumps and `.files.tar` in `backups/`
+older than `WMANAGER_BACKUP_KEEP_DAYS` days (from the environment, else from `.env`; 30 by default, `0` keeps them
+all), never the two it just wrote, and a `.partial` left by a backup cut short after a day. What the server deletes
+stays in the backups until then: a company removed, logs and output past their periods, a wiped computer's recovery
+keys and the secrets' values. Copies taken off the server need the same limit; a longer one keeps all that longer.
+
 `restore` restores the dump into a database of its own, as the owner of the tables and in one transaction. Only when
-that works does it stop the server, swap the two databases, and start it again; the one before stays as
-`wmanager_old` until the next restore. A dump that doesn't restore leaves everything as it was.
+that works does it stop the server and Grafana, end the sessions still connected (a `psql` of yours, a backend of a
+client just stopped), swap the two databases in one transaction, and start the two again; the one before stays as
+`wmanager_old` until the next restore, whose swap must work before it is dropped. A dump that doesn't restore leaves
+everything as it was; so does a swap that fails, the server and Grafana started again either way. A restore and a
+backup never run at once (`backups/.lock`, with `flock`): a restore refuses while a backup runs, and a backup (cron's)
+waits up to an hour for a restore to end.
 
 The dump holds the values of the secrets the server keeps, BitLocker's recovery keys (v1.2) and the computers' BIOS
 passwords (v1.4): store a copy off the server, safely. An older dump ends before the newest audit heads in Loki, so a

@@ -84,7 +84,7 @@ is needed to run wmanager.
 | `wmanager-agent` | One Go program for Windows. Started by hand it is the installer; after that it runs as the `wmanager` service as SYSTEM. It lives in `C:\Program Files\wmanager`, and its data stays in `C:\ProgramData\wmanager` (SYSTEM and Administrators only). |
 | the payload | The PowerShell code (`Provision.ps1`, `lib\`, `lang\`, `Invoke-*.ps1`), run in Windows PowerShell 5.1 by the agent and by the scheduled tasks it registers (`wmanager-Update`, `-Retry`, `-Jobs`, `-Logon`, `-Startup`, `-Event-*`, `-Notify`), released as a ZIP of its own. It acts only on the agent's verified copy: without the agent it does nothing. |
 | `wmanager-sign` | One Go program for the computer of an administrator or of a person with rights, on Linux and Windows. It shows what is to be signed and signs it with that person's security key or Windows Hello. |
-| the self-hosting kit | `examples/selfhosted/`: Caddy, the server's image built from the release's second ZIP, PostgreSQL, Loki and Grafana with the dashboard and alerts, and backups ([wmanager-server](server.md#running-it)). |
+| the self-hosting kit | `examples/selfhosted/`: Caddy, the server's image built from the release's second ZIP, PostgreSQL, Loki and Grafana with the dashboard and alerts, and backups, kept 30 days by default ([wmanager-server](server.md#running-it)). |
 | remote support (v2, planned) | Our fork of RustDesk (Rust): a part on the computer, set up by the agent, and the technician's viewer, which asks `wmanager-sign` to sign each session ([Remote support](#remote-support)). Employees use the same viewer for [remote work](#remote-work). |
 
 All of them come from the same release. All but the fork of RustDesk come from this repository; the fork lives in a

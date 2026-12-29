@@ -49,9 +49,11 @@ globex_id=0c000000-0000-4000-8000-0000000000bb
 ./selfhosted.sh list | tee list.txt
 grep -qx "acme $acme_id" companies && grep -q "^acme .*Loki tenant $acme_id" list.txt ||
     { cat acme.txt companies list.txt; echo "ERROR: add-company didn't keep the tenant of the id" >&2; exit 1; }
+# A name of 36 characters would make a data source uid of 41, which Grafana refuses
 ! ./selfhosted.sh add-company other 2>/dev/null && ! ./selfhosted.sh add-company other "$acme_id" 2>/dev/null &&
-    ! ./selfhosted.sh add-company other 0c000000-0000-4000-8000 2>/dev/null && ! ./selfhosted.sh add-company ACME "$globex_id" 2>/dev/null ||
-    { echo "ERROR: a company without an id, a tenant taken twice, a bad id or a name taken twice was taken" >&2; exit 1; }
+    ! ./selfhosted.sh add-company other 0c000000-0000-4000-8000 2>/dev/null && ! ./selfhosted.sh add-company ACME "$globex_id" 2>/dev/null &&
+    ! ./selfhosted.sh add-company "a$(printf '%035d' 0)" 0c000000-0000-4000-8000-0000000000cc 2>/dev/null ||
+    { echo "ERROR: a company without an id, a tenant taken twice, a bad id, a name taken twice or too long was taken" >&2; exit 1; }
 # An older kit's list, in caddy/, is taken over
 mkdir -p caddy && mv companies caddy/tenants && ./selfhosted.sh list > /dev/null
 [[ -f companies && ! -e caddy/tenants ]] || { echo "ERROR: the list in caddy/ wasn't taken over" >&2; exit 1; }
@@ -61,6 +63,12 @@ grafana() { curl -sk --resolve "grafana.localhost:$https_port:127.0.0.1" "$@"; }
 inside() { docker compose -p "$project" exec -T grafana wget -qO- "$@"; }   # from Grafana's container, as the server
 for _ in $(seq 1 120); do [[ $(inside http://loki:3100/ready 2>/dev/null) == ready ]] && break; sleep 1; done
 for _ in $(seq 1 120); do grafana -f "https://grafana.localhost:$https_port/api/health" >/dev/null 2>&1 && break; sleep 1; done
+# Each container's output kept by Docker within a limit (json-file, 20 MB, 5 files), the ones that ended too
+logcfg=$(for c in $(docker compose -p "$project" ps -aq); do
+    docker inspect -f '{{.Name}} {{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}} {{index .HostConfig.LogConfig.Config "max-file"}}' "$c"
+done)
+[[ $(grep -c ' json-file 20m 5$' <<< "$logcfg") == "$(docker compose -p "$project" config --services | wc -l)" ]] &&
+    ok "every container's output kept within a limit" || fail "the containers' logs: $logcfg"
 
 push() {   # <tenant> <host label>: one line, as wmanager-server passes a computer's to the tenant of its company's id
     local ns
@@ -215,6 +223,19 @@ dump=$(sed -n 's/^Written \(backups\/[^ ]*\.dump\)\..*/\1/p' backup.txt)
 files_tar=${dump%.dump}.files.tar
 [[ -s $files_tar && $(stat -c %a "$files_tar") == 600 ]] && tar -tf "$files_tar" | grep -qx './c1/f1' &&
     ok 'the files added with add-file, backed up next to the dump' || fail "the files' backup: $(cat backup.txt)"
+# Changed after the backup, for the restore to undo: a company that isn't in the dump, the backed-up file gone from the
+# volume (through a container of the kit's PostgreSQL image mounting it), another file added since
+psql_in() { docker compose -p "$project" exec -T postgres psql -tA -v ON_ERROR_STOP=1 -U postgres -d "$1" -c "$2"; }
+after_id=0c000000-0000-4000-8000-000000000002
+psql_in wmanager "INSERT INTO companies (id, name) VALUES ('$after_id', 'CI after the backup')" > /dev/null
+pg_image=$(sed -n 's|^ *image: *\(postgres:[^ ]*\).*|\1|p' docker-compose.yml | head -1)
+docker run --rm --label "com.docker.compose.project.working_dir=$PWD" --entrypoint rm -v "${project}_files-data:/files" \
+    "$pg_image" -f /files/c1/f1
+mkdir -p filetest2/c2 && echo 'a newer driver' > filetest2/c2/f2
+tar -C filetest2 -cf filetest2.tar . && docker cp -a - "$server_id":/var/lib/wmanager/files < filetest2.tar
+file_in() { docker cp "$(docker compose -p "$project" ps -q wmanager)":/var/lib/wmanager/files/"$1" - 2>/dev/null | tar -xO 2>/dev/null; }
+[[ $(psql_in wmanager "SELECT count(*) FROM companies WHERE id = '$after_id'") == 1 && -z $(file_in c1/f1) &&
+   $(file_in c2/f2) == 'a newer driver' ]] && ok 'changed after the backup' || fail 'the changes after the backup'
 head -c 2000 "$dump" > backups/broken.dump
 if ./selfhosted.sh restore backups/broken.dump > broken.txt 2>&1; then
     fail 'a broken dump restored'
@@ -222,11 +243,32 @@ else
     [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'a broken dump leaves the server as it was' ||
         fail "after a broken dump: $(cat broken.txt)"
 fi
+# Never while a backup runs (its lock held here, by flock itself: -o, so that its end frees the lock)
+flock -o backups/.lock sleep 30 & locker=$!
+sleep 1
+if ./selfhosted.sh restore "$dump" > locked.txt 2>&1; then fail 'a restore while a backup runs'
+elif grep -q 'a backup is running' locked.txt; then ok 'a restore refuses while a backup runs'
+else fail "a restore while a backup runs: $(cat locked.txt)"; fi
+kill "$locker" 2>/dev/null; wait "$locker" 2>/dev/null || true
+# A session that stays connected to the database (an operator's psql) is ended for the swap, not a reason to fail
+docker compose -p "$project" exec -T postgres psql -U postgres -d wmanager -c 'SELECT pg_sleep(300)' > /dev/null 2>&1 & held=$!
+for _ in $(seq 1 30); do
+    [[ $(docker compose -p "$project" exec -T postgres psql -tA -U postgres -d postgres -c \
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = 'wmanager' AND query LIKE '%pg_sleep(300)%' AND pid <> pg_backend_pid()") == 1 ]] && break
+    sleep 1
+done
 if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
+    kill "$held" 2>/dev/null; wait "$held" 2>/dev/null || true
     for _ in $(seq 1 60); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && break; sleep 1; done
     [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'after a restore the owner still signs in' || fail 'sign-in after the restore'
-    [[ $(docker cp "$(docker compose -p "$project" ps -q wmanager)":/var/lib/wmanager/files/c1/f1 - | tar -xO) == 'a driver' ]] &&
-        ok 'after a restore the files added with add-file are still there' || fail 'the files after the restore'
+    # The dump's data in use, the database before it kept aside
+    [[ $(psql_in wmanager "SELECT count(*) FROM companies WHERE id = '$after_id'") == 0 ]] &&
+        ok "the restore brings the dump's database back (the company made after it gone)" || fail 'the restore left the database as it was'
+    [[ $(psql_in wmanager_old "SELECT count(*) FROM companies WHERE id = '$after_id'") == 1 ]] &&
+        ok 'the database before the restore is kept as wmanager_old' || fail 'no wmanager_old with the database before the restore'
+    # The backup's files put back, those added since kept
+    [[ $(file_in c1/f1) == 'a driver' && $(file_in c2/f2) == 'a newer driver' ]] &&
+        ok "the restore puts the backup's files back, next to those added since" || fail 'the files after the restore'
     for _ in $(seq 1 90); do
         [[ $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health") == *'"status":"OK"'* ]] && break
         sleep 1
@@ -237,8 +279,41 @@ if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
            "SELECT count(*) FROM pg_policies WHERE tablename = 'computers' AND policyname = 'computers_monitor'") == 1 ]] &&
         ok "after a restore Grafana reads the computers again" || fail "Grafana after the restore: $(sql_value 'SELECT count(*) FROM computers')"
 else
+    kill "$held" 2>/dev/null; wait "$held" 2>/dev/null || true
     fail "restore: $(cat restore.txt)"
 fi
+# A second restore: the first one's fallback dropped only now, the database before it kept as wmanager_old; the server
+# up either way
+db_list() { docker compose -p "$project" exec -T postgres psql -tA -U postgres -d postgres -c \
+    "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'wmanager%'"; }
+if ./selfhosted.sh restore "$dump" > restore2.txt 2>&1 && [[ $(db_list) == 'wmanager wmanager_old' ]]; then
+    ok 'a second restore keeps the database before it as wmanager_old, nothing else'
+else
+    fail "a second restore: $(db_list) $(cat restore2.txt)"
+fi
+for _ in $(seq 1 60); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && break; sleep 1; done
+[[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'the server up after the restores' || fail 'the server after the restores'
+# Backups older than WMANAGER_BACKUP_KEEP_DAYS (30 by default) go at the next backup, never the new one; a .partial
+# of a backup cut short after a day; with 0, all are kept
+old_backups() {
+    touch -d '40 days ago' backups/wmanager-20200101T000000Z.dump backups/wmanager-20200101T000000Z.files.tar
+    touch -d '2 days ago' backups/wmanager-20200102T000000Z.dump.partial
+    touch backups/wmanager-20200103T000000Z.dump.partial
+}
+old_backups
+if ./selfhosted.sh backup > backup2.txt 2>&1; then
+    new=$(sed -n 's/^Written \(backups\/[^ ]*\.dump\)\..*/\1/p' backup2.txt)
+    [[ ! -e backups/wmanager-20200101T000000Z.dump && ! -e backups/wmanager-20200101T000000Z.files.tar &&
+       ! -e backups/wmanager-20200102T000000Z.dump.partial && -e backups/wmanager-20200103T000000Z.dump.partial &&
+       -s $new && -s ${new%.dump}.files.tar && -s $dump && -s $files_tar ]] &&
+        ok 'backups older than 30 days deleted at the next backup, the newer kept' || fail "the backups kept: $(ls backups) $(cat backup2.txt)"
+else
+    fail "the second backup: $(cat backup2.txt)"
+fi
+old_backups
+WMANAGER_BACKUP_KEEP_DAYS=0 ./selfhosted.sh backup > backup3.txt 2>&1 && [[ -e backups/wmanager-20200101T000000Z.dump &&
+    -e backups/wmanager-20200101T000000Z.files.tar ]] && ok 'WMANAGER_BACKUP_KEEP_DAYS=0 keeps every backup' ||
+    fail "WMANAGER_BACKUP_KEEP_DAYS=0: $(ls backups) $(cat backup3.txt)"
 
 if (( failures > 0 )); then
     docker compose -p "$project" logs --tail 30

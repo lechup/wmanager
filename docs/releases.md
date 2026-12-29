@@ -28,11 +28,13 @@ ZIP and the Linux program too, which Authenticode can't.
 
 `tools/build-release.sh <tag> <folder>` builds the files, unsigned, from the tag's own files (`git archive`). The
 programs are built in the image `tools/release-image` names, pinned by its digest (Go, and for `wmanager-sign` on
-Linux its C toolchain and libfido2), with no paths, build id or VCS stamp; the two ZIPs have the tagged commit's
-times and fixed permissions and order. So CI's build and the maintainer's are the same, byte for byte, and the
-maintainer signs only what they built themselves too. A new Go version replaces the line in `tools/release-image`
-(with the server's Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a release twice and
-compares on every change (`tests/ci/check-release.sh`).
+Linux its C toolchain and libfido2), with no paths, build id or VCS stamp; `wmanager-sign` gets the tag as its version
+(`-X github.com/lechup/wmanager/sign/internal/app.Version=<tag>`: its `update` refuses a release older than the newest
+installed), the tag being the one both builds are given; the two ZIPs have the tagged commit's times and fixed
+permissions and order. So CI's build and the maintainer's are the same, byte for byte, and the maintainer signs only
+what they built themselves too. A new Go version replaces the line in `tools/release-image` (with the server's
+Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a release twice and compares on every change,
+and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
 
 ## Releasing
 
@@ -56,7 +58,10 @@ compares on every change (`tests/ci/check-release.sh`).
 
    The `release` workflow checks the tag is on `main`, builds the files and puts them, unsigned, in a **draft**
    release, with their sums in `unsigned.sha256`. A tag with a suffix, e.g. `v2.0.0-rc1`, becomes a pre-release,
-   which "latest" skips.
+   which "latest" skips. The build runs in a job that can only read the repository (its checkout keeps no token);
+   only the job that makes the draft can write, and it runs nothing of the tag's but the files built. The workflows'
+   actions are named by their commit, not by a tag that could be moved; Dependabot proposes their updates, and those
+   of the images and Go modules, as pull requests (`.github/dependabot.yml`).
 
 2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl):
 
@@ -66,10 +71,18 @@ compares on every change (`tests/ci/check-release.sh`).
    ```
 
    It downloads the draft's files, builds them again from the tag here and compares them byte for byte (nothing is
-   signed when one differs: the build isn't reproducible, or CI built something else). Then it signs the programs
-   with Authenticode, writes `release-certificate.cer`, `SHA256SUMS` and `SHA256SUMS.sig`, checks the result as the
-   agent will (`tools/checkrelease`), uploads them, and publishes the release. The key's passphrase is asked once,
-   never on a command line.
+   signed when one differs: the build isn't reproducible, or CI built something else). It builds only a tag on
+   origin's `main` (the workflow's own check is in the tagged commit's `release.yml`, which whoever pushes a tag
+   writes), takes `main` from origin only as a fast-forward of the one here, and says which commit it signs (its
+   hash, subject, author and date): compare it with the one you tagged. Then it signs the programs
+   with Authenticode, writes `release-certificate.cer`, `SHA256SUMS` and `SHA256SUMS.sig`, and checks the result as
+   the agent will (`tools/checkrelease`). It uploads every file of the release from here, the ZIPs and the Linux
+   program too (the draft's could have been replaced since they were compared, by anyone with the repository's
+   token), deletes anything else in the draft, checks that the draft is exactly these files, and publishes it; then
+   it downloads what the release offers and checks it again, byte for byte and as the agent will: a release that
+   isn't the files signed here is made a draft again, to be looked at. The key's passphrase is asked once, never on
+   a command line. The draft is origin's GitHub repository's (`WMANAGER_RELEASE_REPO=owner/name` names another),
+   wherever the script is started.
 
 `tools/sign-release.sh <tag> <unsigned-folder> <output-folder>` signs files built with `tools/build-release.sh`
 without GitHub, to look at a release first. `WMANAGER_RELEASE_TEST=1` signs with a self-signed test certificate made
@@ -89,7 +102,8 @@ certificate now, a bought one later):
 sudo apt install libengine-pkcs11-openssl pkcs11-provider     # osslsigncode's engine, openssl's provider
 WMANAGER_RELEASE_CERT=~/wmanager-release/cert.pem \
 WMANAGER_RELEASE_KEY='pkcs11:token=<the token's label>;object=<the key's label>;type=private' \
-WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so tools/sign-release.sh v2.0.0
+WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so \
+WMANAGER_RELEASE_TIMESTAMP_URL=<the issuer's timestamp service> tools/sign-release.sh v2.0.0
 ```
 
 The certificate is the token's, exported as PEM with its chain after it; the token's PIN is asked once, as a
@@ -99,6 +113,18 @@ a clean Ubuntu 24.04 container: on GitHub's runner image itself osslsigncode cra
 with a SoftHSM token on the maintainer's computer first, the script run there as it is).
 A service that only signs Authenticode would need `SHA256SUMS.sig` made another way. Moving to a bought certificate is
 [a new release key](#a-new-release-key).
+
+**A timestamp.** `WMANAGER_RELEASE_TIMESTAMP_URL` names an RFC 3161 timestamp service, the certificate's issuer's
+(its documentation names the address), which dates each program's Authenticode signature (osslsigncode's `-ts`):
+Windows then takes a signature made while the certificate was valid as valid after it has expired too. Without one,
+a signature is valid only as long as the certificate is, so every release signed with it, and the installers the
+server tags from its agent, show an unknown publisher from the day it expires; a bought certificate lives about a
+year. So it is required with a key on a token (`pkcs11:`, a bought certificate's: refused before the PIN is asked);
+with a key in a file (the self-signed certificate of 10 years, a test) `sign-release.sh` signs without one and says
+so. The timestamp is added after the byte-for-byte comparison, so it doesn't touch the reproducible build, and
+`SHA256SUMS` names the programs as signed, timestamp and all. CI signs with a timestamp service of its own
+(`tests/ci/tsa.py`), the token's release too, and checks the installer's tag on a timestamped signature
+(`tests/ci/check-certtag.sh`).
 
 A self-signed release certificate (ECDSA P-256, 10 years, code signing only, its key protected with a passphrase):
 

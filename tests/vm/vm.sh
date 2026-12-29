@@ -93,7 +93,21 @@ print("WMT" + r[:12], uuid.uuid4(), "52:54:00:%s:%s:%s" % (r[12:14].lower(), r[1
     read -r id_serial id_uuid id_mac < "$f"
 }
 
-running() { [[ -f $dir/qemu.pid ]] && kill -0 "$(cat "$dir/qemu.pid")" 2>/dev/null; }
+# The pid in <pid file>, when that process is the one that wrote it: its command line names the pid file (QEMU's
+# -pidfile, swtpm's --pid file=). A pid file left by a crash, a power cut or a kill -9 names a number that may now be
+# any process of this user's (another project's): taken for gone, and the file removed.
+live_pid() {
+    local file=$1 want=$2 pid
+    [[ -f $file ]] || return 1
+    pid=$(cat "$file")
+    if [[ $pid =~ ^[0-9]+$ ]] && tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -qxF -- "$want"; then
+        echo "$pid"
+        return 0
+    fi
+    rm -f "$file"
+    return 1
+}
+running() { live_pid "$dir/qemu.pid" "$dir/qemu.pid" > /dev/null; }
 
 # Sends QMP commands (JSON lines) to the machine and prints the answers
 qmp() {
@@ -399,14 +413,14 @@ cmd_stop() {
         ssh_answers 'shutdown.exe /s /f /t 0' || qmp '{"execute":"system_powerdown"}' >/dev/null || true
         # Windows installs pending updates while it shuts down, which can take minutes; cutting the power then
         # could break the installation, so it gets 15 minutes before qemu is stopped
-        local waited=0
+        local waited=0 pid
         while running && (( waited < 900 )); do
             sleep 5; waited=$((waited + 5))
             if (( waited % 120 == 0 )); then echo "Windows is still shutting down ($((waited / 60)) min; probably installing updates)..."; fi
         done
         if running; then
             echo "Windows did not shut down within 15 minutes; stopping the machine." >&2
-            qmp '{"execute":"quit"}' >/dev/null 2>&1 || kill "$(cat "$dir/qemu.pid")" 2>/dev/null || true
+            qmp '{"execute":"quit"}' >/dev/null 2>&1 || { pid=$(live_pid "$dir/qemu.pid" "$dir/qemu.pid") && kill "$pid"; } 2>/dev/null || true
             for _ in $(seq 1 20); do running || break; sleep 0.5; done
         fi
         # qemu still holding the disk: snapshot or revert now would damage it, so keep the pid file and stop here
@@ -418,7 +432,8 @@ cmd_stop() {
 }
 
 stop_swtpm() {
-    [[ -f $dir/swtpm.pid ]] && kill "$(cat "$dir/swtpm.pid")" 2>/dev/null || true
+    local pid
+    if pid=$(live_pid "$dir/swtpm.pid" "file=$dir/swtpm.pid"); then kill "$pid" 2>/dev/null || true; fi
     rm -f "$dir/swtpm.pid"
 }
 
