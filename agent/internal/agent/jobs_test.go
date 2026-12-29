@@ -691,3 +691,44 @@ func TestJobValues(t *testing.T) {
 		t.Fatalf("the refusal on the server: %+v", r)
 	}
 }
+
+// A job's script larger than MaxScript (the review of 2026-12-29): refused by the size the server says, before it is
+// read into memory, the run "failed" naming it, once (not a passing failure), never run.
+func TestJobScriptTooLarge(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	run := &fakeRunner{}
+	a.Runner = run
+	now := srv.Now().Truncate(time.Second)
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{}, Secrets: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("Write-Output 'a script longer than the limit lowered for the test'\n")
+	hash := srv.File(acme.admin, acme.id, script)
+	defer func(m int64) { MaxScript = m }(MaxScript)
+	MaxScript = int64(len(script)) - 1
+	id := make([]byte, 16)
+	rand.Read(id)
+	jraw, _ := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID,
+		ID: hex.EncodeToString(id), Computers: []string{a.Identity.Computer}, Script: hash, RunAs: "system",
+		StartAfter: now, Expires: now.Add(time.Hour), Limit: 60})
+	js, _ := acme.key.SignStatement(jraw, softkey.Options{})
+	srv.SubmitJob(acme.admin, acme.id, js)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	r := srv.JobRun(acme.id, hex.EncodeToString(id), a.Identity.Computer)
+	if run.count() != 0 || r.Status != "failed" || !strings.Contains(r.Reason, "too large") ||
+		!strings.Contains(r.Reason, fmt.Sprint(len(script))) {
+		t.Fatalf("a script too large: %d runs, %+v", run.count(), r)
+	}
+}
