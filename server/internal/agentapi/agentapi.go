@@ -48,6 +48,8 @@ const (
 	PollFor    = 50 * time.Second
 	// MaxPolls is how many polls one computer may have waiting at once.
 	MaxPolls = 2
+	// PollMargin is how much longer than its wait a poll's read deadline is (the news read after it, the answer).
+	PollMargin = 30 * time.Second
 	// FailedEnrolls is how many failed enrollments an address may have a minute (IPv6: its /64). Only failures
 	// count: an office behind one address enrolls a room of computers, and its administrators' sign-ins have their
 	// own limit.
@@ -642,6 +644,13 @@ func parseMarkAfter(q url.Values) (*time.Time, bool) {
 
 // poll answers at once with news for the computer's company, or after PollFor with nothing new.
 func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer) {
+	wait := PollFor
+	if a.PollFor != nil && a.PollFor() > 0 {
+		wait = a.PollFor()
+	}
+	// The wait outlives the server's ReadTimeout, whose passing ends the request's context (net/http reads the
+	// connection meanwhile, to see it closed, until its read deadline): moved past the wait, as signapi's uploads do
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(wait + PollMargin))
 	q := r.URL.Query()
 	lists, err1 := strconv.Atoi(q.Get("lists"))
 	admins, err2 := strconv.ParseInt(q.Get("admins"), 10, 64)
@@ -768,10 +777,6 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	}
 	wake, cancel := a.Hub.Subscribe(c.Company)
 	defer cancel()
-	wait := PollFor
-	if a.PollFor != nil && a.PollFor() > 0 {
-		wait = a.PollFor()
-	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
