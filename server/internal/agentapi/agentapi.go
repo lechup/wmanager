@@ -804,8 +804,39 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	}
 }
 
+// sendFor is the longest a file of size bytes goes to a computer: no longer than the agent waits for it
+// (client.File), so that a computer reading slowly can't hold a place for days.
+func sendFor(size int64) time.Duration {
+	return 10*time.Minute + time.Duration(size/(64<<10))*time.Second
+}
+
+// paced is an answer whose write deadline is moved on after each write: SendIdle on, until at the latest.
+type paced struct {
+	w     io.Writer
+	rc    *http.ResponseController
+	until time.Time
+}
+
+// more moves the write deadline on.
+func (p *paced) more() {
+	next := time.Now().Add(SendIdle)
+	if next.After(p.until) {
+		next = p.until
+	}
+	_ = p.rc.SetWriteDeadline(next)
+}
+
+func (p *paced) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	if err == nil {
+		p.more()
+	}
+	return n, err
+}
+
 // A file goes to a computer for as long as it takes, at least SendPace bytes in each SendIdle: the server's write
-// timeout is moved on while it does. A computer fetches MaxSends files at once, the server sends MaxSending.
+// timeout is moved on while it does. A computer fetches MaxSends files at once (a release's too), the server sends
+// MaxSending.
 const (
 	SendIdle   = time.Minute
 	SendPace   = 1 << 20
@@ -871,8 +902,7 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	}
 	rc := http.NewResponseController(w)
 	rc.SetWriteDeadline(time.Now().Add(SendIdle))
-	// And no longer than the agent waits for it (client.File): a computer reading slowly can't hold a slot for days
-	until := time.Now().Add(10*time.Minute + time.Duration(size/(64<<10))*time.Second)
+	until := time.Now().Add(sendFor(size)) // and no longer
 	buf := make([]byte, SendPace)
 	var sent int64
 	for {

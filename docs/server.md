@@ -202,7 +202,9 @@ fills in from the release kept with that certificate, and `wmanager-sign` checks
 An administrator's company page says when a release newer than the newest state's version is out, signed with its
 release certificate (decided 2026-11-30: no version reaches the computers without an administrator's signature).
 An enrolled computer gets a kept release's files with a signed request (`GET /api/agent/v1/releases/<tag>/<name>`:
-the ZIP, the agent, `SHA256SUMS`, its signature, the certificate).
+the ZIP, the agent, `SHA256SUMS`, its signature, the certificate), as a file of the state: for as long as it keeps
+coming (at least 1 MB a minute), one of the 2 files a computer is sent at once and of the 64 the server sends (429
+past them).
 
 ## People's rights in the panel
 

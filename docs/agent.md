@@ -1226,6 +1226,9 @@ GET  /api/agent/v1/releases/<tag>/<name>        a release the server keeps (stag
                                                 SHA256SUMS, SHA256SUMS.sig, release-certificate.cer
 ```
 
+A release's file is sent as a file of the state is: for as long as it keeps coming (at least 1 MB a minute), one of
+the 2 files the server sends a computer at once (429 past them, the agent asks again later).
+
 The server takes the parts of a run running on that computer, in their order (part 0 begins the file anew), at most
 50 MB in all and two parts at once on the whole server; the end completes it only when the size and SHA-256 are its
 parts'. The run's output says what became of it. Only the company's administrators see the link on the run, and
