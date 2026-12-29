@@ -1597,7 +1597,10 @@ verifies the state applied, and the payload reads the state through it (`Get-WmA
 there). Reaching the server is not part of it, so a server can't cause a rollback (docs/architecture.md). Passed,
 the update is done: the task and the old program go. Failed, it puts the old program back at once and ends, and
 Windows starts the old one. One that doesn't start or hangs is put back by the task after the deadline (the service
-stopped, the programs swapped back, the service started). Either way the record says "failed" and why, and that
+stopped, the programs swapped back, the service started). A task that finds the deadline past late, the computer off
+or asleep over it (started since the swap, or more than 3 minutes past the deadline), first starts the service and
+gives the new program 10 minutes more, reading the record, so that one shut down before it could check itself isn't
+put back for it. Either way the record says "failed" and why, and that
 version's agent isn't tried again until the state names another. `wmanager-agent uninstall` removes the task too.
 
 ## What the agent keeps

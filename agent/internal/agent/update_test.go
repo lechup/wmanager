@@ -189,3 +189,37 @@ func TestSelfUpdateWaitsForRuns(t *testing.T) {
 	}
 	a.biosFlash.Unlock()
 }
+
+// What the task that puts the old program back does (the review of 2026-12-29): before the deadline nothing; at its
+// time (a minute after the deadline) the old program put back; found past late, the computer off or asleep over the
+// deadline (started since the swap, or more than RollbackLate past it), the new program given its time again first,
+// then judged; an update over, the task goes.
+func TestRollbackStep(t *testing.T) {
+	at := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	trying := &Update{At: at, Deadline: at.Add(CheckWithin), State: UpdateTrying}
+	bootedBefore := at.Add(-24 * time.Hour)
+	for _, c := range []struct {
+		name        string
+		u           *Update
+		now, booted time.Time
+		waited      bool
+		want        Rollback
+	}{
+		{"none", nil, at.Add(time.Hour), bootedBefore, false, RollbackNone},
+		{"passed", &Update{At: at, Deadline: at.Add(CheckWithin), State: UpdatePassed}, at.Add(time.Hour), bootedBefore, false, RollbackNone},
+		{"failed", &Update{At: at, Deadline: at.Add(CheckWithin), State: UpdateFailed}, at.Add(time.Hour), bootedBefore, false, RollbackNone},
+		{"a start before the deadline", trying, at.Add(3 * time.Minute), at.Add(2 * time.Minute), false, RollbackLater},
+		{"at its time", trying, at.Add(CheckWithin + time.Minute), bootedBefore, false, RollbackPutBack},
+		{"a little late", trying, at.Add(CheckWithin + RollbackLate), bootedBefore, false, RollbackPutBack},
+		{"off over the deadline", trying, at.Add(CheckWithin + 2*time.Minute), at.Add(CheckWithin + time.Minute), false, RollbackWait},
+		{"asleep over the deadline", trying, at.Add(5 * time.Hour), bootedBefore, false, RollbackWait},
+		{"asleep, waited", trying, at.Add(5*time.Hour + CheckWithin), bootedBefore, true, RollbackPutBack},
+		{"off, waited", trying, at.Add(CheckWithin + 13*time.Minute), at.Add(CheckWithin + time.Minute), true, RollbackPutBack},
+		{"passed while it waited", &Update{At: at, Deadline: at.Add(CheckWithin), State: UpdatePassed}, at.Add(5 * time.Hour), bootedBefore, true,
+			RollbackNone},
+	} {
+		if got := RollbackStep(c.u, c.now, c.booted, c.waited); got != c.want {
+			t.Errorf("%s: %d, not %d", c.name, got, c.want)
+		}
+	}
+}
