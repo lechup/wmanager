@@ -100,7 +100,8 @@ certificate now, a bought one later):
 sudo apt install libengine-pkcs11-openssl pkcs11-provider     # osslsigncode's engine, openssl's provider
 WMANAGER_RELEASE_CERT=~/wmanager-release/cert.pem \
 WMANAGER_RELEASE_KEY='pkcs11:token=<the token's label>;object=<the key's label>;type=private' \
-WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so tools/sign-release.sh v2.0.0
+WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so \
+WMANAGER_RELEASE_TIMESTAMP_URL=<the issuer's timestamp service> tools/sign-release.sh v2.0.0
 ```
 
 The certificate is the token's, exported as PEM with its chain after it; the token's PIN is asked once, as a
@@ -110,6 +111,18 @@ a clean Ubuntu 24.04 container: on GitHub's runner image itself osslsigncode cra
 with a SoftHSM token on the maintainer's computer first, the script run there as it is).
 A service that only signs Authenticode would need `SHA256SUMS.sig` made another way. Moving to a bought certificate is
 [a new release key](#a-new-release-key).
+
+**A timestamp.** `WMANAGER_RELEASE_TIMESTAMP_URL` names an RFC 3161 timestamp service, the certificate's issuer's
+(its documentation names the address), which dates each program's Authenticode signature (osslsigncode's `-ts`):
+Windows then takes a signature made while the certificate was valid as valid after it has expired too. Without one,
+a signature is valid only as long as the certificate is, so every release signed with it, and the installers the
+server tags from its agent, show an unknown publisher from the day it expires; a bought certificate lives about a
+year. So it is required with a key on a token (`pkcs11:`, a bought certificate's: refused before the PIN is asked);
+with a key in a file (the self-signed certificate of 10 years, a test) `sign-release.sh` signs without one and says
+so. The timestamp is added after the byte-for-byte comparison, so it doesn't touch the reproducible build, and
+`SHA256SUMS` names the programs as signed, timestamp and all. CI signs with a timestamp service of its own
+(`tests/ci/tsa.py`), the token's release too, and checks the installer's tag on a timestamped signature
+(`tests/ci/check-certtag.sh`).
 
 A self-signed release certificate (ECDSA P-256, 10 years, code signing only, its key protected with a passphrase):
 

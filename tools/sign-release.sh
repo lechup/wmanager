@@ -19,6 +19,9 @@
 # token's PKCS #11 module (its .so), the token's PIN asked here once; needs libp11's engine (osslsigncode) and
 # pkcs11-provider (openssl), e.g. apt install libengine-pkcs11-openssl pkcs11-provider. WMANAGER_RELEASE_TEST=1 instead: a self-signed test certificate made for
 # this release only, "wmanager test release <tag> (not a publisher's)", which no company should trust.
+# WMANAGER_RELEASE_TIMESTAMP_URL: the RFC 3161 timestamp service (the certificate's issuer's) that dates each program's
+# signature, which Windows then takes as valid after the certificate has expired too; required with a key on a token
+# (a bought certificate, of a year or so), a warning without it otherwise.
 # WMANAGER_NEXT_RELEASE_CERT (PEM) names the next release certificate (a new release key): written as
 # next-release-certificate.cer, in SHA256SUMS signed with this key, so wmanager-sign trusts it from then on.
 # The draft is the GitHub repository's of origin (WMANAGER_RELEASE_REPO=owner/name names another), whatever folder
@@ -86,7 +89,8 @@ cert=${WMANAGER_RELEASE_CERT:-} key=${WMANAGER_RELEASE_KEY:-}
 if [[ ${WMANAGER_RELEASE_TEST:-} == 1 ]]; then
     [[ -z $cert && -z $key ]] || die "WMANAGER_RELEASE_TEST=1 or a release key, not both"
     cert=$work/test-release.pem key=$work/test-release.key
-    # 2 years; with no timestamp, Windows takes its signature as valid only as long as the certificate is
+    # 2 years; with no timestamp (WMANAGER_RELEASE_TIMESTAMP_URL), Windows takes its signature as valid only as long
+    # as the certificate is
     (umask 077; openssl req -x509 -newkey rsa:3072 -sha256 -days 730 -nodes -keyout "$key" -out "$cert" \
         -subj "/CN=wmanager test release $tag (not a publisher's)" -addext "basicConstraints=critical,CA:FALSE" \
         -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=codeSigning" 2>"$work/openssl.log") ||
@@ -101,6 +105,19 @@ if [[ $key == pkcs11:* ]]; then
     [[ -f $cert ]] || die "$cert not found (the token's certificate as PEM, then its chain)"
 else
     [[ -f $cert && -f $key ]] || die "$cert or $key not found"
+fi
+# The programs' signatures dated by a timestamp service: without one, Windows takes a signature as valid only while
+# the certificate is, and every release signed with it, installers given out included, turns "unknown publisher" the
+# day it expires. Asked for before the passphrase or PIN.
+ts=()
+if [[ -n ${WMANAGER_RELEASE_TIMESTAMP_URL:-} ]]; then
+    [[ $WMANAGER_RELEASE_TIMESTAMP_URL =~ ^https?://[^[:space:]]+$ ]] ||
+        die "WMANAGER_RELEASE_TIMESTAMP_URL: the timestamp service's http:// or https:// address ('$WMANAGER_RELEASE_TIMESTAMP_URL')"
+    ts=(-ts "$WMANAGER_RELEASE_TIMESTAMP_URL")
+elif [[ -n $token ]]; then
+    die "a key on a token (a bought certificate's) needs WMANAGER_RELEASE_TIMESTAMP_URL: its issuer's timestamp service (RFC 3161)"
+else
+    echo "Warning: no WMANAGER_RELEASE_TIMESTAMP_URL: the programs' signatures carry no timestamp, valid for Windows only until the certificate expires."
 fi
 # Its passphrase, or the token's PIN, asked once, kept in a file only this user may read for the run (never on a
 # command line: the PIN reaches the token through osslsigncode's -readpass and the URI's pin-source)
@@ -130,7 +147,7 @@ for f in "${files[@]}"; do
     rm -f "$out/$f"
     if [[ " ${programs[*]} " == *" $f "* ]]; then
         name=${f%.exe}
-        osslsigncode sign -certs "$cert" "${signcode[@]}" "${readpass[@]}" -h sha256 -n "$name" \
+        osslsigncode sign -certs "$cert" "${signcode[@]}" "${readpass[@]}" -h sha256 "${ts[@]}" -n "$name" \
             -i "https://github.com/lechup/wmanager" -in "$in/$f" -out "$out/$f" >/dev/null || die "couldn't sign $f"
     else
         cp "$in/$f" "$out/$f"

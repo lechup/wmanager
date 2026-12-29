@@ -11,7 +11,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'kill "${tsa_pid:-}" 2>/dev/null; rm -rf "$work"' EXIT
 tag=v0.0.0-ci
 # The clean Ubuntu 24.04 of the token's signing (below), pinned by its digest
 ubuntu=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
@@ -19,6 +19,11 @@ failed=0
 ok() { echo "ok    $*"; }
 fail() { echo "FAIL  $*"; failed=$((failed + 1)); }
 
+# A timestamp service of the test's own (tests/ci/tsa.py), for the signatures dated by one
+python3 "$root/tests/ci/tsa.py" "$work/tsa" & tsa_pid=$!
+for _ in $(seq 1 100); do [[ -s $work/tsa/url ]] && break; sleep 0.1; done
+[[ -s $work/tsa/url ]] || { echo "ERROR: the test's timestamp service didn't start" >&2; exit 1; }
+tsa_url=$(cat "$work/tsa/url")
 git clone -q --no-local "$root" "$work/repo"
 git -C "$work/repo" -c user.name=ci -c user.email=ci@example.test tag "$tag"
 rel=$work/releases/$tag
@@ -60,10 +65,12 @@ grep -q "test release $tag (not a publisher's)" <(openssl x509 -in "$work/releas
     ok "a test release says its certificate is a test's" || fail "the test certificate's name"
 # The same release signed with a key on a token (a bought certificate's), in an Ubuntu 24.04 container with SoftHSM and
 # the PKCS #11 packages: the same each time (on GitHub's runner itself osslsigncode crashed signing through the token,
-# 2026-12-03, with the very packages that work in a clean Ubuntu 24.04: the runner image's own setup); Go from here
+# 2026-12-03, with the very packages that work in a clean Ubuntu 24.04: the runner image's own setup); Go from here,
+# the timestamp service too (the host's network)
 goroot=$(go env GOROOT)
-docker run --rm -e CI=1 -e PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    -v "$root:$root:ro" -v "$goroot:/usr/local/go:ro" -v "$work/unsigned:/unsigned:ro" -w "$root" "$ubuntu" bash -c '
+docker run --rm --network host -e CI=1 -e WM_CI_TSA=/tsa \
+    -e PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    -v "$root:$root:ro" -v "$goroot:/usr/local/go:ro" -v "$work/unsigned:/unsigned:ro" -v "$work/tsa:/tsa:ro" -w "$root" "$ubuntu" bash -c '
         export DEBIAN_FRONTEND=noninteractive GOCACHE=/tmp/gocache GOPATH=/tmp/gopath
         apt-get -qq update > /dev/null && apt-get -qq install -y --no-install-recommends softhsm2 \
             libengine-pkcs11-openssl pkcs11-provider osslsigncode openssl git ca-certificates bsdutils > /dev/null
@@ -142,6 +149,28 @@ openssl x509 -in given.pem -outform DER -out given.cer
 cmp -s given.cer given/release-certificate.cer && osslsigncode verify -CAfile given.pem -in given/wmanager-agent.exe > /dev/null 2>&1 &&
     grep -q "checkrelease: SHA256SUMS signed" sign2.txt &&
     ok "signed with an ECDSA key given, again over the same folder" || fail "the key given: $(cat sign2.txt)"
+# Dated by a timestamp service (WMANAGER_RELEASE_TIMESTAMP_URL): each program's signature carries its time, checked by
+# its certificate, and the release still checks; without one, a warning; an address that isn't http(s) refused
+if WMANAGER_RELEASE_CERT="$work/given.pem" WMANAGER_RELEASE_KEY="$work/given.key" WMANAGER_RELEASE_TIMESTAMP_URL=$tsa_url \
+    "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$work/timed" > timed.txt 2>&1 &&
+    ! grep -q 'no WMANAGER_RELEASE_TIMESTAMP_URL' timed.txt && grep -q "checkrelease: SHA256SUMS signed" timed.txt; then
+    for f in wmanager-agent.exe wmanager-sign.exe; do
+        if osslsigncode verify -CAfile given.pem -TSA-CAfile "$work/tsa/tsa.pem" -in "$work/timed/$f" > timed-verify.txt 2>&1 &&
+            grep -q 'The signature is timestamped' timed-verify.txt &&
+            grep -q 'Timestamp Server Signature verification: ok' timed-verify.txt; then
+            ok "$f dated by the timestamp service"
+        else
+            fail "$f's timestamp: $(cat timed-verify.txt)"
+        fi
+    done
+else
+    fail "signing with a timestamp: $(cat timed.txt)"
+fi
+grep -q 'Warning: no WMANAGER_RELEASE_TIMESTAMP_URL' sign1.txt && ok "signing without a timestamp says so" ||
+    fail "no warning without a timestamp: $(cat sign1.txt)"
+WMANAGER_RELEASE_TEST=1 WMANAGER_RELEASE_TIMESTAMP_URL=ftp://example.test "$work/repo/tools/sign-release.sh" "$tag" \
+    "$work/unsigned" "$work/badts" > badts.txt 2>&1 && fail "a timestamp service that isn't http(s) taken" ||
+    ok "a timestamp service that isn't http(s) is refused"
 # A release naming the next release certificate (a new release key): in SHA256SUMS, signed with this one
 if WMANAGER_RELEASE_TEST=1 WMANAGER_NEXT_RELEASE_CERT="$work/given.pem" "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" \
     "$work/next" > next.txt 2>&1 && grep -q "  next-release-certificate.cer\$" "$work/next/SHA256SUMS" &&
