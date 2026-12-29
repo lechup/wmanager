@@ -727,8 +727,9 @@ stateDiagram-v2
       a line each, a network after another (the same way); `link-outages.jsonl`: the outages their computers told,
       with their verdicts (the same way).
 
-    What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
-    the computers and their changes are read and sent a page at a time, the times to read and write extended as it
+    What fits in memory (the records, the networks) is read before the answer begins, so its failure is still a page;
+    the audit log, which grows without bound, is sent as it is read (one snapshot of it, none of it held), the
+    computers and their changes are read and sent a page at a time, the times to read and write extended as it
     goes (the server's own 30 and 90 seconds are for its pages); a failure after the answer began breaks the
     connection off, so the browser doesn't keep a ZIP cut short as whole.
   - **The recovery keys**, a separate file after a passkey checked (a session from SSO; one with a password and its

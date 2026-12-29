@@ -332,8 +332,10 @@ func orNull(v jsontext.Value) jsontext.Value {
 // newest SNMP reads, and the addresses they were seen from; device-checks.jsonl, the watched devices' checks kept;
 // link-checks.jsonl, their links' measurements; link-outages.jsonl, the outages their computers told). A form's (POST:
 // the export is written to the audit log, first, so the file's chain ends with it). What fits in memory is read before
-// the answer begins, so its failure is still a page; one after it breaks the connection off, so the browser doesn't
-// keep a ZIP cut short as whole. The time to write is extended as it goes (the server's own limit is for its pages).
+// the answer begins, so its failure is still a page; the audit log, which grows without bound, is written as it is
+// read (one snapshot, none of it held), the rest a page at a time; a failure after the answer began breaks the
+// connection off, so the browser doesn't keep a ZIP cut short as whole. The time to write is extended as it goes (the
+// server's own limit is for its pages).
 func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.exportCompany(w, r, ses)
 	if !ok {
@@ -345,19 +347,11 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.exportError(w, r, err)
 		return
 	}
-	recs, anchor, err := audit.ReadUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID))
-	var auditFile bytes.Buffer
-	var list []records.Record
 	var employees []records.Employee
 	var sites []records.Site
 	var holders map[string][]records.Holder
 	var netList []nets.Network
-	if err == nil {
-		err = audit.ExportJSON(&auditFile, anchor, recs)
-	}
-	if err == nil {
-		list, err = records.List(ctx, s.Store, ses.AccountID, c.ID, nil)
-	}
+	list, err := records.List(ctx, s.Store, ses.AccountID, c.ID, nil)
 	if err == nil {
 		employees, err = records.Employees(ctx, s.Store, ses.AccountID, c.ID)
 	}
@@ -434,7 +428,6 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		name string
 		body []byte
 	}{
-		{"audit.jsonl", auditFile.Bytes()},
 		{"records.csv", csvWrite(recordRows(lang, list, names, windows, siteNames))},
 		{"employees.csv", csvWrite(employeeRows(lang, employees, siteNames))},
 		{"sites.csv", csvWrite(siteRows)},
@@ -471,6 +464,21 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: now})
 	}
 	err = func() error {
+		out, err := file("audit.jsonl") // as the audit log's own export (audit.ExportJSON), an entry at a time
+		if err != nil {
+			return err
+		}
+		n := 0
+		if err := audit.EachUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID),
+			func(a *audit.Anchor) error { return audit.ExportJSON(out, a, nil) },
+			func(e audit.Record) error {
+				if n++; n%exportChanges == 0 {
+					more()
+				}
+				return audit.ExportJSON(out, nil, []audit.Record{e})
+			}); err != nil {
+			return err
+		}
 		for _, f := range small {
 			out, err := file(f.name)
 			if err == nil {

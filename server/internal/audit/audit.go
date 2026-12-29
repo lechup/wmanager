@@ -195,6 +195,34 @@ func ReadUnchecked(ctx context.Context, s *store.Store, who store.Who, chain str
 	return out, a, err
 }
 
+// EachUnchecked reads a chain as ReadUnchecked does, from the same snapshot, but holds none of it: it gives the
+// chain's anchor (nil when it was never cut) to anchor, then each entry, in order, to entry as it is read. An error
+// either returns ends the read with it.
+func EachUnchecked(ctx context.Context, s *store.Store, who store.Who, chain string, anchor func(*Anchor) error,
+	entry func(Record) error) error {
+	return s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
+		a, err := anchorOf(ctx, tx, chain)
+		if err != nil {
+			return err
+		}
+		if err := anchor(a); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT entry, hash FROM audit_log WHERE chain = $1 ORDER BY seq`, chain)
+		if err != nil {
+			return err
+		}
+		var raw, stored []byte
+		_, err = pgx.ForEachRow(rows, []any{&raw, &stored}, func() error {
+			r := Record{Raw: raw}
+			json.Unmarshal(raw, &r.Entry) // best effort, as ReadUnchecked: the raw entry and its stored hash are what count
+			copy(r.Hash[:], stored)
+			return entry(r)
+		})
+		return err
+	})
+}
+
 // AnchorOf reads a chain's anchor in the transaction (nil: never cut).
 func AnchorOf(ctx context.Context, tx pgx.Tx, chain string) (*Anchor, error) {
 	return anchorOf(ctx, tx, chain)
