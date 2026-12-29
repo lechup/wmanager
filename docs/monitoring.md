@@ -90,7 +90,10 @@ docker compose restart grafana
 ```
 
 - **A company** in Grafana: `add-company <name> <id>` makes its data source (the tenant of its id, where the server
-  passes its computers' logs) and its alert rules (named `<name>: ...`); `list` shows them.
+  passes its computers' logs) and its alert rules (named `<name>: ...`); `list` shows them. A name has 35 characters
+  at most: Grafana (12 and later) refuses a longer data source uid, `loki-<name>`, and doesn't start. A kit before
+  2026-12-29 took 40; `init` and `list` name such a company and how to rename it (its line and two files removed, then
+  `add-company` with a shorter name and the same id: the tenant, so its logs, kept), and `init` stops until then.
 - **Grafana** is at `https://<grafana name>`, user `admin`, the password in `.env`. The alert rules go to its contact
   points: fill in the SMTP lines of `.env` for e-mail (`SMTP_ENABLED=true` for Grafana; wmanager-server sends the
   companies' own alerts with the same lines, [Alerts](server.md#alerts)), or add another contact point (Alerting >

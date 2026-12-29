@@ -44,6 +44,22 @@ tenants=companies
 slug() { printf '%s' "$1" | tr 'A-Z._' 'a-z--'; }
 # 35 at most: its Grafana data source's uid, loki-<name>, has 40 at most (Grafana 12 refuses a longer one)
 valid_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,34}$ && $1 =~ [A-Za-z] && $1 != *. ]]; }
+# A kit before 2026-12-29 took names of up to 40 characters: Grafana 12 and later refuse the data source of one over
+# 35 and don't start. Each such company named, with how to rename it (its tenant, so its logs, kept)
+long_names() {
+    local name tenant id found=0
+    [[ -f $tenants ]] || return 0
+    while read -r name tenant; do
+        (( ${#name} > 35 )) || continue
+        id=$(slug "$name")
+        echo "ERROR: company $name (${#name} characters, 35 at most): Grafana refuses its data source's uid loki-$id" \
+            "(over 40 characters) and won't start. Rename it, keeping its tenant and so its logs: remove its line from" \
+            "$tenants, grafana/provisioning/datasources/$id.yaml and grafana/provisioning/alerting/$id.yaml, then" \
+            "./selfhosted.sh add-company <a name of 35 characters at most> $tenant" >&2
+        found=1
+    done < "$tenants"
+    return "$found"
+}
 
 # The database's passwords and connection strings, as Docker secrets: a folder only you can open, with files the
 # containers' own users can read. Kept when they are there.
@@ -148,6 +164,7 @@ cmd_init() {
     for f in wmanager-dashboard.json wmanager-server-dashboard.json wmanager-server-alerts.yaml wmanager-alerts.yaml; do
         [[ -f ../grafana/$f ]] || die "../grafana/$f not found: keep this folder next to examples/grafana"
     done
+    long_names || die "a company name too long for Grafana (above): rename it, then run ./selfhosted.sh init again"
     mkdir -p grafana/provisioning/datasources grafana/provisioning/alerting grafana/dashboards
     touch "$tenants"
     cp ../grafana/wmanager-dashboard.json grafana/dashboards/
@@ -440,6 +457,7 @@ cmd_list() {
     while read -r name tenant; do
         printf '%-20s Loki tenant %s\n' "$name" "$tenant"
     done < "$tenants"
+    long_names || true
 }
 
 [[ $# -ge 1 ]] || { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 1; }
