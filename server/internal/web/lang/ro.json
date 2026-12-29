@@ -46,6 +46,7 @@
  "admin.title": "Server",
  "admin.unlock": "Deblocare",
  "audit.broken": "Lanțul este rupt: %s",
+ "audit.checked": "Lanțul a fost verificat în întregime ultima dată la %s; intrările adăugate de atunci sunt verificate la fiecare afișare.",
  "audit.details": "Detalii",
  "audit.export": "Export:",
  "audit.title": "Jurnal de audit",

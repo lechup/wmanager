@@ -42,9 +42,12 @@ party id no web page can claim.
 - **The owner** makes companies, invites accounts and puts them into companies. An invited person gets a one-time
   link (valid 7 days) from the owner and sets their own password and second factor; the owner never knows them. A
   lost or expired link is replaced with "New link".
-- **A company's page** shows its people and its audit log, checked link by link (from its anchor once it was cut,
-  [Retention](#retention)), with an export as JSON lines (to check the hashes; a log cut starts with a line of its
-  anchor) or CSV, and its administrators who sign, with the company's fingerprint.
+- **A company's page** shows its people and its audit log (its newest 100 entries), checked link by link (from its
+  anchor once it was cut, [Retention](#retention)): whole at the first view and then at most every 10 minutes, and
+  at each view the entries added since, linked to where the check before ended, so a changed entry added since shows
+  at once and an older one from the next whole check on (the page says when that was; `wmanager-server audit verify`
+  checks whole at once). It has an export as JSON lines (to check the hashes; a log cut starts with a line of its
+  anchor) or CSV, written as the entries are read, and its administrators who sign, with the company's fingerprint.
 - **[wmanager-sign](sign.md)** connects with a code from the page "Account", made within 10 minutes of the second factor. It
   works once, for 5 minutes, and nobody else should ever see it. Wrong codes are limited per address and, together,
   to 1000 a minute for the whole server. The token lasts 12 hours and reaches only the sign API. "Disconnect

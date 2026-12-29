@@ -46,6 +46,7 @@
  "admin.title": "Server",
  "admin.unlock": "Entsperren",
  "audit.broken": "Die Kette ist unterbrochen: %s",
+ "audit.checked": "Die Kette wurde zuletzt am %s vollständig geprüft; die seitdem hinzugefügten Einträge werden bei jedem Aufruf geprüft.",
  "audit.details": "Details",
  "audit.export": "Export:",
  "audit.title": "Prüfprotokoll",

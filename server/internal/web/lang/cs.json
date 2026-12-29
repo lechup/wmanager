@@ -46,6 +46,7 @@
  "admin.title": "Server",
  "admin.unlock": "Odblokovat",
  "audit.broken": "Řetězec je přerušený: %s",
+ "audit.checked": "Celý řetězec byl naposledy zkontrolován %s; záznamy přidané od té doby se kontrolují při každém zobrazení.",
  "audit.details": "Podrobnosti",
  "audit.export": "Export:",
  "audit.title": "Auditní záznam",

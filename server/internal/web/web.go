@@ -975,10 +975,11 @@ type CompanyPage struct {
 	LokiCleared bool
 	Ended       bool           // a member's sessions just ended
 	Entries     []audit.Record // newest first, at most 100
-	Total       int
+	Total       int64
 	Anchor      *audit.Anchor // the last entry cut off the chain's start, nil when none (v1.3, requirement 26b)
 	Head        string
 	Broken      string
+	Checked     time.Time // when the chain was last checked whole (audit.Show)
 }
 
 // LokiForm is a company's own Loki as typed (never its token).
@@ -1142,25 +1143,19 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.internal(w, r, err)
 		return
 	}
-	head, anchor, recs, err := audit.Check(r.Context(), s.Store, who, audit.CompanyChain(c.ID), nil)
-	switch {
-	case errors.Is(err, audit.ErrBroken):
-		p.Broken = err.Error()
-		// Show what is stored, unchecked, so the break can be seen.
-		if recs, anchor, err = audit.ReadUnchecked(r.Context(), s.Store, who, audit.CompanyChain(c.ID)); err != nil {
-			s.internal(w, r, err)
-			return
-		}
-	case err != nil:
+	// The newest 100 entries, as stored (so that a break can be seen), and the check of the chain: whole once in
+	// audit.CheckWholeEvery, the entries added since at each view
+	shown, err := audit.Show(r.Context(), s.Store, who, audit.CompanyChain(c.ID), 100)
+	if err != nil {
 		s.internal(w, r, err)
 		return
-	default:
-		p.Head = fmt.Sprintf("%d:%x", head.Seq, head.Hash)
 	}
-	p.Anchor, p.Total = anchor, len(recs)
-	for i := len(recs) - 1; i >= 0 && len(p.Entries) < 100; i-- {
-		p.Entries = append(p.Entries, recs[i])
+	if shown.Broken != nil {
+		p.Broken = shown.Broken.Error()
+	} else {
+		p.Head = fmt.Sprintf("%d:%x", shown.Head.Seq, shown.Head.Hash)
 	}
+	p.Anchor, p.Total, p.Entries, p.Checked = shown.Anchor, shown.Total, shown.Entries, shown.Checked
 	status := http.StatusOK
 	if p.LokiError != "" {
 		status = http.StatusBadRequest
@@ -1327,26 +1322,43 @@ func (s *Server) auditExport(w http.ResponseWriter, r *http.Request, ses auth.Se
 		return
 	}
 	// The entries as stored, with their stored hashes: a broken chain is exported too, which is when it is needed.
-	recs, anchor, err := audit.ReadUnchecked(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID))
-	if err != nil {
+	// Each is written as it is read, none of the chain held; the reading takes the request's context, which the
+	// server's ReadTimeout passing would end (a browser gone still ends it, the WriteTimeout too).
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+	asCSV := strings.HasSuffix(r.URL.Path, ".csv")
+	out := &auditOut{w: w, begin: func() {
+		name, kind := "audit-"+c.ID+".jsonl", "application/jsonl; charset=utf-8"
+		if asCSV {
+			name, kind = "audit-"+c.ID+".csv", "text/csv; charset=utf-8"
+		}
+		w.Header().Set("Content-Type", kind)
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	}}
+	err = audit.Export(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID), asCSV, out)
+	switch {
+	case err != nil && !out.begun: // nothing written yet: still a page
 		s.internal(w, r, err)
-		return
+	case err != nil:
+		s.Log.Error("the audit log's export", "company", c.ID, "err", err)
+		panic(http.ErrAbortHandler) // (the connection broken off: not a file cut short that looks whole)
+	case !out.begun: // nothing to write
+		out.begin()
 	}
-	var buf bytes.Buffer
-	name := "audit-" + c.ID
-	if strings.HasSuffix(r.URL.Path, ".csv") {
-		err, name = audit.ExportCSV(&buf, recs), name+".csv"
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	} else {
-		err, name = audit.ExportJSON(&buf, anchor, recs), name+".jsonl"
-		w.Header().Set("Content-Type", "application/jsonl; charset=utf-8")
+}
+
+// auditOut is an export's answer, whose headers are set when its first bytes are written.
+type auditOut struct {
+	w     http.ResponseWriter
+	begin func()
+	begun bool
+}
+
+func (o *auditOut) Write(b []byte) (int, error) {
+	if !o.begun {
+		o.begun = true
+		o.begin()
 	}
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	w.Write(buf.Bytes())
+	return o.w.Write(b)
 }
 
 // --- the owner of the server
@@ -1373,16 +1385,12 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	if data.Companies, err = accounts.AllCompanies(r.Context(), s.Store, by); err == nil {
 		data.Accounts, err = accounts.List(r.Context(), s.Store, by)
 	}
-	var recs []audit.Record
-	if err == nil {
-		recs, _, err = audit.ReadUnchecked(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.ServerChain)
+	if err == nil { // the newest 50, as stored
+		data.Entries, err = audit.Tail(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.ServerChain, 50)
 	}
 	if err != nil {
 		s.internal(w, r, err)
 		return
-	}
-	for i := len(recs) - 1; i >= 0 && len(data.Entries) < 50; i-- {
-		data.Entries = append(data.Entries, recs[i])
 	}
 	data.Roles = []string{accounts.RoleAdmin, accounts.RolePerson}
 	today := s.Auth.Now().UTC()

@@ -46,6 +46,7 @@
  "admin.title": "Server",
  "admin.unlock": "Sblocca",
  "audit.broken": "La catena è interrotta: %s",
+ "audit.checked": "La catena è stata verificata per intero l'ultima volta il %s; le voci aggiunte da allora sono verificate a ogni visualizzazione.",
  "audit.details": "Dettagli",
  "audit.export": "Esporta:",
  "audit.title": "Registro di audit",

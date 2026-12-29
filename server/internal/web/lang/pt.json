@@ -46,6 +46,7 @@
  "admin.title": "Servidor",
  "admin.unlock": "Desbloquear",
  "audit.broken": "A cadeia está quebrada: %s",
+ "audit.checked": "A cadeia foi verificada por inteiro pela última vez em %s; as entradas acrescentadas desde então são verificadas em cada visualização.",
  "audit.details": "Detalhes",
  "audit.export": "Exportar:",
  "audit.title": "Registo de auditoria",
