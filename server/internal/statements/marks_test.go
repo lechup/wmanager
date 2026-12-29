@@ -246,22 +246,29 @@ func TestMarkStepsBounded(t *testing.T) {
 	}
 	var limit MarkStepLimit
 	at := time.Now()
-	refused := 0
+	steps := []string{"locking", "locked"}
+	shown := steps[(MaxMarkStepsHour-1)%2] // the step the row shows once the limit is reached
+	refused, last := 0, 0
 	for i := range 100 {
-		err := limit.Report(ctx, e.s, e.company, pc, h, []string{"locking", "locked"}[i%2], strings.Repeat("x", MaxMarkDetail), at.Add(time.Duration(i)*time.Second))
-		switch {
-		case errors.Is(err, ErrMarkStepsTooMany):
+		step := steps[i%2]
+		err := limit.Report(ctx, e.s, e.company, pc, h, step, strings.Repeat("x", MaxMarkDetail), at.Add(time.Duration(i)*time.Second))
+		// Steps in turn: each is an entry, up to the limit. Past it, the other step would be one (refused), while the
+		// step the row shows already is the same step again (taken, no entry)
+		switch taken := i < MaxMarkStepsHour || step == shown; {
+		case taken && err == nil:
+			last = i
+		case !taken && errors.Is(err, ErrMarkStepsTooMany):
 			refused++
-		case err != nil:
-			t.Fatal(err)
+		default:
+			t.Fatalf("step %d (%s), taken %v: %v", i+1, step, taken, err)
 		}
 	}
-	if n := entries(); n != MaxMarkStepsHour || refused != 100-MaxMarkStepsHour {
+	if n := entries(); n != MaxMarkStepsHour || refused == 0 {
 		t.Fatalf("%d lost.step entries, %d refused: want %d entries", n, refused, MaxMarkStepsHour)
 	}
 	// The last one taken is shown: nothing of the refused ones kept
-	if st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc); err != nil || st == nil || st.Step != "locked" ||
-		st.At.Sub(at.Add(time.Duration(MaxMarkStepsHour-1)*time.Second)).Abs() > time.Millisecond {
+	if st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc); err != nil || st == nil || st.Step != shown ||
+		st.At.Sub(at.Add(time.Duration(last)*time.Second)).Abs() > time.Millisecond {
 		t.Fatalf("the last step: %+v %v", st, err)
 	}
 	// The same step again: no entry, taken
