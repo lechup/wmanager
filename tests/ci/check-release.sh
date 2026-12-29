@@ -31,6 +31,10 @@ rel=$work/releases/$tag
 "$work/repo/tools/build-release.sh" "$tag" "$work/again" > "$work/build2.txt"
 cmp -s "$work/unsigned/unsigned.sha256" "$work/again/unsigned.sha256" && ok "built twice, the same bytes" ||
     fail "not reproducible: $(diff "$work/unsigned/unsigned.sha256" "$work/again/unsigned.sha256")"
+# wmanager-sign knows its version, the tag (-X .../sign/internal/app.Version: its update refuses an older release)
+for f in wmanager-sign.exe wmanager-sign-linux-amd64; do
+    grep -aqF "$tag" "$work/unsigned/$f" && ok "$f knows its version, $tag" || fail "$f doesn't hold its version $tag"
+done
 WMANAGER_RELEASE_TEST=1 "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$rel" > "$work/sign.txt" 2>&1 ||
     fail "signing: $(cat "$work/sign.txt")"
 grep -q "checkrelease: SHA256SUMS signed by the release certificate" "$work/sign.txt" &&

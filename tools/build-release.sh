@@ -13,6 +13,8 @@
 #   wmanager-agent.exe         v1's agent, unsigned: tools/sign-release.sh signs it (Authenticode)
 #   wmanager-sign.exe          wmanager-sign for Windows (Windows' WebAuthn), unsigned
 #   wmanager-sign-linux-amd64  wmanager-sign for Linux (libfido2)
+#                              (both know their version, the tag: -X .../sign/internal/app.Version; `update` refuses
+#                              a release older than the newest installed)
 #   unsigned.sha256            the SHA-256 of them all, as sha256sum writes it
 # The programs are built in the image tools/release-image names (Go, and for wmanager-sign on Linux its C toolchain
 # and libfido2), pinned by its digest: without it the maintainer's build couldn't match CI's.
@@ -51,17 +53,20 @@ rm -f "$out/wmanager-$tag.zip" "$out/wmanager-server-$tag.zip"
 
 # The programs, from the tag's own files, in the pinned image: no paths, no build id, no VCS stamp, the baseline amd64;
 # GOENV=off: no settings of the builder's own take part. The image's apt gives libfido2 (its version is printed).
+# wmanager-sign gets the tag as its version: the tag given here, the same for CI's build and the maintainer's, so the
+# same tag still gives the same bytes (its form checked above: nothing a command line could take otherwise).
 image=$(grep -v '^#' "$root/tools/release-image" | head -1)
 [[ $image == *@sha256:* ]] || die "tools/release-image names no image by its digest"
 mkdir -p "$work/bin"
 docker run --rm -v "$work/wmanager:/src:ro" -v "$work/bin:/out" -w /src -e HOME=/tmp -e GOCACHE=/tmp/gocache \
-    -e GOPATH=/tmp/gopath -e GOFLAGS=-mod=readonly -e GOENV=off "$image" bash -euo pipefail -c '
+    -e GOPATH=/tmp/gopath -e GOFLAGS=-mod=readonly -e GOENV=off -e "WM_TAG=$tag" "$image" bash -euo pipefail -c '
     apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends libfido2-dev >/dev/null
     echo "Building with $(go version), libfido2 $(dpkg-query -W -f "\${Version}" libfido2-dev)."
     flags=(-trimpath -buildvcs=false -ldflags "-s -w -buildid=")
+    sign=(-trimpath -buildvcs=false -ldflags "-s -w -buildid= -X github.com/lechup/wmanager/sign/internal/app.Version=$WM_TAG")
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build "${flags[@]}" -o /out/wmanager-agent.exe ./agent/cmd/wmanager-agent
-    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build "${flags[@]}" -o /out/wmanager-sign.exe ./sign/cmd/wmanager-sign
-    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -tags fido2 "${flags[@]}" -o /out/wmanager-sign-linux-amd64 ./sign/cmd/wmanager-sign
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build "${sign[@]}" -o /out/wmanager-sign.exe ./sign/cmd/wmanager-sign
+    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -tags fido2 "${sign[@]}" -o /out/wmanager-sign-linux-amd64 ./sign/cmd/wmanager-sign
     chown -R '"$(id -u):$(id -g)"' /out'
 for f in wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64; do
     rm -f "$out/$f"
