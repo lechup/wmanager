@@ -729,6 +729,7 @@
  "memberrights.right.data": "Vidět data: inventář a běhy úloh a akcí",
  "memberrights.right.actions": "Spouštět předem schválené akce",
  "memberrights.units.help": "Její jednotky: skupiny (s počítači, které do nich dává nejnovější stav, i přes výchozí skupiny) a jednotlivé počítače.",
+ "rights.notinstate": "není ve stavu",
  "memberrights.saved": "Uloženo.",
  "memberrights.bad": "Oprávnění, skupina nebo počítač, které jimi nejsou.",
  "memberrights.edit": "Změnit",

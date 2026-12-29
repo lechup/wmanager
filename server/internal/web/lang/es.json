@@ -729,6 +729,7 @@
  "memberrights.right.data": "Ver los datos: el inventario y las ejecuciones de tareas y acciones",
  "memberrights.right.actions": "Iniciar las acciones aprobadas de antemano",
  "memberrights.units.help": "Sus unidades: grupos (con los equipos que el estado más reciente pone en ellos, también por sus grupos predeterminados) y equipos sueltos.",
+ "rights.notinstate": "no está en el estado",
  "memberrights.saved": "Guardado.",
  "memberrights.bad": "Un permiso, grupo o equipo que no lo es.",
  "memberrights.edit": "Cambiar",

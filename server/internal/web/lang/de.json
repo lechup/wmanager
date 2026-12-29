@@ -729,6 +729,7 @@
  "memberrights.right.data": "Daten sehen: das Inventar sowie die Läufe der Aufträge und Aktionen",
  "memberrights.right.actions": "Vorab genehmigte Aktionen starten",
  "memberrights.units.help": "Ihre Einheiten: Gruppen (mit den Computern, die der neueste Zustand in sie setzt, auch über die Standardgruppen) und einzelne Computer.",
+ "rights.notinstate": "nicht im Zustand",
  "memberrights.saved": "Gespeichert.",
  "memberrights.bad": "Ein Recht, eine Gruppe oder ein Computer, die keine sind.",
  "memberrights.edit": "Ändern",

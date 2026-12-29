@@ -12,7 +12,8 @@ An administrator makes a token with:
 - **its rights**: `data`, `actions`, `records` (below);
 - **its units**: all of the company's computers, or groups and single computers, as a person's
   ([People's rights in the panel](server.md#peoples-rights-in-the-panel)): a group's computers are those the
-  company's newest state puts in it, its default groups too, so they follow the state;
+  company's newest state puts in it, its default groups too, so they follow the state, and a group renamed or gone
+  in a state kept takes the token's unit with it;
 - **the actions** approved in advance it may start (with the right `actions`; never `isolate` or `release`, which
   only people start);
 - **an end**, at most a year away;

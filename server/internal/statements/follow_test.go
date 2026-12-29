@@ -1,0 +1,243 @@
+package statements
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/server/internal/store/storetest"
+	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
+)
+
+// groupComputers are two computers of the company, enrolled: x and y.
+func groupComputers(t *testing.T, e *env) (string, string) {
+	t.Helper()
+	ctx := context.Background()
+	pc := func(n string) string { x := sha256.Sum256([]byte(n)); return hex.EncodeToString(x[:]) }
+	x, y := pc("x"), pc("y")
+	db := storetest.Superuser(t, e.s)
+	defer db.Close(ctx)
+	for name, id := range map[string]string{"PC-X": x, "PC-Y": y} {
+		if _, err := db.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', $3)`,
+			id, e.company, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return x, y
+}
+
+// keepGroups signs and keeps a state listing the computers ids that groups has, in their groups, signed from draft.
+func (e *env) keepGroups(draft string, serial int64, ids []string, groups map[string][]string) {
+	e.t.Helper()
+	pcs := []verify.Computer{}
+	for _, id := range ids {
+		if gs, ok := groups[id]; ok {
+			pcs = append(pcs, verify.Computer{ID: id, Name: "PC-" + id[:4], Groups: gs})
+		}
+	}
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: time.Now().UTC().Truncate(time.Second),
+		Company: e.chain.CompanyID(), Admins: 1, Serial: serial, Server: server, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: pcs, Files: map[string]string{},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	signed, err := e.key.SignStatement(raw, softkey.Options{})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := SubmitState(context.Background(), e.s, server, e.admin, e.company, signed, draft, nil); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// A rename made after the next state was sent stays with it once the draft sent is signed, the draft's go.
+func TestRenamesAfterSent(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	def := Defaults{Release: strings.Repeat("ab", 32), Version: "v1.0.0"}
+	x, y := groupComputers(t, e)
+	e.keepGroups("", 1, []string{x, y}, map[string][]string{x: {"A"}, y: {"Other"}})
+	n, err := NextState(ctx, e.s, e.admin, e.company, def)
+	if err == nil {
+		n, err = RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "A", "B")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "Other", "C"); err != nil {
+		t.Fatal(err)
+	}
+	e.keepGroups(sent, 2, []string{x, y}, map[string][]string{x: {"B"}, y: {"Other"}})
+	var raw []byte
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT renames FROM next_states WHERE company_id = $1`, e.company).Scan(&raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var rs []Rename
+	if err := json.Unmarshal(raw, &rs); err != nil || !slices.Equal(rs, []Rename{{"Other", "C"}}) {
+		t.Fatalf("the next state's renames: %s %v", raw, err)
+	}
+}
+
+func TestNetRenames(t *testing.T) {
+	got := netRenames([]Rename{{"A", "B"}, {"x", "y"}, {"b", "C"}, {"C", "a"}})
+	if want := []Rename{{"A", "a"}, {"x", "y"}}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+}
+
+// The rights given by a group's name follow the group (decided 2026-12-29): a rename made in the next state takes
+// them to the new name once the state signed from it is kept; a group gone from the state takes them with it; a group
+// given ahead keeps them until it is there; a name used again after its group went gets none. The people's units, the
+// API tokens' and the SSO rules' (the company's connection's, the owner's for the company only), each in the audit log.
+func TestRightsFollowGroups(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	def := Defaults{Release: strings.Repeat("ab", 32), Version: "v1.0.0"}
+	x, y := groupComputers(t, e)
+	db := storetest.Superuser(t, e.s)
+	defer db.Close(ctx)
+	serial := int64(0)
+	keep := func(draft string, groups map[string][]string) {
+		t.Helper()
+		serial++
+		e.keepGroups(draft, serial, []string{x, y}, groups)
+	}
+	keep("", map[string][]string{x: {"A"}, y: {"Other"}})
+
+	// A person's data for A and for Planned (no group yet), a token's units A, the company's SSO rule's A and Planned,
+	// the owner's rules A for this company and for another
+	if err := SetMemberRights(ctx, e.s, e.admin, e.company, e.person, MemberRights{Rights: []string{RightData},
+		Groups: []string{"a", "Planned"}}); err != nil {
+		t.Fatal(err)
+	}
+	var token, conn, owner string
+	if err := db.QueryRow(ctx, `INSERT INTO api_tokens (company_id, name, hash, rights, all_units, groups, expires, created_at)
+	                            VALUES ($1, 'sync', $2, '{data}', false, '{A}', now() + interval '1 day', now()) RETURNING id`,
+		e.company, make([]byte, 32)).Scan(&token); err != nil {
+		t.Fatal(err)
+	}
+	connection := func(company any, mapping string) string {
+		t.Helper()
+		var id string
+		if err := db.QueryRow(ctx, `INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, mapping, set_at)
+		                            VALUES ($1, 'IdP', 'https://idp.example.com', 'client', 'secret', 'groups', $2, now()) RETURNING id`,
+			company, mapping).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	conn = connection(e.company, `[{"group":"staff","role":"person","units":["A","Planned"],"rights":["data"]},{"group":"it","role":"admin"}]`)
+	owner = connection(nil, `[{"group":"o","company":"`+e.company+`","role":"person","units":["A"],"rights":["data"]},`+
+		`{"group":"o","company":"`+e.other+`","role":"person","units":["A"],"rights":["data"]}]`)
+	units := func(id string) [][]string {
+		t.Helper()
+		var raw []byte
+		if err := db.QueryRow(ctx, `SELECT mapping FROM sso_connections WHERE id = $1`, id).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var rules []struct {
+			Units []string `json:"units"`
+		}
+		if err := json.Unmarshal(raw, &rules); err != nil {
+			t.Fatal(err)
+		}
+		var out [][]string
+		for _, r := range rules {
+			out = append(out, r.Units)
+		}
+		return out
+	}
+	check := func(when string, groups, tokenGroups []string, connUnits, ownerUnits [][]string) {
+		t.Helper()
+		all, err := MemberRightsOf(ctx, e.s, e.admin, e.company)
+		if err != nil || !slices.Equal(all[e.person].Groups, groups) {
+			t.Errorf("%s: the person's groups %v (%v), want %v", when, all[e.person].Groups, err, groups)
+		}
+		var tg []string
+		if err := db.QueryRow(ctx, `SELECT groups FROM api_tokens WHERE id = $1`, token).Scan(&tg); err != nil || !slices.Equal(tg, tokenGroups) {
+			t.Errorf("%s: the token's groups %v (%v), want %v", when, tg, err, tokenGroups)
+		}
+		if got := units(conn); !slices.EqualFunc(got, connUnits, slices.Equal) {
+			t.Errorf("%s: the company's rules' units %v, want %v", when, got, connUnits)
+		}
+		if got := units(owner); !slices.EqualFunc(got, ownerUnits, slices.Equal) {
+			t.Errorf("%s: the owner's rules' units %v, want %v", when, got, ownerUnits)
+		}
+	}
+	entry := func(action string) map[string]any {
+		t.Helper()
+		recs, _, err := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.company))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := recs[len(recs)-1]
+		if r.Entry.Action != action {
+			t.Fatalf("the newest entry %s, want %s", r.Entry.Action, action)
+		}
+		return r.Entry.Details
+	}
+	may := func(id string) bool {
+		t.Helper()
+		sc, err := ScopeOf(ctx, e.s, e.person, e.company)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sc.May(RightData, id)
+	}
+	if !may(x) || may(y) {
+		t.Fatal("the person's data for A")
+	}
+
+	// A renamed B in the next state, sent and signed: the rights go with it
+	n, err := NextState(ctx, e.s, e.admin, e.company, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err = RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "A", "B"); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep(draft, map[string][]string{x: {"B"}, y: {"Other"}})
+	check("renamed", []string{"B", "Planned"}, []string{"B"}, [][]string{{"B", "Planned"}, nil}, [][]string{{"B"}, {"A"}})
+	if d := entry("rights.group_renamed"); d["group"] != "A" || d["to"] != "B" || len(d["members"].([]any)) != 1 ||
+		len(d["tokens"].([]any)) != 1 || len(d["sso_connections"].([]any)) != 2 {
+		t.Fatalf("the rename's entry: %v", d)
+	}
+	if !may(x) || may(y) {
+		t.Fatal("the person's data for B")
+	}
+
+	// B gone from the next state (and Planned not there yet): B's rights go, Planned's stay
+	keep("", map[string][]string{y: {"Other"}})
+	check("removed", []string{"Planned"}, []string{}, [][]string{{"Planned"}, nil}, [][]string{{}, {"A"}})
+	if d := entry("rights.group_removed"); d["group"] != "B" || d["to"] != nil || len(d["members"].([]any)) != 1 {
+		t.Fatalf("the removal's entry: %v", d)
+	}
+
+	// Planned made: the rights given ahead count; B made again: none of the old B's
+	keep("", map[string][]string{x: {"Planned"}, y: {"B", "Other"}})
+	check("planned and B again", []string{"Planned"}, []string{}, [][]string{{"Planned"}, nil}, [][]string{{}, {"A"}})
+	if !may(x) || may(y) {
+		t.Fatal("the person's data: Planned's, not the new B's")
+	}
+	if entry("state.signed")["serial"] != float64(serial) {
+		t.Fatal("an entry of rights for a state that changed none")
+	}
+}
