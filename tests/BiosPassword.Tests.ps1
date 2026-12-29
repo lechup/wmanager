@@ -15,6 +15,42 @@ BeforeAll {
     }
 }
 
+Describe 'Read-WmBiosState' {
+    BeforeEach { $file = Join-Path $TestDrive ('bios-state-' + [guid]::NewGuid().ToString('N') + '.json') }
+
+    It 'reads back the times it wrote as the same text, so the same start keeps its wrong tries' {
+        $s = Read-WmBiosState -Path $file
+        $s.boot = '2026-12-29T07:15:02.1234567Z'
+        $s.told = '2026-12-29T08:00:00.0000000Z'
+        $s.wrong = 2
+        Write-WmBiosState -State $s -Path $file
+        $r = Read-WmBiosState -Path $file
+        $r.boot | Should -BeExactly '2026-12-29T07:15:02.1234567Z'
+        $r.told | Should -BeExactly '2026-12-29T08:00:00.0000000Z'
+        $r.wrong | Should -Be 2
+    }
+
+    It 'gives a time that came back as a DateTime (PowerShell 7''s ConvertFrom-Json) its text again' {
+        Set-Content -LiteralPath $file -Value '{}'
+        $script:boot = [datetime]::new(2026, 12, 29, 7, 15, 2, [DateTimeKind]::Utc).AddTicks(1234567)
+        Mock ConvertFrom-Json {
+            [pscustomobject]@{ pending = 'p1'; boot = $script:boot; wrong = 2; refused = @(); trying = ''; set = $false
+                               rest = $script:boot; problem = ''; told = $script:boot.AddHours(1).ToLocalTime(); said = 'x'
+                               removed = ''; settingboot = $script:boot; settingmaybe = '' }
+        }
+        $r = Read-WmBiosState -Path $file
+        $r.boot | Should -BeExactly '2026-12-29T07:15:02.1234567Z'
+        $r.told | Should -BeExactly '2026-12-29T08:15:02.1234567Z'
+        $r.rest | Should -BeExactly $r.boot
+        $r.settingboot | Should -BeExactly $r.boot
+        $r.pending | Should -BeExactly 'p1'
+        $r.said | Should -BeExactly 'x'
+        $r.wrong | Should -Be 2
+        # As the items compare it with this start's (Get-WmBiosBoot's text): the same start
+        $r.boot -ne $script:boot.ToString('o') | Should -BeFalse
+    }
+}
+
 Describe 'Set-WmBiosAdminPassword' {
     BeforeEach {
         $script:calls = @()

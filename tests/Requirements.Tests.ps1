@@ -112,6 +112,66 @@ Describe 'Format-WmChocoArgs' {
     }
 }
 
+Describe 'ConvertTo-WmNativeArgument' {
+    It 'escapes a double quote and the backslashes before it, and doubles the ones at the end of a value with a space' {
+        $v = $PSVersionTable.PSVersion
+        if ($v.Major -lt 7 -or ($v.Major -eq 7 -and $v.Minor -lt 3)) {
+            ConvertTo-WmNativeArgument 'ab"cd' | Should -BeExactly 'ab\"cd'
+            ConvertTo-WmNativeArgument 'p\"q' | Should -BeExactly 'p\\\"q'
+            ConvertTo-WmNativeArgument 'a"b c\' | Should -BeExactly 'a\"b c\\'
+            ConvertTo-WmNativeArgument 'dom\user' | Should -BeExactly 'dom\user'   # a backslash before no quote stays
+            ConvertTo-WmNativeArgument 'plain' | Should -BeExactly 'plain'
+        } else {
+            ConvertTo-WmNativeArgument 'a"b c\' | Should -BeExactly 'a"b c\'   # PowerShell escapes it itself
+        }
+    }
+}
+
+Describe 'Set-WmChocoSources' {
+    BeforeAll {
+        # A program in choco's place that writes each argument it got (as a .NET program reads its command line, as
+        # choco does) to args.txt next to it, a call's arguments ending with --
+        $dir = Join-Path $TestDrive 'echo'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $exe = Join-Path $dir 'echo-args.exe'
+        $class = 'EchoArgs' + [guid]::NewGuid().ToString('N')
+        Add-Type -OutputType ConsoleApplication -OutputAssembly $exe -TypeDefinition (@'
+using System;
+using System.IO;
+using System.Text;
+public static class CLASS
+{
+    public static int Main(string[] args)
+    {
+        StringBuilder text = new StringBuilder();
+        foreach (string a in args) text.Append('<').Append(a).Append(">\n");
+        text.Append("--\n");
+        File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "args.txt"), text.ToString(), new UTF8Encoding(false));
+        return 0;
+    }
+}
+'@ -replace 'CLASS', $class)
+        $script:savedChocoExe = $script:WmChocoExe
+        $script:WmChocoExe = $exe
+        $script:argsFile = Join-Path $dir 'args.txt'
+        Mock Write-WmLog { }
+    }
+    AfterAll { $script:WmChocoExe = $script:savedChocoExe }
+
+    It 'gives choco a source''s login and password as they are, double quotes, spaces and backslashes too' {
+        $cfg = @{ ChocolateySources = @(@{ Name = 'company'; Url = 'https://nuget.example.test/v2'; Priority = 1
+                                           User = 'dom\user'; Password = 'a"b c\' }) }
+        Set-WmChocoSources -Config $cfg
+        $calls = @(([IO.File]::ReadAllText($script:argsFile) -split "--`n") | Where-Object { $_ })
+        $calls.Count | Should -Be 2   # source add, source enable
+        $add = @($calls[0].TrimEnd("`n") -split "`n")
+        $add[0..1] | Should -Be @('<source>', '<add>')
+        $add[$add.IndexOf('<-u>') + 1] | Should -BeExactly '<dom\user>'
+        $add[$add.IndexOf('<-p>') + 1] | Should -BeExactly '<a"b c\>'
+        $add[-1] | Should -BeExactly '<a"b c\>'   # nothing of it read as more arguments
+    }
+}
+
 Describe 'Get-WmChecksumMismatch' {
     It 'finds the download choco refused, and the https address it came from' {
         # As choco 2.x wrote it on a Windows 11 test machine
@@ -372,6 +432,70 @@ Copy-Item -LiteralPath `$file -Destination '$($script:installed)' -Force
         @($script:WmChocoOutput -match 'File appears to be downloaded already').Count | Should -Be 1
         @($script:WmChocoOutput -match '^Downloading wmci-signed').Count | Should -Be 0
         (Get-FileHash -LiteralPath $script:installed).Hash | Should -Be (Get-FileHash -LiteralPath 'C:\wm-ci\choco-signed\signed.psd1').Hash
+    }
+}
+
+Describe 'Install-WmChocolatey' {
+    BeforeEach {
+        $script:WmStateDir = Join-Path $TestDrive 'state'
+        $script:WmChocoExe = Join-Path $TestDrive ('choco-' + [guid]::NewGuid().ToString('N') + '\choco.exe')
+        $script:ran = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.txt')
+        $script:saved = @{ Temp = $env:TEMP; Tmp = $env:TMP; Path = $env:Path }
+        $script:dirs = New-Object System.Collections.Generic.List[string]
+        # Its folder where New-WmPrivateDir makes it, without the ACL that keeps out the person running the tests
+        Mock New-WmPrivateDir {
+            $d = Join-Path (Join-Path $script:WmStateDir 'private-new') ('{0}-{1}' -f $Prefix, [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $d | Out-Null
+            [void]$script:dirs.Add($d)
+            $d
+        }
+        # The installer fetched: it says where it runs and with which TEMP, and "installs" Chocolatey
+        Mock Invoke-WebRequest {
+            Set-Content -LiteralPath $OutFile -Encoding ASCII -Value @(
+                "@(`"from=`$PSScriptRoot`", `"temp=`$env:TEMP`", `"tmp=`$env:TMP`") | Set-Content -LiteralPath '$($script:ran)'"
+                "New-Item -ItemType File -Force -Path '$($script:WmChocoExe)' | Out-Null")
+        }
+        Mock Get-WmChocoVersion { [version]'2.4' }
+        Mock Invoke-WmChoco { 0 }
+        Mock Set-WmChocoSources { }
+        Mock Write-WmLog { }
+        $script:cfg = @{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1' }
+    }
+    AfterEach { $env:TEMP = $script:saved.Temp; $env:TMP = $script:saved.Tmp; $env:Path = $script:saved.Path }
+
+    It 'fetches the installer into a new folder of the state''s private one, not TEMP, and runs it there with its TEMP' {
+        Install-WmChocolatey -Config $script:cfg
+        Should -Invoke New-WmPrivateDir -Times 1 -Exactly -ParameterFilter { $Prefix -eq 'choco-install' }
+        $dir = $script:dirs[0]
+        Split-Path $dir -Parent | Should -Be (Join-Path $script:WmStateDir 'private-new')
+        Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+            "$Uri" -eq 'https://choco.example.test/install.ps1' -and $OutFile -eq (Join-Path $dir 'install.ps1') }
+        # The installer's own temporary files (Chocolatey's package unpacked, its script) in that folder too
+        Get-Content -LiteralPath $script:ran | Should -Be @("from=$dir", "temp=$dir", "tmp=$dir")
+        Test-Path -LiteralPath $dir | Should -BeFalse   # removed after the run
+        $env:TEMP | Should -Be $script:saved.Temp
+        $env:TMP | Should -Be $script:saved.Tmp
+        # Another time: another folder, no name known before
+        Remove-Item -LiteralPath $script:WmChocoExe
+        Install-WmChocolatey -Config $script:cfg
+        $script:dirs.Count | Should -Be 2
+        $script:dirs[1] | Should -Not -Be $dir
+    }
+
+    It 'removes its folder, puts TEMP back and runs nothing when the download fails' {
+        Mock Invoke-WebRequest { throw 'The remote name could not be resolved' }
+        { Install-WmChocolatey -Config $script:cfg } | Should -Throw '*could not be resolved*'
+        Test-Path -LiteralPath $script:dirs[0] | Should -BeFalse
+        Test-Path -LiteralPath $script:ran | Should -BeFalse
+        $env:TEMP | Should -Be $script:saved.Temp
+        $env:TMP | Should -Be $script:saved.Tmp
+    }
+
+    It 'leaves an installed Chocolatey alone' {
+        New-Item -ItemType File -Force -Path $script:WmChocoExe | Out-Null
+        Install-WmChocolatey -Config $script:cfg
+        Should -Invoke Invoke-WebRequest -Times 0
+        Should -Invoke New-WmPrivateDir -Times 0
     }
 }
 

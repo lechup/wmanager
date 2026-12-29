@@ -183,7 +183,13 @@ function Read-WmBiosState {
     $text = [IO.File]::ReadAllText($Path)
     try { $kept = $text | ConvertFrom-Json } catch { return $s }
     if ($null -eq $kept) { return $s }
-    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed', 'settingboot', 'settingmaybe')) { $s.$k = [string]$kept.$k }
+    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed', 'settingboot', 'settingmaybe')) {
+        $v = $kept.$k
+        # PowerShell 7's ConvertFrom-Json gives a time written as text (the start's, told's) as a DateTime, whose
+        # [string] is another text: the start would look new at every run, its wrong tries forgotten. Its text again.
+        if ($v -is [datetime]) { $v = $v.ToUniversalTime().ToString('o') }
+        $s.$k = [string]$v
+    }
     $s.wrong = [int]$kept.wrong
     $s.set = [bool]$kept.set
     $s.refused = @(@($kept.refused) | Where-Object { $_ } | ForEach-Object { [string]$_ })

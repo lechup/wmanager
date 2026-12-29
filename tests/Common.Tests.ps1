@@ -6,6 +6,23 @@ BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
     . (Join-Path $root 'lib\Common.ps1')
     Initialize-WmLanguage -Lang 'en'
+    $script:me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+
+    # A folder only SYSTEM and the administrators may open keeps out the person running the tests too (unless an
+    # administrator); its owner (who made it) may always change that, so the test's folder can go afterwards
+    function Open-TestFolder {
+        param([string]$Path)
+        $acl = [IO.Directory]::GetAccessControl($Path)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($script:me, 'FullControl',
+            'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+        [IO.Directory]::SetAccessControl($Path, $acl)
+    }
+    # A path's Allow entries, as "<SID> <rights>", sorted
+    function Get-TestAccess {
+        param([string]$Path)
+        @((Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+            ForEach-Object { '{0} {1}' -f $_.IdentityReference.Value, $_.FileSystemRights } | Sort-Object)
+    }
 }
 
 Describe 'Invoke-WmTimeLimited' {
@@ -41,6 +58,65 @@ Describe 'Invoke-WmTimeLimited' {
     It 'refuses a time limit that would not limit anything' {
         { Invoke-WmTimeLimited -TimeoutSeconds 0 -ScriptBlock { 1 } } | Should -Throw
         { Invoke-WmTimeLimited -TimeoutSeconds -1 -ScriptBlock { 1 } } | Should -Throw
+    }
+}
+
+Describe 'New-WmPrivateDir' {
+    BeforeAll { $script:WmStateDir = Join-Path $TestDrive 'state' }
+
+    It 'makes a new folder each time under the state''s private one, SYSTEM''s and the administrators'' only from the start' {
+        Mock Set-WmExplicitAcl { }   # the state's private folder itself (Set-WmFolderAcl keeps it so)
+        $a = New-WmPrivateDir -Prefix 'choco-install'
+        $b = New-WmPrivateDir -Prefix 'choco-install'
+        try {
+            $a | Should -Not -Be $b
+            Split-Path $a -Parent | Should -Be (Join-Path $script:WmStateDir 'private-new')
+            Split-Path $a -Leaf | Should -Match '^choco-install-[0-9a-f]{32}$'
+            Should -Invoke Set-WmExplicitAcl -Times 2 -Exactly -ParameterFilter { $Path -eq (Join-Path $script:WmStateDir 'private-new') }
+            (Get-Acl -LiteralPath $a).AreAccessRulesProtected | Should -BeTrue
+            Get-TestAccess $a | Should -Be @('S-1-5-18 FullControl', 'S-1-5-32-544 FullControl')
+        } finally {
+            Open-TestFolder $a
+            Open-TestFolder $b
+        }
+    }
+}
+
+Describe 'Initialize-WmWorkDir' {
+    BeforeEach { $script:dir = Join-Path $TestDrive ('work-' + [guid]::NewGuid().ToString('N')) }
+
+    It 'makes the working folder SYSTEM''s and the administrators'' only from the start, no user may write to it' {
+        try {
+            Initialize-WmWorkDir -Path $script:dir | Should -Be $script:dir
+            (Get-Acl -LiteralPath $script:dir).AreAccessRulesProtected | Should -BeTrue
+            Get-TestAccess $script:dir | Should -Be @('S-1-5-18 FullControl', 'S-1-5-32-544 FullControl')
+        } finally { Open-TestFolder $script:dir }
+    }
+
+    It 'gives a working folder that is there its ACL again when it has another' {
+        New-Item -ItemType Directory -Path $script:dir | Out-Null   # inherits the test's folder: Users, the person
+        try {
+            Initialize-WmWorkDir -Path $script:dir | Should -Be $script:dir
+            (Get-Acl -LiteralPath $script:dir).AreAccessRulesProtected | Should -BeTrue
+            Get-TestAccess $script:dir | Should -Be @('S-1-5-18 FullControl', 'S-1-5-32-544 FullControl')
+        } finally { Open-TestFolder $script:dir }
+    }
+
+    It 'gives the person whose scripts work in it the right to change what is in it, nobody else' {
+        $sid = $script:me.Value
+        Initialize-WmWorkDir -Path $script:dir -Modify @($sid) | Should -Be $script:dir
+        (Get-Acl -LiteralPath $script:dir).AreAccessRulesProtected | Should -BeTrue
+        Get-TestAccess $script:dir | Sort-Object | Should -Be (@('S-1-5-18 FullControl', 'S-1-5-32-544 FullControl',
+            "$sid Modify, Synchronize") | Sort-Object)
+        # Theirs to write in (the person running the tests is that person here)
+        Set-Content -LiteralPath (Join-Path $script:dir 'out.txt') -Value 'x'
+        Remove-Item -LiteralPath (Join-Path $script:dir 'out.txt')
+        Remove-Item -LiteralPath $script:dir
+    }
+
+    It 'refuses a file where the folder should be' {
+        Set-Content -LiteralPath $script:dir -Value 'planted'
+        { Initialize-WmWorkDir -Path $script:dir } | Should -Throw '*is not a folder*'
     }
 }
 

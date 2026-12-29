@@ -199,7 +199,9 @@ them still matching the package, fails the second run too: then nothing is insta
   After a missed run it starts right after boot, so a computer that was off for a few days catches up with one run.
   It installs Chocolatey if it is missing, installs new packages of the lists, upgrades packages that are neither
   pinned nor `!noupdate`, reruns debloat and the privacy settings (`rerun_debloat`), sets the default browser, and
-  updates its own schedule if the state's changed.
+  updates its own schedule if the state's changed. Chocolatey's installer (`chocolatey_install_url`) is fetched into
+  a new folder of its own that only SYSTEM and the administrators may write (under `state\private-new`, never
+  SYSTEM's TEMP, where any user may make files) and runs from there, its own temporary files there too.
 - A computer that is usually off at `update_time` runs the missed update about 10 minutes after every boot (Windows waits
   that long with missed tasks), next to the hourly jobs. Pick an `update_time` when the computers are usually on.
 - A package whose program is running (`running_process_map`) is deferred; `wmanager-Retry` tries again 2 minutes after sign-in.
