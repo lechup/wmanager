@@ -143,15 +143,14 @@ func of(ctx context.Context, tx pgx.Tx, companyID string, computers []string, no
 	if err != nil {
 		return r, err
 	}
-	for rows.Next() {
-		var pc, p string
-		if err := rows.Scan(&pc, &p); err != nil {
-			rows.Close()
-			return r, err
-		}
+	var pc, p string
+	// ForEachRow returns the read's error too: a read cut short mustn't read as "no key held"
+	if _, err := pgx.ForEachRow(rows, []any{&pc, &p}, func() error {
 		held[pc] = append(held[pc], p)
+		return nil
+	}); err != nil {
+		return r, err
 	}
-	rows.Close()
 	waits := map[string][]inventory.Wait{}
 	rows, err = tx.Query(ctx, `SELECT computer_id, update_id, kind, first_seen FROM update_waits WHERE company_id = $1 AND kind = 'security'`, companyID)
 	if err != nil {
