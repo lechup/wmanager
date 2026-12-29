@@ -1273,8 +1273,12 @@ The `.files.tar` next to each dump holds the files added with `wmanager-sign add
 They are kept by their hash, so a restore puts those of the backup back next to any added since.
 
 `restore` restores the dump into a database of its own, as the owner of the tables and in one transaction. Only when
-that works does it stop the server, swap the two databases, and start it again; the one before stays as
-`wmanager_old` until the next restore. A dump that doesn't restore leaves everything as it was.
+that works does it stop the server and Grafana, end the sessions still connected (a `psql` of yours, a backend of a
+client just stopped), swap the two databases in one transaction, and start the two again; the one before stays as
+`wmanager_old` until the next restore, whose swap must work before it is dropped. A dump that doesn't restore leaves
+everything as it was; so does a swap that fails, the server and Grafana started again either way. A restore and a
+backup never run at once (`backups/.lock`, with `flock`): a restore refuses while a backup runs, and a backup (cron's)
+waits up to an hour for a restore to end.
 
 The dump holds the values of the secrets the server keeps, BitLocker's recovery keys (v1.2) and the computers' BIOS
 passwords (v1.4): store a copy off the server, safely. An older dump ends before the newest audit heads in Loki, so a

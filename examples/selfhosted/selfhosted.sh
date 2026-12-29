@@ -319,9 +319,18 @@ cmd_create_owner() {
     docker compose exec "${tty[@]}" wmanager /usr/local/bin/wmanager-server create-owner "$email"
 }
 
+# backups/.lock, held by a backup and by a restore: a restore never swaps the database under a backup's pg_dump, and
+# a backup started meanwhile (cron's) waits for the restore to end, up to an hour
+lock() {
+    command -v flock >/dev/null || die "flock not found (util-linux)"
+    (umask 077; mkdir -p backups)
+    exec 9> backups/.lock
+    flock "$@" 9
+}
+
 # A dump of wmanager-server's database (custom format, with its roles' ownership), readable by you only
 cmd_backup() {
-    (umask 077; mkdir -p backups)
+    lock -w 3600 || die "a restore has held backups/.lock for an hour: no backup made"
     local file
     file=backups/wmanager-$(date -u +%Y%m%dT%H%M%SZ).dump
     # Written aside first: a dump that fails half-way never looks like a backup
@@ -346,10 +355,13 @@ cmd_backup() {
 sql() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres -q "$@"; }
 
 # Into a database of its own first, as the owner of the tables and in one transaction: a dump that doesn't restore
-# leaves the database in use as it was. Then the two change places; the one before stays as wmanager_old.
+# leaves the database in use as it was. Then the two change places, in one transaction: there is always a database
+# wmanager, the one before or the dump's. The one before stays as wmanager_old; the older wmanager_old is dropped
+# only once the swap worked. Whatever ends the restore once the server and Grafana are stopped starts them again.
 cmd_restore() {
     local file=$1
     [[ -s $file ]] || die "no dump $file"
+    lock -n || die "a backup is running (backups/.lock): restore once it has ended"
     sql -c "DROP DATABASE IF EXISTS wmanager_new WITH (FORCE)" -c "CREATE DATABASE wmanager_new OWNER wmanager_owner" \
         -c "REVOKE ALL ON DATABASE wmanager_new FROM PUBLIC" -c "GRANT CONNECT ON DATABASE wmanager_new TO wmanager" \
         -c "GRANT CONNECT ON DATABASE wmanager_new TO wmanager_grafana"
@@ -360,8 +372,27 @@ cmd_restore() {
     fi
     # Grafana too: it reads the computers' last contact, and a database in use can't be renamed
     docker compose stop wmanager grafana
-    sql -c "DROP DATABASE IF EXISTS wmanager_old WITH (FORCE)" -c "ALTER DATABASE wmanager RENAME TO wmanager_old" \
-        -c "ALTER DATABASE wmanager_new RENAME TO wmanager"
+    trap 'docker compose up -d wmanager grafana' EXIT
+    # Sessions still on the two (a psql of yours, a backend of a client just stopped) are ended right before the
+    # renames, which would otherwise wait 5 seconds for them and fail
+    if ! sql <<'SQL'
+DROP DATABASE IF EXISTS wmanager_old_gone WITH (FORCE);
+BEGIN;
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity
+    WHERE datname IN ('wmanager', 'wmanager_old', 'wmanager_new') AND pid <> pg_backend_pid() \gset
+SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'wmanager_old') AS have_old \gset
+\if :have_old
+ALTER DATABASE wmanager_old RENAME TO wmanager_old_gone;
+\endif
+ALTER DATABASE wmanager RENAME TO wmanager_old;
+ALTER DATABASE wmanager_new RENAME TO wmanager;
+COMMIT;
+SQL
+    then
+        die "the databases didn't change places (above): the database in use is as it was, the dump's stays as wmanager_new; wmanager-server and Grafana are started again"
+    fi
+    sql -c "DROP DATABASE IF EXISTS wmanager_old_gone WITH (FORCE)" ||
+        echo "Warning: the restore before this one's database (wmanager_old_gone) wasn't dropped; drop it by hand." >&2
     # The files added with add-file, kept by their hash: those of the backup are put back next to any added since
     # (into the volume itself: the container's own files are read-only)
     local files=${file%.dump}.files.tar
@@ -372,6 +403,7 @@ cmd_restore() {
         echo "Warning: no $files next to the dump; the files added with add-file are as they were." >&2
     fi
     docker compose up -d wmanager grafana
+    trap - EXIT
     echo "Restored $file; wmanager-server and Grafana started again. The database before it is kept as wmanager_old until the next restore."
     echo "The audit heads in Loki newer than the dump no longer match: an older dump ends before them."
 }

@@ -230,7 +230,22 @@ else
     [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'a broken dump leaves the server as it was' ||
         fail "after a broken dump: $(cat broken.txt)"
 fi
+# Never while a backup runs (its lock held here, by flock itself: -o, so that its end frees the lock)
+flock -o backups/.lock sleep 30 & locker=$!
+sleep 1
+if ./selfhosted.sh restore "$dump" > locked.txt 2>&1; then fail 'a restore while a backup runs'
+elif grep -q 'a backup is running' locked.txt; then ok 'a restore refuses while a backup runs'
+else fail "a restore while a backup runs: $(cat locked.txt)"; fi
+kill "$locker" 2>/dev/null; wait "$locker" 2>/dev/null || true
+# A session that stays connected to the database (an operator's psql) is ended for the swap, not a reason to fail
+docker compose -p "$project" exec -T postgres psql -U postgres -d wmanager -c 'SELECT pg_sleep(300)' > /dev/null 2>&1 & held=$!
+for _ in $(seq 1 30); do
+    [[ $(docker compose -p "$project" exec -T postgres psql -tA -U postgres -d postgres -c \
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = 'wmanager' AND query LIKE '%pg_sleep(300)%' AND pid <> pg_backend_pid()") == 1 ]] && break
+    sleep 1
+done
 if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
+    kill "$held" 2>/dev/null; wait "$held" 2>/dev/null || true
     for _ in $(seq 1 60); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && break; sleep 1; done
     [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'after a restore the owner still signs in' || fail 'sign-in after the restore'
     [[ $(docker cp "$(docker compose -p "$project" ps -q wmanager)":/var/lib/wmanager/files/c1/f1 - | tar -xO) == 'a driver' ]] &&
@@ -245,8 +260,20 @@ if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
            "SELECT count(*) FROM pg_policies WHERE tablename = 'computers' AND policyname = 'computers_monitor'") == 1 ]] &&
         ok "after a restore Grafana reads the computers again" || fail "Grafana after the restore: $(sql_value 'SELECT count(*) FROM computers')"
 else
+    kill "$held" 2>/dev/null; wait "$held" 2>/dev/null || true
     fail "restore: $(cat restore.txt)"
 fi
+# A second restore: the first one's fallback dropped only now, the database before it kept as wmanager_old; the server
+# up either way
+db_list() { docker compose -p "$project" exec -T postgres psql -tA -U postgres -d postgres -c \
+    "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'wmanager%'"; }
+if ./selfhosted.sh restore "$dump" > restore2.txt 2>&1 && [[ $(db_list) == 'wmanager wmanager_old' ]]; then
+    ok 'a second restore keeps the database before it as wmanager_old, nothing else'
+else
+    fail "a second restore: $(db_list) $(cat restore2.txt)"
+fi
+for _ in $(seq 1 60); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && break; sleep 1; done
+[[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'the server up after the restores' || fail 'the server after the restores'
 
 if (( failures > 0 )); then
     docker compose -p "$project" logs --tail 30
