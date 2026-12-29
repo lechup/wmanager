@@ -496,6 +496,8 @@
  "lost.prepare": "Preparar la marca",
  "lost.markfound": "Se ha encontrado: preparar el fin de la marca",
  "lost.foundhow": "Firme primero el encontrado y luego escriba la clave de recuperación en el equipo: el agente vuelve a poner el TPM y cambia esa clave.",
+ "lost.markfoundagain": "Confirmar de nuevo el encontrado: preparar un encontrado con la lista de administradores más reciente",
+ "lost.foundagainwhy": "Su encontrado terminó: una lista de administradores posterior quitó la clave de quien lo firmó. Un wmanager-sign que vio ese encontrado por primera vez después de quitarse la clave no lo cuenta (quien tiene una clave quitada puede firmar uno con una hora anterior), así que el equipo sigue perdido allí y fuera de los pares de la VPN: un encontrado firmado de nuevo por un administrador actual cuenta en todas partes.",
  "lost.addresses": "Desde dónde contactó con el servidor",
  "lost.address": "Dirección pública",
  "lost.first": "Primera vez",

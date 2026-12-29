@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Gemarkeerd als %s, ondertekend %s door %s (hier eerder gezien; de server geeft haar niet meer: hij houdt haar achter)",
  "remark.ask": "Dezelfde markering van %s opnieuw ondertekenen onder de nieuwste beheerderslijst? Alleen als die moet blijven gelden: ze geldt dan vanaf nu, boven elke latere markering die de server niet toont. Typ ja:",
  "remark.head": "%s was gemarkeerd als %s, ondertekend %s door %s, wiens sleutel een latere beheerderslijst heeft verwijderd: de markering is beëindigd.",
+ "remark.unproven": "%s heeft daarna een gevonden-markering, ondertekend %s door %s, hier pas gezien nadat een latere beheerderslijst die sleutel had verwijderd, dus telt ze hier niet: ze kan toch echt zijn. Is de computer gevonden, antwoord dan nee en onderteken opnieuw een gevonden-markering vanuit het paneel.",
  "remark.later": "De markering van %s wordt niet opnieuw ondertekend: markeer de computer in het paneel als die moet gelden.",
  "remark.withheld": "%s: zijn hier geziene nieuwste markering (%s, ondertekend %s door %s) is niet bij die de server geeft: hij houdt haar achter, dus er wordt niets aangeboden om opnieuw te ondertekenen.",
  "remark.foreign": "Beëindigde verloren-markeringen worden niet aangeboden om opnieuw te ondertekenen: de nieuwste toestand van %s is ondertekend door %s, wiens sleutel niet meer in de beheerderslijst staat. Onderteken eerst de volgende toestand vanuit een concept.",

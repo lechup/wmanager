@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Označen jako %s, podepsáno %s, podepsal %s (zde viděno dříve; server ji už nedává: zadržuje ji)",
  "remark.ask": "Podepsat stejnou značku počítače %s znovu pod nejnovějším seznamem správců? Jen pokud má stále platit: platí pak od teď, nad každou pozdější značkou, kterou server neukazuje. Zadejte ano:",
  "remark.head": "%s byl označen jako %s, podepsáno %s, podepsal %s, jehož klíč pozdější seznam správců odebral: označení skončilo.",
+ "remark.unproven": "%s má po něm nalezení podepsané %s, podepsal %s, zde poprvé viděné až poté, co pozdější seznam správců tento klíč odebral, takže se zde nepočítá: přesto může být pravé. Pokud se počítač našel, odpovězte ne a podepište nalezení znovu z panelu.",
  "remark.later": "Značka počítače %s se znovu nepodepíše: označte počítač v panelu, pokud má platit.",
  "remark.withheld": "%s: jeho nejnovější značka viděná zde (%s, podepsáno %s, podepsal %s) není mezi těmi, které server dává: zadržuje ji, proto se nic k novému podpisu nenabízí.",
  "remark.foreign": "Skončené značky ztráty se k novému podpisu nenabízejí: nejnovější stav firmy %s podepsal %s, jehož klíč už v seznamu správců není. Nejdřív podepište další stav z konceptu.",

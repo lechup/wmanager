@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Marcat %s, semnat %s de %s (văzut aici înainte; serverul nu îl mai dă: îl reține)",
  "remark.ask": "Semnați din nou același marcaj al calculatorului %s sub cea mai nouă listă a administratorilor? Doar dacă trebuie să rămână valabil: va fi valabil de acum, peste orice marcaj ulterior pe care serverul nu îl arată. Tastați da:",
  "remark.head": "%s a fost marcat %s, semnat %s de %s, a cărui cheie a eliminat-o o listă a administratorilor ulterioară: marcajul s-a încheiat.",
+ "remark.unproven": "%s are după el un marcaj de găsit, semnat %s de %s, văzut aici prima dată după ce o listă a administratorilor ulterioară a eliminat acea cheie, deci aici nu contează: poate fi totuși autentic. Dacă acel calculator a fost găsit, răspundeți nu și semnați din nou un marcaj de găsit din panou.",
  "remark.later": "Marcajul calculatorului %s nu este semnat din nou: marcați calculatorul din panou dacă trebuie să rămână.",
  "remark.withheld": "%s: cel mai nou marcaj al său văzut aici (%s, semnat %s de %s) nu este printre cele date de server: îl reține, deci nu se propune nimic de semnat din nou.",
  "remark.foreign": "Marcajele de pierdere încheiate nu sunt propuse spre a fi semnate din nou: cea mai nouă stare a firmei %s a fost semnată de %s, a cărui cheie nu mai este în lista administratorilor. Semnați întâi starea următoare dintr-o ciornă.",

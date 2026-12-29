@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Marcado como %s, firmado %s por %s (visto aquí antes; el servidor ya no la da: la retiene)",
  "remark.ask": "¿Firmar de nuevo la misma marca de %s con la lista de administradores más reciente? Solo si debe seguir vigente: valdrá desde ahora, por encima de cualquier marca posterior que el servidor no muestre. Escriba sí:",
  "remark.head": "%s estaba marcado como %s, firmado %s por %s, cuya clave quitó una lista de administradores posterior: la marca terminó.",
+ "remark.unproven": "%s tiene después una marca de encontrado firmada %s por %s, vista aquí por primera vez después de que una lista de administradores posterior quitara esa clave, así que aquí no cuenta: aun así puede ser auténtica. Si el equipo se ha encontrado, responda no y firme de nuevo una marca de encontrado desde el panel.",
  "remark.later": "La marca de %s no se firma de nuevo: marque el ordenador desde el panel si debe mantenerse.",
  "remark.withheld": "%s: su marca más reciente vista aquí (%s, firmada %s por %s) no está entre las que da el servidor: la retiene, así que no se ofrece firmar nada de nuevo para él.",
  "remark.foreign": "Las marcas de pérdida terminadas no se ofrecen para firmar de nuevo: el estado más reciente de %s lo firmó %s, cuya clave ya no está en la lista de administradores. Firme antes el siguiente estado desde un borrador.",

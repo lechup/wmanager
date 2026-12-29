@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Marcado como %s, assinado %s por %s (visto aqui antes; o servidor já não a dá: retém-na)",
  "remark.ask": "Assinar de novo a mesma marca de %s com a lista de administradores mais recente? Só se deve continuar a valer: vale então a partir de agora, acima de qualquer marca posterior que o servidor não mostre. Escreva sim:",
  "remark.head": "%s estava marcado como %s, assinado %s por %s, cuja chave uma lista de administradores posterior retirou: a marca terminou.",
+ "remark.unproven": "%s tem depois uma marca de encontrado assinada %s por %s, vista aqui pela primeira vez depois de uma lista de administradores posterior ter retirado essa chave, por isso aqui não conta: pode ainda assim ser autêntica. Se o computador foi encontrado, responda não e assine de novo uma marca de encontrado a partir do painel.",
  "remark.later": "A marca de %s não é assinada de novo: marque o computador no painel se deve manter-se.",
  "remark.withheld": "%s: a sua marca mais recente vista aqui (%s, assinada %s por %s) não está entre as que o servidor dá: retém-na, por isso nada é proposto para assinar de novo.",
  "remark.foreign": "As marcas de perda terminadas não são propostas para assinar de novo: o estado mais recente de %s foi assinado por %s, cuja chave já não está na lista de administradores. Assine primeiro o estado seguinte a partir de um rascunho.",

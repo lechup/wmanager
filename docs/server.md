@@ -113,7 +113,9 @@ party id no web page can claim.
   its first and last time), seen by the company's administrators only, for the company's period after its `found` or
   its removal (90 days by default, [Retention](#retention)). The panel's computer page shows its marks (who signed them, an ended one
   said), and to the company's administrators the forms that prepare a `lost` (lock or wipe, with the recovery
-  screen's message) or a `found` as a draft for `wmanager-sign`, its addresses, and what it held, to change (the
+  screen's message) or a `found` as a draft for `wmanager-sign` (a `found` also over a `found` that ended, to confirm
+  it again: a `wmanager-sign` that first saw that found after its signer's key was dropped doesn't count it,
+  [A lost computer](sign.md#a-lost-computer)), its addresses, and what it held, to change (the
   secrets its groups' scripts declare, its package sources' passwords, its groups' `.pfx` files, by the state it
   applied and the newest that names it; the secrets of the signed jobs that named it, which stay when their runs go; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
   agent doesn't ask for marks yet (older than v1.2: the server notes the poll's `mark_after`), when it is Windows

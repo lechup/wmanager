@@ -496,6 +496,8 @@
  "lost.prepare": "Prepara il contrassegno",
  "lost.markfound": "È ritrovato: prepara la fine del contrassegno",
  "lost.foundhow": "Firma prima il ritrovamento, poi digita la chiave di ripristino sul computer: l'agente rimette il TPM e cambia quella chiave.",
+ "lost.markfoundagain": "Conferma di nuovo il ritrovamento: prepara un ritrovamento con l'elenco degli amministratori più recente",
+ "lost.foundagainwhy": "Il suo ritrovamento è terminato: un elenco degli amministratori successivo ha tolto la chiave di chi l'ha firmato. Un wmanager-sign che ha visto quel ritrovamento per la prima volta dopo che la chiave era stata tolta non lo conta (chi ha una chiave tolta può firmarne uno con un'ora precedente), quindi lì il computer resta smarrito e fuori dai peer della VPN: un ritrovamento firmato di nuovo da un amministratore attuale conta ovunque.",
  "lost.addresses": "Da dove ha contattato il server",
  "lost.address": "Indirizzo pubblico",
  "lost.first": "Prima volta",

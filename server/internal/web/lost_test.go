@@ -237,3 +237,104 @@ func TestLostPanel(t *testing.T) {
 		t.Fatalf("held after a state without it: %.6000s", owner.last)
 	}
 }
+
+// A found that ended (a later admin list dropped its signer's key) is confirmed again from the computer's page: the
+// panel prepares a found over it, labelled so, and the server takes it signed by a current administrator; over a found
+// that stands nothing is offered, and a found's draft is refused.
+func TestFoundConfirmedAgain(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	pc := strings.Repeat("b2", 32)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-02')`, pc, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	bob, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	if code, out := e.api("POST", "companies/"+acme+"/chain", tok, first); code != http.StatusOK {
+		t.Fatalf("the first list: %d %s", code, out)
+	}
+	h := first.Hash()
+	company := hex.EncodeToString(h[:])
+	at := e.clock.now().UTC().Truncate(time.Second)
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: at, Company: company, Admins: 1, Serial: 1,
+		Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{{ID: pc, Name: "OFFICE-02", Groups: []string{"office"}}}, Files: map[string]string{},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if _, err := statements.SubmitState(ctx, e.panel.Store, "https://wm.example.com", me, acme, st, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	mark := func(by *softkey.Key, typ string, admins int64, at time.Time) verify.Signed {
+		m := verify.Mark{Format: 1, Type: typ, SignedAt: at, Company: company, Computer: pc, Admins: admins}
+		if typ == verify.TypeLost {
+			m.Action = verify.MarkLock
+		}
+		raw, err := verify.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := by.SignStatement(raw, softkey.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for i, typ := range []string{verify.TypeLost, verify.TypeFound} {
+		if err := statements.SubmitMark(ctx, e.panel.Store, me, acme, mark(anna, typ, 1, at.Add(time.Duration(i)*time.Second)), "", e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := "/c/" + acme + "/computer/" + pc
+
+	// Its found stands: nothing to confirm
+	owner.get(page)
+	if strings.Contains(owner.last, "Confirm the found again") {
+		t.Fatalf("a found standing offered to confirm: %.6000s", owner.last)
+	}
+	if code, _ := owner.post(page+"/found", nil); code != http.StatusOK || !strings.Contains(owner.last, "It isn&#39;t marked lost") {
+		t.Fatalf("a found over a found standing: %d %.4000s", code, owner.last)
+	}
+
+	// A list that drops Anna's key ends her found: confirmed again, signed by Bob
+	e.clock.add(time.Minute)
+	if code, out := e.api("POST", "companies/"+acme+"/chain", tok, nextList(t, first, 2, anna, e.clock.now().UTC(), bob)); code != http.StatusOK {
+		t.Fatalf("the second list: %d %s", code, out)
+	}
+	owner.get(page)
+	if !strings.Contains(owner.last, "Confirm the found again: prepare a found under the newest admin list") ||
+		!strings.Contains(owner.last, "Its found ended: a later admin list dropped its signer&#39;s key") ||
+		strings.Contains(owner.last, "It is found: prepare the end of the mark") {
+		t.Fatalf("an ended found not offered to confirm: %.6000s", owner.last)
+	}
+	if code, _ := owner.post(page+"/found", nil); code != http.StatusOK || !strings.Contains(owner.last, "run wmanager-sign sign Acme") {
+		t.Fatalf("the found's draft: %d %.4000s", code, owner.last)
+	}
+	ds, _ := statements.Drafts(ctx, e.panel.Store, me, acme)
+	if len(ds) != 1 || ds[0].Type != "found" {
+		t.Fatalf("drafts: %+v", ds)
+	}
+	again := mark(bob, verify.TypeFound, 2, e.clock.now().UTC().Truncate(time.Second).Add(time.Second))
+	if err := statements.SubmitMark(ctx, e.panel.Store, me, acme, again, ds[0].ID, e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(page)
+	if strings.Contains(owner.last, "Confirm the found again") {
+		t.Fatalf("a found confirmed still offered: %.6000s", owner.last)
+	}
+	if ms, err := statements.Marks(ctx, e.panel.Store, me, acme, pc, true); err != nil || len(ms) != 3 || ms[0].Type != "found" || ms[0].Ended {
+		t.Fatalf("the marks: %+v %v", ms, err)
+	}
+}

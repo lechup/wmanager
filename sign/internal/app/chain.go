@@ -538,6 +538,11 @@ func (a *App) signNext(ctx context.Context, s *session, c api.Company, h *home.C
 	if err := a.checkClock(ctx, s); err != nil {
 		return err
 	}
+	// The marks as they stand before this list are kept as seen here: a found it ends (its signer's key dropped) would
+	// otherwise be first seen after it, an unproven one that ends no lost, and the lost before it offered to sign again
+	if _, err := a.checkedMarks(ctx, s, c, h, ch); err != nil {
+		return err
+	}
 	// An administrator who is a person of the state held (by name or key) would leave no state that can be signed: the
 	// newest of the one taken and the one signed here, and the other at its position (both may be on computers); an
 	// older one signed here was replaced, its people with it

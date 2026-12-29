@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -234,6 +235,53 @@ func TestEndedFoundUnseenEndsNoLost(t *testing.T) {
 	srv.Advance(time.Minute)
 	if out := w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "(first seen here after a later admin list dropped that key") {
 		t.Fatalf("the found first seen after its key was dropped not said:\n%s", out)
+	}
+}
+
+// The marks standing before an admin list are kept as seen by the administrator who signs it, even ones their home
+// never saw: a found its signer signed before the list dropped their key isn't taken for one first seen after it, and
+// the wipe before it isn't offered to sign again (a yes would wipe a computer found). One the server hid then and shows
+// later is said when the lost is offered.
+func TestFoundSeenBeforeItsKeyIsDropped(t *testing.T) {
+	w, o3, o7 := withEnrolled(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	for _, pc := range []verify.Computer{o3, o7} {
+		srv.Draft(w.bob.account, acme, "lost", map[string]any{"computer": pc.ID, "action": "wipe", "message": ""})
+		w.bob.must("1\n"+pc.ID[:8]+"\nyes\n", "sign", "Acme")
+		srv.Advance(time.Minute)
+		srv.Draft(w.bob.account, acme, "found", map[string]any{"computer": pc.ID})
+		w.bob.must("1\n"+pc.ID[:8]+"\nyes\n", "sign", "Acme")
+		srv.Advance(time.Minute)
+	}
+	found7 := srv.Marks(w.anna.account, acme, o7.ID)[0].Signed
+	w.anna.rewriteMarks = func(ms []verify.Signed) []verify.Signed {
+		return slices.DeleteFunc(ms, func(m verify.Signed) bool { return m.Hash() == found7.Hash() })
+	}
+	out := w.anna.must("2\nyes\nno\nno\n", "admins", "remove", "Acme")
+	if strings.Contains(out, "OFFICE-03 was marked lost") || !strings.Contains(out, "OFFICE-07 was marked lost, to be wiped") {
+		t.Fatalf("a wipe offered over a found seen before its key was dropped:\n%s", out)
+	}
+	co, _, err := w.anna.home.Company(hexOf(srv.Lists(acme)[0].Hash()))
+	if err != nil || co == nil {
+		t.Fatalf("the company held: %v", err)
+	}
+	if m, err := verify.ParseMark(co.Marks[o3.ID].Statement); err != nil || m.Type != verify.TypeFound {
+		t.Fatalf("kept as the newest: %+v %v", m, err)
+	}
+
+	// The hidden found shown: not counted (first seen after its key was dropped), and said before the wipe is offered
+	w.anna.rewriteMarks = nil
+	out = w.anna.must("no\nno\n", "restate", "Acme")
+	unproven := strings.Index(out, "OFFICE-07 has a found after it, signed ")
+	if unproven < 0 || !strings.Contains(out[unproven:], " by Bob, first seen here after a later admin list dropped that key") ||
+		unproven > strings.Index(out, "Sign the same mark of OFFICE-07 again") || strings.Contains(out, "OFFICE-03 was marked lost") ||
+		!strings.Contains(out, "The mark of OFFICE-07 isn't signed again") {
+		t.Fatalf("the found not said before the wipe is offered:\n%s", out)
+	}
+	if ms := srv.Marks(w.anna.account, acme, ""); len(ms) != 4 {
+		t.Fatalf("a mark signed: %+v", ms)
 	}
 }
 
