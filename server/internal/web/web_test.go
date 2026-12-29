@@ -2029,6 +2029,9 @@ func TestInstaller(t *testing.T) {
 	}
 	e.panel.InventoryEvery = time.Nanosecond // each report taken (the server takes one in 6 hours)
 	send := func(a *fakeAgent, report string) {
+		// A second on: the database keeps microseconds, so two reports at one clock time can be 0 apart, under
+		// InventoryEvery's nanosecond, and the second not kept
+		e.clock.add(time.Second)
 		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, strings.NewReader(report))
 		req.Header.Set("Authorization", a.authorization(http.MethodPost, path, e.clock.now(), []byte(report)))
 		resp, err := e.srv.Client().Do(req)
