@@ -1213,9 +1213,11 @@ read it (stopped by an administrator) isn't seen as such.
 
 At most 600 an hour are given, the rest counted by kind. A send is kept (`events.json`) before it is given: one the
 server didn't answer is given again as it was (its id, events, counts and stretches; the server counts it once), and
-the logs aren't read meanwhile; the bookmarks move once the server took it. Each time it is given its events are
-checked again by the clock then: one read while the clock was wrong, put right since, is counted by kind instead of
-given (the server would refuse the whole send for it). A send the server refuses for good (400, 413: one of its
+the logs aren't read meanwhile; the bookmarks move once the server took it. A send the server refuses (400) has its
+events checked again by the server's clock (its answer's time) and is given again at once: one read while the
+computer's clock was wrong, put right since, is counted by kind instead of given (the server refuses the whole send
+for it); not before, so that a clock wrong now (a start before Windows set it) drops nothing. A send the server
+refuses for good (400 again, 413: one of its
 events or counts the server's own check refuses, a server older than the agent, a send too large) is dropped, so it
 doesn't hold every send after it: its events and counts are told as dropped, by kind, with the next send (not again
 when that one is refused too), the bookmarks move past it and the logs are read again; the stretches lost it told
@@ -1691,15 +1693,19 @@ newer state. Applying comes before the poll: a large file delays the news while 
 
 The payload's lock is the file `run.lock` in the agent's folder, held open sharing nothing by whoever holds it: the
 payload's runs (provisioning, the scheduled update, the hourly jobs, the restore; `Enter-WmLock`, all as SYSTEM or an
-administrator) and the agent's swap. Closing it lets it go, as does the end of the process holding it. Only SYSTEM and
-the administrators may open anything in that folder, so no user can hold the lock to keep a state from being applied,
-the payload from running or the computer from restarting in its window (as any user could a named mutex in
-`Global\`, the lock before 2026-12-29, by making it first). Without the agent's folder as the agent makes it the
-payload has no lock, and doesn't run; a lock file it makes is the administrators' (the agent's check of its folder
-refuses a file of the person who ran provisioning). The agent's own locks are files there too: `bios-password.lock`
-and `bios-update.lock`; and so are the payload's own, taken the same way (`Enter-WmFileLock`): `events.lock` (one
-event script at a time) and `bios-password-item.lock` (one of the items changing the BIOS at a time), both taken by
-SYSTEM's runs only.
+administrator) and the agent's swap. Closing it lets it go, as does the end of the process holding it. A script started
+from PowerShell 7 (the restore, say) takes it the same way, through .NET's own call for a file made with a security, as
+Windows PowerShell's .NET Framework has another. Only SYSTEM and the administrators may open anything in that folder, so
+no user can hold the lock to keep a state from being applied, the payload from running or the computer from restarting
+in its window (as any user could a named mutex in `Global\`, the lock before 2026-12-29, by making it first). Without
+the agent's folder as the agent makes it the payload has no lock, and doesn't run: provisioning and the restore then say
+so (exit code 2), as they do a lock file that can't be opened, not that another run holds the lock (3, after waiting up
+to 10 minutes for it); a lock file it makes is the administrators' (the agent's check of its folder refuses a file of
+the person who ran provisioning). The agent's own locks are files there too: `bios-password.lock` and
+`bios-update.lock`; and so are the payload's own, taken the same way (`Enter-WmFileLock`): `events.lock` (one event
+script at a time) and `bios-password-item.lock` (one of the items changing the BIOS at a time), both taken by SYSTEM's
+runs only. The agent and the payload of one release go together: an agent or a payload from before the lock files took
+the mutex, which the files don't exclude (nor it them); no release had the mutex (none before v2.0).
 
 `wmanager-agent verify`, which the payload runs as SYSTEM before it acts on the copy, checks the agent's folder and
 the copy's (neither a link, both SYSTEM's and the administrators' only), the agent's chain from its first list, the
@@ -1755,7 +1761,8 @@ only. Then it removes, in this order:
   enrollment removes it);
 - the service and the program (put aside until the next restart while it runs, the program's folder after it);
 - the computer's key;
-- once a run of the payload under way has ended (up to 2 minutes; its lock is a file in the agent's folder), the
+- once nothing holds a lock in the agent's folder (a run of the payload, an event script, an item changing the BIOS;
+  up to 2 minutes, the locks being files in it, then tried again a few seconds while a file in it is held), the
   agent's folder and the verified copy;
 - what is in `C:\ProgramData\wmanager`: the scripts, their logs, the inventory, the undo journal and the computer's
   WireGuard keys.

@@ -169,7 +169,8 @@ Describe 'Add-WmRunRecord' {
 # The lock of the runs (the review of 2026-12-29): the file run.lock in the agent's folder, held open sharing nothing,
 # made the administrators', SYSTEM's and theirs only; held by another (the agent opens it so) it is waited for, then
 # not taken; let go, or its holder ended, it is taken; a named mutex of the old name, which anybody could hold, keeps
-# nothing out; without the agent's folder as the agent makes it there is no lock.
+# nothing out; without the agent's folder as the agent makes it there is no lock. Why there is none is told apart (the
+# final review of 2026-12-29): another holding it, no agent's folder, the file not opened; only the first is "busy".
 Describe 'Enter-WmLock' {
     BeforeEach {
         $script:savedState = $script:WmStateDir
@@ -207,11 +208,14 @@ Describe 'Enter-WmLock' {
             Enter-WmLock -WaitSeconds 2 | Should -BeNullOrEmpty
             $watch.Elapsed.TotalSeconds | Should -BeGreaterOrEqual 1.5
             Enter-WmLock | Should -BeNullOrEmpty
+            $script:WmLockProblem | Should -Be 'held'
+            Get-WmLockText 'restore.lock_busy' | Should -Be (Get-WmText 'restore.lock_busy')
         } finally {
             $held.Dispose()
         }
         $lock = Enter-WmLock
         $lock | Should -Not -BeNullOrEmpty
+        $script:WmLockProblem | Should -BeNullOrEmpty
         try {
             # Held by a run: the agent's open (sharing nothing) is refused
             { [IO.File]::Open($script:lockFile, 'Open', 'Read', 'None').Dispose() } | Should -Throw
@@ -278,11 +282,48 @@ Describe 'Enter-WmLock' {
         Exit-WmLock $again
     }
 
-    It 'takes no lock without the agent''s folder as the agent makes it' {
+    It 'takes no lock without the agent''s folder as the agent makes it, and says so, not that another run holds it' {
         Remove-Item -LiteralPath $script:agentDir -Recurse -Force
-        Enter-WmLock | Should -BeNullOrEmpty
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        Enter-WmLock -WaitSeconds 5 | Should -BeNullOrEmpty
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 4   # nothing to wait for
+        $script:WmLockProblem | Should -Be 'no_folder'
         New-Item -ItemType Directory -Path $script:agentDir | Out-Null   # inheriting its parent's: not the agent's
         Enter-WmLock | Should -BeNullOrEmpty
+        $script:WmLockProblem | Should -Be 'no_folder'
         Test-Path -LiteralPath $script:lockFile | Should -BeFalse
+        $text = Get-WmLockText 'restore.lock_busy'
+        $text | Should -Be (Get-WmText 'common.lock_no_folder' @($script:agentDir))
+        $text | Should -Not -Be (Get-WmText 'restore.lock_busy')
+    }
+
+    # (an administrator may start a script from PowerShell 7, whose .NET has no FileStream made with a FileSecurity: the
+    # final review of 2026-12-29; CI's Windows runner has it)
+    It 'takes it in PowerShell 7 too, made the same way, and sees it held as Windows PowerShell does' -Skip:(-not (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
+        $pwsh = (Get-Command pwsh.exe).Source
+        $try = ". '$(Join-Path $root 'lib\Common.ps1')'; `$script:WmStateDir = '$($script:WmStateDir)'; " +
+               "`$l = Enter-WmLock; if (`$l) { Exit-WmLock `$l; 'taken' } else { `$script:WmLockProblem; `$script:WmLockError }"
+        (@(& $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $try) -join ' | ') | Should -Be 'taken'
+        $acl = Get-Acl -LiteralPath $script:lockFile
+        $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+        $acl.AreAccessRulesProtected | Should -BeTrue
+        @(Get-WmUnexpectedAclSids -Path $script:lockFile).Count | Should -Be 0
+        $lock = Enter-WmLock
+        $lock | Should -Not -BeNullOrEmpty
+        try {
+            (@(& $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $try) -join ' | ') | Should -Be 'held'
+        } finally {
+            Exit-WmLock $lock
+        }
+    }
+
+    It 'says a lock file that can''t be opened as it is, not that another run holds it' {
+        New-Item -ItemType Directory -Path $script:lockFile | Out-Null   # a folder where the file goes
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        Enter-WmLock -WaitSeconds 5 | Should -BeNullOrEmpty
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 4
+        $script:WmLockProblem | Should -Be 'failed'
+        $script:WmLockError | Should -Not -BeNullOrEmpty
+        Get-WmLockText 'provision.lock_busy' | Should -Be (Get-WmText 'common.lock_failed' @($script:WmLockError))
     }
 }

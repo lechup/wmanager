@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Responda s ou n.'
     'common.unknown_language'     = 'Idioma desconhecido ''{0}''; a usar {1}. Disponíveis: {2}.'
     'common.timed_out'            = 'sem resultado após {0} s; a espera foi interrompida'
+    'common.lock_no_folder'       = 'A pasta do wmanager-agent {0} não existe ou não é como o agente a cria (apenas SYSTEM e os administradores): sem ela nada do wmanager é executado. A parar.'
+    'common.lock_failed'          = 'Não foi possível obter o bloqueio na pasta do wmanager-agent: {0}. A parar.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

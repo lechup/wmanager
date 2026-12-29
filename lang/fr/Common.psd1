@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Répondez o ou n.'
     'common.unknown_language'     = 'Langue inconnue ''{0}'' ; utilisation de {1}. Langues disponibles : {2}.'
     'common.timed_out'            = 'aucun résultat après {0} s ; attente interrompue'
+    'common.lock_no_folder'       = 'Le dossier de wmanager-agent {0} est absent ou n''est pas tel que l''agent le crée (SYSTEM et administrateurs seulement) : sans lui, rien de wmanager ne s''exécute. Arrêt.'
+    'common.lock_failed'          = 'Le verrou dans le dossier de wmanager-agent n''a pas pu être pris : {0}. Arrêt.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

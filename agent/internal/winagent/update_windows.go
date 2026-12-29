@@ -197,16 +197,6 @@ func runRemove(command string, limit time.Duration, what string) error {
 	return nil
 }
 
-// WaitPayload waits for a run of the payload to end (its lock free), up to the time given; whether it ended.
-func WaitPayload(d time.Duration) bool {
-	for end := time.Now().Add(d); PayloadRunning(); time.Sleep(2 * time.Second) {
-		if time.Now().After(end) {
-			return false
-		}
-	}
-	return true
-}
-
 func removeRollback() {
 	exec.Command(schtasks(), "/Delete", "/TN", rollbackTask, "/F").Run()
 }

@@ -233,3 +233,78 @@ Exit-WmLock $lock
 	}
 	release()
 }
+
+// The agent's folder removed at the uninstall (the review of 2026-12-29): once no lock in it is held (the payload's
+// event scripts' and BIOS items' too, not only its runs'), so that a lock file held doesn't leave it half removed; a
+// file held a moment after the wait is tried again.
+func TestRemoveAgentFolder(t *testing.T) {
+	defer func(n int, d time.Duration) { removeTries, removeRetry = n, d }(removeTries, removeRetry)
+	removeTries, removeRetry = 10, 200*time.Millisecond
+	newFolder := func() string {
+		t.Helper()
+		base := t.TempDir()
+		dir := filepath.Join(base, "wmanager", "state", "agent")
+		if err := ensureUnder(base, dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "identity.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	busy := errors.New("busy")
+
+	// An event script holds its lock: waited for, then all of the folder removed
+	dir := newFolder()
+	if !WaitLocks(dir, 0) {
+		t.Fatal("no lock held, told held")
+	}
+	for _, f := range []string{EventsLockFile, BIOSItemLockFile, RunLockFile} {
+		release, err := fileLock(filepath.Join(dir, f), 0, f, busy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if WaitLocks(dir, 300*time.Millisecond) {
+			t.Errorf("%s held, not waited for", f)
+		}
+		release()
+	}
+	release, err := fileLock(filepath.Join(dir, EventsLockFile), 0, "events", busy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(time.Second, release)
+	start := time.Now()
+	if err := RemoveAgentFolder(dir, 30*time.Second); err != nil || time.Since(start) < 800*time.Millisecond {
+		t.Fatalf("removed: %v after %v", err, time.Since(start))
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the folder left: %v", err)
+	}
+
+	// A file held past the wait for the locks, let go a moment after: the removal tried again
+	dir = newFolder()
+	other, err := fileLock(filepath.Join(dir, "other.tmp"), 0, "a file", busy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(time.Second, other)
+	if err := RemoveAgentFolder(dir, 0); err != nil {
+		t.Fatalf("not removed once let go: %v", err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the folder left: %v", err)
+	}
+
+	// A lock held for good: said so, the error naming it
+	dir = newFolder()
+	held, err := fileLock(filepath.Join(dir, BIOSItemLockFile), 0, "the BIOS items", busy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held()
+	removeTries = 2
+	if err := RemoveAgentFolder(dir, 300*time.Millisecond); err == nil || !strings.Contains(err.Error(), "still held") {
+		t.Fatalf("a lock held for good: %v", err)
+	}
+}

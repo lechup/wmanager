@@ -51,7 +51,7 @@ $wait = 1200
 if ($fullRun) { $wait = 3000 }
 $lock = Enter-WmLock -WaitSeconds $wait
 if (-not $lock) {
-    Write-Host (Get-WmText 'update.busy')
+    Write-Host (Get-WmLockText 'update.busy')
     if ($fullRun) { Set-WmFullRunPending }
     if ($SelfInstall) { exit 1 }   # nothing installed: the previous version carries on with the run
     exit 0
@@ -100,7 +100,7 @@ if ($fullRun -and -not $SelfInstall) {
         }
         $lock = Enter-WmLock -WaitSeconds 3000
         if (-not $lock) {
-            Write-Host (Get-WmText 'update.busy')
+            Write-Host (Get-WmLockText 'update.busy')
             Set-WmFullRunPending
             exit 1
         }

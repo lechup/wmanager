@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Odpovězte a nebo n.'
     'common.unknown_language'     = 'Neznámý jazyk ''{0}''; používá se {1}. K dispozici: {2}.'
     'common.timed_out'            = 'žádný výsledek po {0} s; čekání ukončeno'
+    'common.lock_no_folder'       = 'Složka wmanager-agent {0} chybí nebo není taková, jakou ji agent vytváří (jen SYSTEM a správci): bez ní nic z wmanageru neběží. Ukončuje se.'
+    'common.lock_failed'          = 'Zámek ve složce wmanager-agent se nepodařilo získat: {0}. Ukončuje se.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

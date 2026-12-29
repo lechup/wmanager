@@ -21,9 +21,10 @@ import (
 // first read starts from then, not the whole log), at most once a minute, and gives them to the server in batches:
 // at most agentproto.MaxEventsHour an hour, the rest counted by kind. A send is kept before it is given: one not
 // answered is given again as it was, with its id (the server counts it once), and the logs aren't read meanwhile; the
-// bookmarks move only once the server took it. Each time it is given its events are checked again by the clock then
-// (one read while the clock was wrong, put right since, counted instead); one the server refuses for good (400, 413)
-// is dropped, its events counted by kind with the next send, so that it doesn't stop all the others.
+// bookmarks move only once the server took it. One the server refuses (400) has its events checked again by the
+// server's clock (one read while the agent's clock was wrong, put right since, counted instead) and is given again at
+// once; one it refuses for good (400 again, 413) is dropped, its events counted by kind with the next send, so that
+// it doesn't stop all the others.
 
 // EventsFile is what the agent keeps of its security events: the bookmarks, the hour's count, the send pending.
 const EventsFile = "events.json"
@@ -116,20 +117,30 @@ func (a *Agent) shipEvents(ctx context.Context) {
 		}
 	}
 	p := kept.Pending
-	if a.recheckEvents(p, now) { // its id kept: the server hasn't taken it
-		if err := write(a.Dir, EventsFile, &kept); err != nil {
-			a.Log.Warn("couldn't keep the security events' send", "err", err)
+	var n int
+	for again := false; ; again = true {
+		sctx, cancel := context.WithTimeout(ctx, time.Minute)
+		var err error
+		n, _, err = a.Client.SendEvents(sctx, p.Send, p.Events, p.Dropped, p.Lost)
+		cancel()
+		st := client.Status(err)
+		if err == nil {
+			break
 		}
-	}
-	sctx, cancel := context.WithTimeout(ctx, time.Minute)
-	n, _, err := a.Client.SendEvents(sctx, p.Send, p.Events, p.Dropped, p.Lost)
-	cancel()
-	switch st := client.Status(err); {
-	case err == nil:
-	case st == http.StatusBadRequest || st == http.StatusRequestEntityTooLarge:
-		a.dropEvents(&kept, p, err)
-		return
-	default: // out of reach, 401 (a clock off), 429, 5xx: as it was, at the next round
+		// Refused (400): its events checked again by the server's clock, once; one out of its bounds (read while the
+		// agent's clock was wrong) counted instead, and the rest given again at once, its id kept (the server hasn't
+		// taken it). Not before: a clock wrong now (a start before Windows set it) would drop good events.
+		if st == http.StatusBadRequest && !again && a.recheckEvents(p, serverTime(a.now(), err)) {
+			if err := write(a.Dir, EventsFile, &kept); err != nil {
+				a.Log.Warn("couldn't keep the security events' send", "err", err)
+			}
+			continue
+		}
+		if st == http.StatusBadRequest || st == http.StatusRequestEntityTooLarge {
+			a.dropEvents(&kept, p, err)
+			return
+		}
+		// out of reach, 401 (a clock off), 429, 5xx: as it was, at the next round
 		a.Log.Warn("couldn't give the server the security events; again at the next round", "err", err)
 		return
 	}
@@ -147,9 +158,19 @@ func (a *Agent) shipEvents(ctx context.Context) {
 // maxDropped is the most of one kind a send says dropped (the server takes no more).
 const maxDropped = 1_000_000
 
-// recheckEvents checks a send's events again by the clock now, before it is given (again): one whose time is no
-// longer within the server's bounds (read while the clock was wrong, put right since; or kept long) is taken out and
-// counted by kind. Whether any was.
+// serverTime is the server's time when its answer said it (its Date, when more than a minute from the agent's
+// clock: client.Error.ClockOff), else now.
+func serverTime(now time.Time, err error) time.Time {
+	var ce *client.Error
+	if errors.As(err, &ce) {
+		return now.Add(-ce.ClockOff)
+	}
+	return now
+}
+
+// recheckEvents checks a send the server refused again by its clock now: an event whose time is not within the
+// server's bounds (read while the agent's clock was wrong, put right since; or kept long) is taken out and counted by
+// kind. Whether any was.
 func (a *Agent) recheckEvents(p *eventsPending, now time.Time) bool {
 	var kept []agentproto.SecurityEvent
 	changed := false
