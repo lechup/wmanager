@@ -44,6 +44,42 @@ Describe 'Invoke-WmTimeLimited' {
     }
 }
 
+Describe 'New-WmPrivateDir' {
+    BeforeAll {
+        $script:WmStateDir = Join-Path $TestDrive 'state'
+        $script:me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        # Its ACL keeps out the person running the tests too (unless an administrator); its owner (who made it) may
+        # always change that, so the test's folder can go afterwards
+        function Open-TestFolder {
+            param([string]$Path)
+            $acl = [IO.Directory]::GetAccessControl($Path)
+            $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($script:me, 'FullControl',
+                'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+            [IO.Directory]::SetAccessControl($Path, $acl)
+        }
+    }
+
+    It 'makes a new folder each time under the state''s private one, SYSTEM''s and the administrators'' only from the start' {
+        Mock Set-WmExplicitAcl { }   # the state's private folder itself (Set-WmFolderAcl keeps it so)
+        $a = New-WmPrivateDir -Prefix 'choco-install'
+        $b = New-WmPrivateDir -Prefix 'choco-install'
+        try {
+            $a | Should -Not -Be $b
+            Split-Path $a -Parent | Should -Be (Join-Path $script:WmStateDir 'private-new')
+            Split-Path $a -Leaf | Should -Match '^choco-install-[0-9a-f]{32}$'
+            Should -Invoke Set-WmExplicitAcl -Times 2 -Exactly -ParameterFilter { $Path -eq (Join-Path $script:WmStateDir 'private-new') }
+            $acl = Get-Acl -LiteralPath $a
+            $acl.AreAccessRulesProtected | Should -BeTrue
+            @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+                ForEach-Object { '{0} {1}' -f $_.IdentityReference.Value, $_.FileSystemRights } | Sort-Object) |
+                Should -Be @('S-1-5-18 FullControl', 'S-1-5-32-544 FullControl')
+        } finally {
+            Open-TestFolder $a
+            Open-TestFolder $b
+        }
+    }
+}
+
 Describe 'Add-WmRunRecord' {
     It 'puts a JSON line with the version, the job, the warnings and the errors into the Loki batch only' {
         $script:WmLogBuffer.Clear()

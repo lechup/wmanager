@@ -737,6 +737,19 @@ function Write-WmPrivateFile {
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
+# A new folder only SYSTEM and the administrators may open, under the state's private folder: its ACL given as it is
+# made (nobody can put anything in it first), a new name each time ($Prefix and a GUID). For what runs as SYSTEM from
+# a download, never from a TEMP any user may write to. Its path; the caller removes it.
+function New-WmPrivateDir {
+    param([Parameter(Mandatory = $true)][string]$Prefix)
+    $parent = Join-Path $script:WmStateDir 'private-new'
+    New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    Set-WmExplicitAcl -Path $parent
+    $dir = Join-Path $parent ('{0}-{1}' -f $Prefix, [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($dir, (New-WmExplicitAcl -Directory)) | Out-Null
+    return $dir
+}
+
 # The security descriptor used by Set-WmExplicitAcl (also for creating a folder with it directly).
 function New-WmExplicitAcl {
     param([switch]$Directory, [string[]]$FullControl = $script:WmAdminSids, [string[]]$ReadExecute = @())

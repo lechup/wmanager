@@ -188,11 +188,24 @@ function Install-WmChocolatey {
     } else {
         $url = Get-WmSetting $Config 'ChocolateyInstallUrl' 'https://community.chocolatey.org/install.ps1'
         Write-WmLog -Key 'choco.installing' -Arguments @($url)
-        $installer = Join-Path $env:TEMP 'wmanager-choco-install.ps1'
-        Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer 2>&1
-        foreach ($l in $out) { Write-WmLog "  $l" -LocalOnly }
-        Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+        # Fetched into and run from a new folder only SYSTEM and the administrators may write, not SYSTEM's TEMP (any
+        # user may make a file there first, under the name it would be saved as, and change it before it runs). The
+        # installer's own temporary files (it unpacks Chocolatey's package there and runs its script) go there too.
+        $dir = New-WmPrivateDir -Prefix 'choco-install'
+        $installer = Join-Path $dir 'install.ps1'
+        $savedTemp, $savedTmp = $env:TEMP, $env:TMP
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+            $env:TEMP = $dir
+            $env:TMP = $dir
+            $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $installer 2>&1
+            foreach ($l in $out) { Write-WmLog "  $l" -LocalOnly }
+        } finally {
+            $env:TEMP = $savedTemp
+            $env:TMP = $savedTmp
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
         if (-not (Test-Path -LiteralPath $script:WmChocoExe)) { throw (New-WmError 'choco.install_failed') }
         Write-WmLog -Key 'choco.installed'
     }
