@@ -207,6 +207,19 @@ func (s *Server) saveCompliance(w http.ResponseWriter, r *http.Request, ses auth
 	if set.Checks == nil {
 		set.Checks = []string{}
 	}
+	// The monthly report turned on goes to the alerts' addresses for as long as it is on, outlasting a provider taken
+	// over: in a session from SSO it wants a passkey checked; the other settings, and turning it off, don't (decided
+	// 2026-12-29)
+	if chk := set; ses.SSO != "" && set.Monthly && chk.Check() == nil { // (settings refused change nothing)
+		kept, err := compliance.SettingsOf(r.Context(), s.Store, ses.AccountID, c.ID)
+		if err != nil && !errors.Is(err, compliance.ErrNotAdmin) && !errors.Is(err, compliance.ErrNotMember) {
+			s.internal(w, r, err)
+			return
+		}
+		if err == nil && !kept.Monthly && !s.steppedUp(w, r, ses) {
+			return
+		}
+	}
 	switch err := compliance.SetSettings(r.Context(), s.Store, ses.AccountID, c.ID, set, s.Auth.Now()); {
 	case errors.Is(err, compliance.ErrNotAdmin), errors.Is(err, compliance.ErrNotMember):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")

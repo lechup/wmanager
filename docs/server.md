@@ -262,7 +262,8 @@ newest inventory; UTF-8 with its byte order mark; a value a computer reported st
 and as a PDF the server makes (A4, landscape, in the panel's language: each check's counts, each computer's marks,
 the words of those not ok), of the same computers.
 
-**The monthly report** (14b), turned on per company in the same settings: each month's made once, in its first hour
+**The monthly report** (14b), turned on per company in the same settings (in a session from SSO, with a passkey
+checked: [SSO for the panel](#sso-for-the-panel)): each month's made once, in its first hour
 (the server looks every hour; or when it is turned on), of all the company's computers, in the language of its
 alerts' e-mail; its PDF and CSV kept the company's period (two years by default, [Retention](#retention)) as a history for audits
 (`compliance_reports`), listed with their
@@ -962,7 +963,9 @@ the company's events are kept for the [event receivers](#event-receivers), which
 doesn't stop the e-mail to the others. The page shows the last error as a message (the e-mail server's own words,
 and the addresses names resolve to, only in the server's log); the timestamp of a webhook's signature is when it is
 sent.
-E-mail addresses given where there were none, and a webhook added, get the events from then on. The page sends a test
+E-mail addresses given where there were none, and a webhook added, get the events from then on. In a session from SSO,
+other addresses (one added or taken away), as a webhook, want a passkey checked ([SSO for the
+panel](#sso-for-the-panel)). The page sends a test
 to either (no event; one a minute per company, whether it went through or not), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
 database, as the company's own Loki token is: a hacked server could sign with them.
@@ -1143,7 +1146,9 @@ the API's tokens; a company's administrators read their connection, the server w
 **A passkey checked in the session.** A provider taken over signs anyone in; what would outlast it (once it is fixed) or
 show a secret wants, in a session from SSO, a passkey of the panel checked in that very session within the last 5
 minutes, one the company vouched for: enrollment tokens and installers, the company's Loki, receivers, API tokens, alert
-webhooks, the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or changing a
+webhooks, the alerts' e-mail addresses when they change (one added or taken away; the alerts' other settings need
+none), the monthly compliance report turned on (its other settings, and turning it off, need none; decided
+2026-12-29), the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or changing a
 BitLocker recovery key, showing a BIOS password, and a diagnostics bundle's download. Without one the panel shows a page
 that checks it (the user's verification required) and goes back to the page of the form, or the download's address; a
 session with a password and the panel's second factor needs none.
