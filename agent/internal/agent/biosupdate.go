@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/agent/internal/firmware"
 )
 
@@ -193,15 +194,31 @@ func (a *Agent) fetchFile(ctx context.Context, hc *http.Client, u firmware.Updat
 	default:
 		return fmt.Errorf("%s: no hash in its catalog", u.URL)
 	}
+	// Not the catalogs' time (the client's Timeout, firmwareTimeout), which a file of a hundred MB on a slow link
+	// doesn't come within: as long as it keeps coming (fileStall at most between two parts) and comes at
+	// client.MinPace on average after fileFirst, the command's own time (its context) the most
+	fc := *hc
+	fc.Timeout = 0
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stall := time.AfterFunc(time.Minute+fileStall, func() { cancel(errFileStalled) })
+	defer stall.Stop()
+	failed := func(err error) error {
+		if c := context.Cause(ctx); errors.Is(c, errFileStalled) || errors.Is(c, errFileSlow) {
+			return fmt.Errorf("%s: %w", u.URL, c)
+		}
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.URL, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := hc.Do(req)
+	resp, err := fc.Do(req)
 	if err != nil {
-		return err
+		return failed(err)
 	}
 	defer resp.Body.Close()
+	stall.Reset(fileStall)
 	switch {
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("%s: %s", u.URL, resp.Status)
@@ -210,17 +227,24 @@ func (a *Agent) fetchFile(ctx context.Context, hc *http.Client, u firmware.Updat
 	case u.Size > 0 && resp.ContentLength >= 0 && resp.ContentLength != u.Size:
 		return fmt.Errorf("%s: %d bytes, not its catalog's %d", u.URL, resp.ContentLength, u.Size)
 	}
+	size := resp.ContentLength
+	if size < 0 {
+		size = u.Size
+	}
+	all := time.AfterFunc(fileFirst+time.Duration(size/client.MinPace)*time.Second, func() { cancel(errFileSlow) })
+	defer all.Stop()
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, firmware.MaxFile+1))
+	body := &stalling{r: resp.Body, stall: stall}
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, firmware.MaxFile+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	switch {
 	case err != nil:
-		return err
+		return failed(err)
 	case n > firmware.MaxFile:
 		return fmt.Errorf("%s: more than %d bytes, more than a BIOS file is", u.URL, int64(firmware.MaxFile))
 	case u.Size > 0 && n != u.Size:
@@ -229,6 +253,32 @@ func (a *Agent) fetchFile(ctx context.Context, hc *http.Client, u firmware.Updat
 		return fmt.Errorf("%s: its hash isn't its catalog's", u.URL)
 	}
 	return nil
+}
+
+// A BIOS file's download's bounds (fetchFile): fileStall at most between two parts (its answer a minute more), and
+// fileFirst beyond its size at client.MinPace in all.
+var (
+	fileStall = time.Minute
+	fileFirst = 10 * time.Minute
+)
+
+var (
+	errFileStalled = errors.New("the file stopped coming")
+	errFileSlow    = errors.New("the file came too slowly")
+)
+
+// stalling reads a file's body, putting its stall timer off each time a part comes.
+type stalling struct {
+	r     io.Reader
+	stall *time.Timer
+}
+
+func (s *stalling) Read(b []byte) (int, error) {
+	n, err := s.r.Read(b)
+	if n > 0 {
+		s.stall.Reset(fileStall)
+	}
+	return n, err
 }
 
 // ClearBIOSUpdate drops the job's mark, removes the BIOS update's folder and forgets an install that ran (bios-update

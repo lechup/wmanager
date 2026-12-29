@@ -565,7 +565,9 @@ mark; with it, it reads the computer and its maker's catalog again, as the daily
 inventory](#the-inventory)), but into a folder of its own, `bios-update\` in the agent's folder, made anew each time:
 the daily reading's copy isn't used, since the service may be changing it. When the catalog lists a BIOS newer than the
 computer's, it downloads its file from the maker's host (the address checked as the catalog was read, a redirect only on
-the same host, at most 512 MB, the size the catalog's), checks its hash against the catalog's (SHA-256; Dell's MD5, its
+the same host, at most 512 MB, the size the catalog's; not in the catalogs' 10 minutes, so that a slow link's file
+comes: as long as it keeps coming, a minute at most between two parts, 64 KB a second on average after 10 minutes,
+within the command's 30), checks its hash against the catalog's (SHA-256; Dell's MD5, its
 catalog having no other), and has Windows check its Authenticode signature, its signer's certificate naming the maker as
 its subject's name and organization (`Dell Technologies Inc.` or `Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's
 package is unpacked by the extract command its descriptor gives (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), taken

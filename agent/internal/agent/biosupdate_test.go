@@ -6,12 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lechup/wmanager/agent/internal/firmware"
 )
@@ -277,5 +280,84 @@ func TestBIOSUpdateHPAndLenovo(t *testing.T) {
 	*unpacked = nil
 	if _, err := a.FetchBIOSUpdate(t.Context()); !errors.Is(err, firmware.ErrUnpack) || len(*unpacked) != 0 {
 		t.Errorf("another program: %v, %q", err, *unpacked)
+	}
+}
+
+// paced answers every request with its body in parts, one each delay (after stop parts, none more), as a slow link
+// brings them; a part waits for the request's end too.
+type paced struct {
+	body  []byte
+	parts int
+	delay time.Duration
+	stop  int // 0: all of them
+}
+
+func (p *paced) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(p.body)), Header: http.Header{},
+		Body: &pacedBody{p: p, ctx: r.Context(), rest: p.body}, Request: r}, nil
+}
+
+type pacedBody struct {
+	p    *paced
+	ctx  context.Context
+	rest []byte
+	n    int
+}
+
+func (b *pacedBody) Close() error { return nil }
+
+func (b *pacedBody) Read(buf []byte) (int, error) {
+	if len(b.rest) == 0 {
+		return 0, io.EOF
+	}
+	wait := b.p.delay
+	if b.p.stop > 0 && b.n >= b.p.stop {
+		wait = time.Hour
+	}
+	select {
+	case <-time.After(wait):
+	case <-b.ctx.Done():
+		return 0, b.ctx.Err()
+	}
+	part := min(len(b.rest), max(1, len(b.p.body)/b.p.parts), len(buf))
+	copy(buf, b.rest[:part])
+	b.rest, b.n = b.rest[part:], b.n+1
+	return part, nil
+}
+
+// A BIOS file isn't held to the catalogs' time (the review of 2026-12-29: a file of a hundred MB on a slow link): it
+// comes as long as it keeps coming, its hash checked, where a catalog at that pace is cut at its time; one that stops
+// coming for longer than fileStall, or comes slower than its size allows in all, fails.
+func TestFetchFileSlowLink(t *testing.T) {
+	defer func(t, s, f time.Duration) { firmwareTimeout, fileStall, fileFirst = t, s, f }(firmwareTimeout, fileStall, fileFirst)
+	firmwareTimeout, fileStall = 300*time.Millisecond, 400*time.Millisecond
+	ctx := context.Background()
+	dir := t.TempDir()
+	body := []byte(strings.Repeat("a BIOS file's bytes ", 100))
+	sum := sha256.Sum256(body)
+	u := firmware.Update{URL: "https://ftp.hp.com/pub/softpaq/sp1/sp1.exe", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body))}
+	slow := &paced{body: body, parts: 10, delay: 100 * time.Millisecond} // a second in all, a part each 0.1 s
+	hc := (&Agent{FirmwareTransport: slow}).firmwareClient()
+
+	if err := (&Agent{}).fetchFile(ctx, hc, u, filepath.Join(dir, "sp1.exe")); err != nil {
+		t.Fatalf("a file on a slow link: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "sp1.exe")); err != nil || string(got) != string(body) {
+		t.Fatalf("the file: %v", err)
+	}
+	if _, err := (&Agent{}).download(ctx, hc, u.URL, "", "", filepath.Join(dir, "catalog.cab"), 1<<20); err == nil {
+		t.Fatal("a catalog at that pace taken past its time")
+	}
+	// It stops coming: cut once fileStall is up
+	stalled := &paced{body: body, parts: 10, delay: 100 * time.Millisecond, stop: 3}
+	start := time.Now()
+	err := (&Agent{}).fetchFile(ctx, (&Agent{FirmwareTransport: stalled}).firmwareClient(), u, filepath.Join(dir, "sp2.exe"))
+	if !errors.Is(err, errFileStalled) || time.Since(start) > 10*time.Second {
+		t.Fatalf("a file that stopped coming: %v after %v", err, time.Since(start))
+	}
+	// Slower in all than its size allows (fileFirst shortened: a part each 0.1 s, the whole a second)
+	fileFirst = 500 * time.Millisecond
+	if err := (&Agent{}).fetchFile(ctx, hc, u, filepath.Join(dir, "sp3.exe")); !errors.Is(err, errFileSlow) {
+		t.Fatalf("a file too slow in all: %v", err)
 	}
 }
