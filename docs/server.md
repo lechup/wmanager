@@ -224,20 +224,24 @@ company's audit log (`member.rights`). The company's audit log itself is every m
 computers check, single jobs signed with the person's own key, are the signed state's ([The company's
 state](state.md#editing-in-the-panel), People), with units of their own.
 
-The rights given by a group's name follow the group (decided 2026-12-29). They are a person's units here, an API
-token's and an SSO rule's (the company's connection's, and the owner's rules for the company). When a state is kept:
+The rights given by a group's name follow the group (decided 2026-12-29, and the same day: they go only with a
+removal made in the editor). They are a person's units here, an API token's and an SSO rule's (the company's
+connection's, and the owner's rules for the company). "Rename" and "Remove" on the page "Groups" are kept with the
+next state, in their order, and with each draft sent from it (at most 100 waiting: past them the page asks to sign
+the state with them first). When a state signed from such a draft is kept, those of its renames and removals not
+done yet are done to the rights' names, one after another:
 
-- a group renamed in the next state it was signed from ("Rename" on the page "Groups", kept with the next state and
-  with the draft sent from it) takes its rights to its new name (`rights.group_renamed` in the audit log, with the
-  people, tokens and connections whose rights moved);
-- a group the state before had and this one hasn't takes its rights with it, wherever they were given
-  (`rights.group_removed`, the same): a group made later with that name, by another rename or anew, gets none;
-- a name no state had yet stays, given ahead to a group planned: it counts once a state has the group. The page of a
-  person's rights shows such a name checked and marked "not in the state" (saving the form again keeps it), and the
-  company's SSO page says which of a rule's units the state doesn't have.
+- a group renamed takes its rights to its new name (`rights.group_renamed` in the audit log, with the people, tokens
+  and connections whose rights moved), merged with those a name given ahead already had there;
+- a group removed takes its rights with it (`rights.group_removed`, the same);
+- so a name used again after its group was renamed or removed gets none of that group's rights;
+- nothing else changes them: a name no state has (a group planned) or no longer has (its computers moved to other
+  groups in the editor, or a state signed outside the panel) keeps its rights, given ahead, and they count once a
+  state has the group. The page of a person's rights shows such a name checked and marked "not in the state" (saving
+  the form again keeps it), and the company's SSO page says which of a rule's units the state doesn't have.
 
-A state signed from anything but the panel's next state (a draft of `wmanager-sign`'s own) renames nothing: a group
-gone from it takes its rights with it.
+Each draft sent has the renames and removals waiting then; a draft kept does only those still waiting, so another
+draft sent from the next state and kept after it doesn't do them again.
 
 ## API tokens
 

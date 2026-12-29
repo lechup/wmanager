@@ -155,6 +155,7 @@
  "editor.secretinuse": "Ce secret est le mot de passe de la source de paquets %s : changez d'abord le mot de passe de la source dans les paramètres.",
  "editor.secrettaken": "L'état a déjà un secret de ce nom (les noms se distinguent sans tenir compte de la casse).",
  "editor.toolarge": "Elle est trop grande.",
+ "editor.toomanygroupedits": "Trop de groupes renommés ou supprimés attendent wmanager-sign : signez d'abord l'état qui les contient.",
  "error.badinput": "Vérifiez votre saisie.",
  "error.code": "Code incorrect.",
  "error.exists": "Cela existe déjà.",

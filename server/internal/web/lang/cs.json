@@ -155,6 +155,7 @@
  "editor.secretinuse": "Tento tajný údaj je heslo zdroje balíčků %s: nejprve změňte heslo zdroje v nastavení.",
  "editor.secrettaken": "Stav už tajný údaj s tímto názvem má (názvy se rozlišují bez ohledu na velikost písmen).",
  "editor.toolarge": "Je příliš velký.",
+ "editor.toomanygroupedits": "Na wmanager-sign čeká příliš mnoho přejmenování a odebrání skupin: nejprve podepište stav s nimi.",
  "error.badinput": "Zkontrolujte, co jste zadali.",
  "error.code": "Špatný kód.",
  "error.exists": "Už existuje.",

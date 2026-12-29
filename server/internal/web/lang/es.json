@@ -155,6 +155,7 @@
  "editor.secretinuse": "Este secreto es la contraseña del origen de paquetes %s: cambie primero la contraseña del origen en la configuración.",
  "editor.secrettaken": "El estado ya tiene un secreto con este nombre (los nombres se distinguen sin tener en cuenta mayúsculas y minúsculas).",
  "editor.toolarge": "Es demasiado grande.",
+ "editor.toomanygroupedits": "Demasiados grupos renombrados o eliminados esperan a wmanager-sign: firme primero el estado con ellos.",
  "error.badinput": "Revise lo que ha escrito.",
  "error.code": "Código incorrecto.",
  "error.exists": "Ya existe.",

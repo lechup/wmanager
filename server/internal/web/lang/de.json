@@ -155,6 +155,7 @@
  "editor.secretinuse": "Dieses Geheimnis ist das Passwort der Paketquelle %s: Ändern Sie zuerst das Passwort der Quelle in den Einstellungen.",
  "editor.secrettaken": "Der Zustand hat bereits ein Geheimnis mit diesem Namen (Namen werden unabhängig von Groß- und Kleinschreibung unterschieden).",
  "editor.toolarge": "Sie ist zu groß.",
+ "editor.toomanygroupedits": "Zu viele umbenannte oder entfernte Gruppen warten auf wmanager-sign: signieren Sie zuerst den Zustand mit ihnen.",
  "error.badinput": "Prüfen Sie Ihre Eingabe.",
  "error.code": "Falscher Code.",
  "error.exists": "Das gibt es schon.",

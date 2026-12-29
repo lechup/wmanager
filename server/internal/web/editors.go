@@ -235,6 +235,8 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "editor.notenrolled"}
 	case errors.Is(err, statements.ErrTooLarge):
 		return &Flash{Key: "editor.toolarge"}
+	case errors.Is(err, statements.ErrTooManyGroupEdits):
+		return &Flash{Key: "editor.toomanygroupedits", Status: http.StatusConflict}
 	case errors.Is(err, statements.ErrFileThere):
 		return &Flash{Key: "editor.filethere"}
 	case errors.Is(err, statements.ErrNotInState):
@@ -306,9 +308,14 @@ func (s *Server) removeGroup(w http.ResponseWriter, r *http.Request, ses auth.Se
 		show(&Flash{Key: "editor.confirmremove"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/groups", show, func(d *verify.StateDraft) error {
-		return statements.RemoveGroup(d, r.PostFormValue("group"))
-	})
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	// Kept with the next state: the rights given by the group's name go once the state is signed
+	_, err := statements.RemoveNextGroup(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults(),
+		r.PostFormValue("group"))
+	s.edited(w, r, c.ID, "/state/groups", show, err)
 }
 
 func (s *Server) setDefaults(w http.ResponseWriter, r *http.Request, ses auth.Session) {

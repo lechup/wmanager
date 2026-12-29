@@ -155,6 +155,7 @@
  "editor.secretinuse": "Dit geheim is het wachtwoord van de pakketbron %s: wijzig eerst het wachtwoord van de bron in de instellingen.",
  "editor.secrettaken": "De staat heeft al een geheim met deze naam (namen worden hoofdletterongevoelig onderscheiden).",
  "editor.toolarge": "Ze is te groot.",
+ "editor.toomanygroupedits": "Te veel hernoemde of verwijderde groepen wachten op wmanager-sign: onderteken eerst de staat met die wijzigingen.",
  "error.badinput": "Controleer wat je hebt ingevoerd.",
  "error.code": "Verkeerde code.",
  "error.exists": "Dat bestaat al.",

@@ -155,6 +155,7 @@
  "editor.secretinuse": "Ten sekret jest hasłem źródła pakietów %s: najpierw zmień hasło źródła w ustawieniach.",
  "editor.secrettaken": "Stan ma już sekret o tej nazwie (nazwy rozróżnia się bez względu na wielkość liter).",
  "editor.toolarge": "Jest za duża.",
+ "editor.toomanygroupedits": "Zbyt wiele zmian nazw i usunięć grup czeka na wmanager-sign: najpierw podpisz stan z nimi.",
  "error.badinput": "Sprawdź, co wpisano.",
  "error.code": "Zły kod.",
  "error.exists": "To już istnieje.",
