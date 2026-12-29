@@ -60,6 +60,20 @@ grep -qx "acme $acme_id" companies && grep -q "^acme .*Loki tenant $acme_id" lis
 # An older kit's list, in caddy/, is taken over
 mkdir -p caddy && mv companies caddy/tenants && ./selfhosted.sh list > /dev/null
 [[ -f companies && ! -e caddy/tenants ]] || { echo "ERROR: the list in caddy/ wasn't taken over" >&2; exit 1; }
+# An older kit's company with a name of 36 to 40 characters (it took them), which Grafana now refuses: init stops
+# before changing anything, naming it and how to rename it; list names it too
+long_name="a$(printf '%039d' 0)"
+cp companies companies.before && cp .env env.before
+echo "$long_name 0c000000-0000-4000-8000-0000000000dd" >> companies
+if ./selfhosted.sh init > long.txt 2>&1; then
+    cat long.txt; echo "ERROR: init went on with a company name Grafana refuses" >&2; exit 1
+fi
+listed=$(./selfhosted.sh list 2>&1)
+grep -q "company $long_name (40 characters, 35 at most)" long.txt &&
+    grep -q "add-company <a name of 35 characters at most> 0c000000-0000-4000-8000-0000000000dd" long.txt &&
+    cmp -s .env env.before && [[ $listed == *"company $long_name (40 characters"* ]] ||
+    { cat long.txt; echo "$listed"; echo "ERROR: init or list didn't name the company whose name is too long, or init changed .env" >&2; exit 1; }
+mv companies.before companies && rm env.before long.txt
 
 docker compose -p "$project" up -d --build
 grafana() { curl -sk --resolve "grafana.localhost:$https_port:127.0.0.1" "$@"; }

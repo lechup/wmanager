@@ -73,7 +73,7 @@ docker run --rm -v "$work/wmanager:/src:ro" -v "$work/bin:/out" -w /src -e HOME=
     deb="deb [check-valid-until=no] https://snapshot.debian.org/archive"
     printf "%s\n" "$deb/debian/$WM_SNAPSHOT $VERSION_CODENAME main" "$deb/debian/$WM_SNAPSHOT $VERSION_CODENAME-updates main" \
         "$deb/debian-security/$WM_SNAPSHOT $VERSION_CODENAME-security main" > /etc/apt/sources.list
-    apt-get -o Acquire::Retries=5 update -qq >/dev/null
+    apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update -qq >/dev/null   # an index not fetched: an error
     apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends libfido2-dev >/dev/null
     echo "Building with $(go version), libfido2 $(dpkg-query -W -f "\${Version}" libfido2-dev)" \
         "(Debian $VERSION_CODENAME at $WM_SNAPSHOT)."

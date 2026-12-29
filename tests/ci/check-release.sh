@@ -206,7 +206,7 @@ fi
 # clone of a bare origin here (main and the tag on it) whose build-release.sh hands over the build made above (the
 # byte-for-byte comparison is the same)
 signer=$work/signer
-git init -q --bare "$work/origin.git"
+git init -q --bare --initial-branch=main "$work/origin.git"   # its HEAD main, which the clone checks out
 git -C "$work/repo" push -q "$work/origin.git" HEAD:refs/heads/main "refs/tags/$tag"
 git clone -q "$work/origin.git" "$signer"
 signers=$signer/tools/release-tag-signers
@@ -296,6 +296,11 @@ git -C "$work/repo" push -q "$work/origin.git" refs/tags/v0.0.2-light refs/tags/
 refused v0.0.2-light "a lightweight tag" "is a lightweight tag, not a signed one"
 refused v0.0.3-unsigned "a tag without a signature" "isn't signed by a key of tools/release-tag-signers"
 refused v0.0.4-other "a tag signed by another key" "isn't signed by a key of tools/release-tag-signers"
+# The maintainer's own signed tag of another version, pushed under a newer version's name: the signature is good, the
+# name it covers isn't this one
+git -C "$work/repo" "${tagger[@]}" -c user.signingkey="$work/tagkey" tag -s -m v0.0.6-old v0.0.6-old
+git -C "$work/repo" push -q "$work/origin.git" "$(git -C "$work/repo" rev-parse refs/tags/v0.0.6-old):refs/tags/v0.0.7-renamed"
+refused v0.0.7-renamed "a signed tag pushed under another name" "holds a tag signed as 'v0.0.6-old', not v0.0.7-renamed"
 if command -v gpg > /dev/null; then
     export GNUPGHOME=$work/gnupg
     mkdir -m 700 "$GNUPGHOME"

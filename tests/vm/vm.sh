@@ -93,21 +93,36 @@ print("WMT" + r[:12], uuid.uuid4(), "52:54:00:%s:%s:%s" % (r[12:14].lower(), r[1
     read -r id_serial id_uuid id_mac < "$f"
 }
 
-# The pid in <pid file>, when that process is the one that wrote it: its command line names the pid file (QEMU's
-# -pidfile, swtpm's --pid file=). A pid file left by a crash, a power cut or a kill -9 names a number that may now be
-# any process of this user's (another project's): taken for gone, and the file removed.
+# live_pid <pid file> [<prefix>]: the pid in <pid file>, when that process is the one that wrote it: an argument of
+# its command line names the pid file, after <prefix> (QEMU's -pidfile <file>, swtpm's --pid file=<file>), compared
+# as real paths, so another spelling of the folder (WM_VM_DIR with a slash at its end, through a symlink) is the same
+# file. A pid file left by a crash, a power cut or a kill -9 names a number that may now be any process of this
+# user's (another project's): taken for gone, the file removed (status 1). One naming a qemu or a swtpm whose command
+# line doesn't name it is never removed: taken for not this machine's, said, the file kept (status 2).
 live_pid() {
-    local file=$1 want=$2 pid
+    local file=$1 prefix=${2:-} pid arg want comm
     [[ -f $file ]] || return 1
-    pid=$(cat "$file")
-    if [[ $pid =~ ^[0-9]+$ ]] && tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -qxF -- "$want"; then
-        echo "$pid"
-        return 0
+    pid=$(cat "$file" 2>/dev/null) || return 1
+    want=$(realpath -m -- "$file")
+    if [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]]; then
+        while IFS= read -r -d '' arg; do
+            [[ $arg == "$prefix"/* ]] || continue
+            arg=${arg#"$prefix"}
+            if [[ $(realpath -m -- "$arg") == "$want" ]]; then
+                echo "$pid"
+                return 0
+            fi
+        done < <(cat "/proc/$pid/cmdline" 2>/dev/null)
+        comm=$(cat "/proc/$pid/comm" 2>/dev/null) || comm=
+        if [[ $comm == qemu* || $comm == swtpm* ]]; then
+            echo "Warning: $file names pid $pid, a $comm whose command line doesn't name that file: kept, the machine taken for stopped." >&2
+            return 2
+        fi
     fi
     rm -f "$file"
     return 1
 }
-running() { live_pid "$dir/qemu.pid" "$dir/qemu.pid" > /dev/null; }
+running() { live_pid "$dir/qemu.pid" > /dev/null; }
 
 # Sends QMP commands (JSON lines) to the machine and prints the answers
 qmp() {
@@ -420,21 +435,24 @@ cmd_stop() {
         done
         if running; then
             echo "Windows did not shut down within 15 minutes; stopping the machine." >&2
-            qmp '{"execute":"quit"}' >/dev/null 2>&1 || { pid=$(live_pid "$dir/qemu.pid" "$dir/qemu.pid") && kill "$pid"; } 2>/dev/null || true
+            qmp '{"execute":"quit"}' >/dev/null 2>&1 || { pid=$(live_pid "$dir/qemu.pid") && kill "$pid"; } 2>/dev/null || true
             for _ in $(seq 1 20); do running || break; sleep 0.5; done
         fi
         # qemu still holding the disk: snapshot or revert now would damage it, so keep the pid file and stop here
         running && die "qemu (pid $(cat "$dir/qemu.pid")) is still running; stop it by hand (kill -9)"
     fi
+    # The pid file is gone now (QEMU removes it, a stale one is removed by running), or kept naming a qemu that isn't
+    # this machine's
     stop_swtpm
-    rm -f "$dir/qemu.pid"
     echo "Machine $1 stopped."
 }
 
 stop_swtpm() {
     local pid
-    if pid=$(live_pid "$dir/swtpm.pid" "file=$dir/swtpm.pid"); then kill "$pid" 2>/dev/null || true; fi
-    rm -f "$dir/swtpm.pid"
+    if pid=$(live_pid "$dir/swtpm.pid" file=); then
+        kill "$pid" 2>/dev/null || true
+        rm -f "$dir/swtpm.pid"
+    fi
 }
 
 cmd_status() {

@@ -1321,7 +1321,11 @@ They are kept by their hash, so a restore puts those of the backup back next to 
 
 **How long backups are kept.** After writing its two files, `backup` deletes the dumps and `.files.tar` in `backups/`
 older than `WMANAGER_BACKUP_KEEP_DAYS` days (from the environment, else from `.env`; 30 by default, `0` keeps them
-all), never the two it just wrote, and a `.partial` left by a backup cut short after a day. What the server deletes
+all), never the two it just wrote, and a `.partial` left by a backup cut short after a day. A file's age is its
+modification time, not the time in its name: a dump copied back into `backups/` with its time kept (`cp -p`, `rsync
+-t`) and older than the limit goes at the next backup, so copy one you mean to restore elsewhere or restore it first.
+A kit's first backup with this rule (kits before 2026-12-29 kept every backup) deletes those already older than the
+limit; to keep them, set `WMANAGER_BACKUP_KEEP_DAYS=0` in `.env` before it, or move them away. What the server deletes
 stays in the backups until then: a company removed, logs and output past their periods, a wiped computer's recovery
 keys and the secrets' values. Copies taken off the server need the same limit; a longer one keeps all that longer.
 

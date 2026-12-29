@@ -76,7 +76,8 @@ service keeping every snapshot; when it can't be reached the build stops (no fal
    actions are named by their commit, not by a tag that could be moved; Dependabot proposes their updates, and those
    of the images and Go modules, as pull requests (`.github/dependabot.yml`).
 
-2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl):
+2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl, and ssh-keygen of OpenSSH 8.2 or
+   later, for the tag's signature):
 
    ```bash
    WMANAGER_RELEASE_CERT=~/wmanager-release/cert.pem WMANAGER_RELEASE_KEY=~/wmanager-release/key.pem \
@@ -108,11 +109,13 @@ check, and trying things out).
 Releases come from signed tags only (decided 2026-12-29). The workflow builds a draft for any tag pushed, so whoever
 holds a token that can push tags could otherwise get a commit of theirs built; `sign-release.sh <tag>` builds and
 signs only a tag signed by one of the keys in `tools/release-tag-signers`, read from the maintainer's own checkout
-(not from the tag's commit), and refuses a lightweight tag, an annotated one without a signature, and one signed by
-any other key. The keys are SSH keys, checked by `ssh-keygen` (OpenSSH 8.2 or later) against that file as its
-allowed signers: one file of public keys in the repository, no keyring, and the same tool everywhere. An OpenPGP or
-X.509 signature is never taken, whatever keys the computer's keyring trusts. The file starts with no key, so no
-release can be signed until the maintainer adds theirs, once:
+(not from the tag's commit), and refuses a lightweight tag, an annotated one without a signature, one signed by any
+other key, and a signed tag whose own name (in the signed tag object) isn't the name it was pushed under: the
+maintainer's older tag pushed as a newer version's would otherwise pass the signature check. The keys are SSH keys,
+checked by `ssh-keygen` (OpenSSH 8.2 or later) against that file as its allowed signers: one file of public keys in
+the repository, no keyring, and the same tool everywhere. An OpenPGP or X.509 signature is never taken, whatever
+keys the computer's keyring trusts. The file starts with no key, so no release can be signed until the maintainer
+adds theirs, once:
 
 ```bash
 ssh-keygen -t ed25519 -C 'wmanager release tags' -f ~/.ssh/wmanager-release-tags    # with a passphrase

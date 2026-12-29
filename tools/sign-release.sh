@@ -84,6 +84,13 @@ if [[ $# -eq 1 ]]; then
         -c gpg.openpgp.program=false -c gpg.x509.program=false verify-tag "refs/tags/$tag" 2>&1) ||
         die "$tag isn't signed by a key of tools/release-tag-signers: nothing built or signed
 $signed"
+    # The signature covers the tag object, not the ref's name: an older signed tag of the maintainer's pushed as
+    # refs/tags/<a newer version> would pass, and old code be published as the newest. So the object's own name (its
+    # "tag" header, which the signature covers) must be this tag's, and it must name the commit itself
+    header=$(git -C "$root" cat-file tag "refs/tags/$tag" | sed '/^$/q')
+    named=$(sed -n 's/^tag //p' <<< "$header")
+    [[ $named == "$tag" && $(sed -n 's/^type //p' <<< "$header") == commit ]] ||
+        die "refs/tags/$tag holds a tag signed as '$named', not $tag (another version's tag pushed under this name?): nothing built or signed"
     echo "The tag's signature: $(grep -m1 '^Good' <<< "$signed")"
     git -C "$root" merge-base --is-ancestor "$commit" refs/remotes/origin/main ||
         die "$tag ($commit) is not on origin's main: nothing built or signed"

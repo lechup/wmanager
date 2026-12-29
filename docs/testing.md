@@ -182,9 +182,10 @@ TestFullOnWindowsVM -timeout 14h -v ./agent/internal/e2e/` runs wmanager as a co
 
 The machine is stopped at the end, the kit taken down, the test's containers removed: also when the start fails
 waiting for Windows (QEMU running), on Ctrl-C or a SIGTERM, and 25 minutes before `-timeout` would end the test (go
-test's panic runs no cleanup), when the test ends at once with `FAIL` after them. Only a `kill -9` of the test leaves
-them: `tests/vm/vm.sh status`, `docker ps --filter name=wmanager-e2e` and `docker compose ls` (its kit is `wme2e<pid>`)
-show what is left.
+test's panic runs no cleanup), when the test ends at once with `FAIL` after them; their commands run in a process
+group of their own, so a second Ctrl-C doesn't cut them short. Only a `kill -9` of the test leaves them:
+`tests/vm/vm.sh status`, `docker ps --filter name=wmanager-e2e` and `docker compose ls` (its kit is `wme2e<pid>`) show
+what is left.
 
 It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the port
 55445 free on 127.0.0.1 (Samba's) and 55446 on Docker's bridge (the test network's cable), and the memory of the kit and
