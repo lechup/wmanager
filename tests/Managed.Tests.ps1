@@ -241,6 +241,47 @@ Describe 'Invoke-WmUserScript' {
     }
 }
 
+Describe 'Copy-WmCheckedScripts' {
+    BeforeAll {
+        $script:WmManagedDir = Join-Path $TestDrive 'managed'
+        $script:WmContentDir = $null   # the files straight in WmManagedDir
+        # A script in the verified copy, as the content lists it
+        function New-TestScript {
+            param([string]$Rel, [string]$Text)
+            $file = Join-Path $script:WmManagedDir ($Rel -replace '/', '\')
+            New-Item -ItemType Directory -Force -Path (Split-Path $file -Parent) | Out-Null
+            [IO.File]::WriteAllText($file, $Text)
+            return [pscustomobject]@{ Path = $Rel; Hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash }
+        }
+    }
+    BeforeEach { $dir = Join-Path $TestDrive ('copies-' + [guid]::NewGuid().ToString('N')) }
+
+    It 'gives two scripts whose paths differ only in where a - is two copies, each with its own bytes' {
+        # With / as -, both were office-logon-logon-drive.ps1: one ran twice, the other never
+        $a = New-TestScript 'groups/office/logon/logon-drive.ps1' "'first'`r`n"
+        $b = New-TestScript 'groups/office-logon/logon/drive.ps1' "'second'`r`n"
+        $r = Copy-WmCheckedScripts -Scripts @($a, $b) -Dir $dir
+        $r.Errors.Count | Should -Be 0
+        $r.Copies[$a.Path] | Should -Not -Be $r.Copies[$b.Path]
+        [IO.File]::ReadAllText($r.Copies[$a.Path]) | Should -Be "'first'`r`n"
+        [IO.File]::ReadAllText($r.Copies[$b.Path]) | Should -Be "'second'`r`n"
+        Split-Path $r.Copies[$a.Path] -Leaf | Should -Be 'office+logon+logon-drive.ps1'
+        Split-Path $r.Copies[$b.Path] -Leaf | Should -Be 'office-logon+logon+drive.ps1'
+    }
+
+    It 'removes the copies under the names before, also where it keeps the copies of other scripts' {
+        $a = New-TestScript 'groups/all/scripts/10-profile.ps1' "exit 0`r`n"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dir 'all-scripts-10-profile.ps1'), "exit 1`r`n")   # named as before
+        [IO.File]::WriteAllText((Join-Path $dir 'all+jobs+daily+inbox.ps1'), "exit 0`r`n")     # another script's
+        $r = Copy-WmCheckedScripts -Scripts @($a) -Dir $dir -Keep
+        @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object Name | Sort-Object) |
+            Should -Be @('all+jobs+daily+inbox.ps1', 'all+scripts+10-profile.ps1')
+        $r = Copy-WmCheckedScripts -Scripts @($a) -Dir $dir
+        @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object Name) | Should -Be @('all+scripts+10-profile.ps1')
+    }
+}
+
 Describe 'Invoke-WmLogonScripts' {
     BeforeAll {
         # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a
@@ -282,14 +323,14 @@ Describe 'Invoke-WmLogonScripts' {
         Invoke-WmLogonScripts -Config $cfg
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
         Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter {
-            $SessionId -eq 1 -and $File -like '*all-logon-10-drive.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
+            $SessionId -eq 1 -and $File -like '*all+logon+10-drive.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
             $Environment['WMANAGER_SECRET_SHAREUSER'] -eq 'office' -and $Environment['WMANAGER_GROUP'] -eq 'all' -and $TimeoutMinutes -eq 5 }
-        Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter { $File -like '*all-logon-20-hello.ps1' -and $Environment.Count -eq 2 }
+        Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter { $File -like '*all+logon+20-hello.ps1' -and $Environment.Count -eq 2 }
         Should -Invoke Write-WmLog -Times 2 -Exactly -ParameterFilter { $Message -match 'mapped as \*\*\* with \*\*\*' }
         Should -Invoke Write-WmLog -Times 0 -ParameterFilter { "$Message" -match 'p4ss|office' }
         Should -Invoke Write-WmLog -Times 2 -Exactly -ParameterFilter { $Key -eq 'logon.script_done' }
         # What the users' processes read: the verified file, in the folder only administrators change
-        [IO.File]::ReadAllText((Join-Path $script:WmLogonDir 'all-logon-20-hello.ps1')) | Should -Be "exit 0`r`n"
+        [IO.File]::ReadAllText((Join-Path $script:WmLogonDir 'all+logon+20-hello.ps1')) | Should -Be "exit 0`r`n"
 
         # The same sign-in again: nothing more
         Invoke-WmLogonScripts -Config $cfg
@@ -333,7 +374,7 @@ Describe 'Invoke-WmLogonScripts' {
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'logon.script_not_run' -and $Arguments[0] -eq 'all/40-changed' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'logon.script_exit_code' -and $Arguments[1] -eq 3 -and $Level -eq 'error' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'logon.script_timeout' -and $Arguments[0] -eq 'all/60-hangs' }
-        Test-Path -LiteralPath (Join-Path $script:WmLogonDir 'all-logon-40-changed.ps1') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $script:WmLogonDir 'all+logon+40-changed.ps1') | Should -BeFalse
     }
 
     It 'starts wmanager-Jobs after a sign-in when scripts or jobs run as the user, also without sign-in scripts' {
@@ -421,11 +462,11 @@ Describe 'Invoke-WmStartupScripts' {
         $script:order = New-Object System.Collections.Generic.List[string]
         Mock Invoke-WmScriptProcess { [void]$script:order.Add((Split-Path $File -Leaf)); [pscustomobject]@{ ExitCode = 0; Output = 'mapped as office with p4ss-W0rd'; Errors = '' } }
         Invoke-WmStartupScripts -Config $cfg
-        $script:order | Should -Be @('all-startup-10-first.ps1', 'all-startup-20-clean.ps1', 'office-startup-10-share.ps1')
+        $script:order | Should -Be @('all+startup+10-first.ps1', 'all+startup+20-clean.ps1', 'office+startup+10-share.ps1')
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter {
-            $File -like '*office-startup-10-share.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
+            $File -like '*office+startup+10-share.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
             $Environment['WMANAGER_GROUP'] -eq 'office' -and $Environment['WMANAGER_COMPUTER'] -eq 'PC-1' -and $TimeoutMinutes -eq 7 }
-        Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*all-startup-20-clean.ps1' -and $Environment.Count -eq 2 }
+        Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*all+startup+20-clean.ps1' -and $Environment.Count -eq 2 }
         Should -Invoke Write-WmLog -Times 0 -ParameterFilter { "$Message" -match 'p4ss|office with' }
         Should -Invoke Write-WmLog -Times 3 -Exactly -ParameterFilter { $Key -eq 'startup.script_done' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'startup.scripts' -and $Arguments[0] -eq 3 }
@@ -460,7 +501,7 @@ Describe 'Invoke-WmStartupScripts' {
         Set-StartupFiles @{ 'groups/all/startup/10-first.ps1' = "exit 0`r`n" }
         Mock Get-WmVerifiedGroups { [pscustomobject]@{ Files = $script:startupFiles; Groups = @('all'); Settings = $cfg.Management } }
         Invoke-WmStartupScripts -Config $cfg
-        Test-Path -LiteralPath (Join-Path $script:WmStartupDir 'all-startup-10-first.ps1') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $script:WmStartupDir 'all+startup+10-first.ps1') | Should -BeTrue
         $script:startupFiles = @{}
         Invoke-WmStartupScripts -Config $cfg
         @(Get-ChildItem -LiteralPath $script:WmStartupDir -File).Count | Should -Be 0
@@ -559,7 +600,7 @@ Describe 'scripts and jobs that run as the user' {
         Invoke-WmGroupScripts -Config $cfg
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
         Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter {
-            $SessionId -eq 2 -and $File -like '*user-run*all-scripts-10-profile.ps1' -and $Environment['WMANAGER_SECRET_PW'] -eq 's3cret-Value' -and
+            $SessionId -eq 2 -and $File -like '*user-run*all+scripts+10-profile.ps1' -and $Environment['WMANAGER_SECRET_PW'] -eq 's3cret-Value' -and
             -not $Environment.ContainsKey('WMANAGER_GROUP_DIR') -and $Environment['WMANAGER_GROUP'] -eq 'all' }
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*20-machine.ps1' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.script_done' -and $Arguments[0] -eq 'groups/all/scripts/10-profile.ps1 (user2)' }
@@ -708,7 +749,7 @@ Describe 'scripts and jobs that run as the user' {
         Mock Invoke-WmUserScript { [pscustomobject]@{ ExitCode = 0; Output = '{"kind":"inbox"}'; Errors = '' } }
         Invoke-WmGroupJobs -Config $cfg -Content $content
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
-        Should -Invoke Invoke-WmUserScript -Times 2 -Exactly -ParameterFilter { $Environment['WMANAGER_JOB'] -eq 'all/inbox' -and $File -like '*all-jobs-daily-inbox.ps1' }
+        Should -Invoke Invoke-WmUserScript -Times 2 -Exactly -ParameterFilter { $Environment['WMANAGER_JOB'] -eq 'all/inbox' -and $File -like '*all+jobs+daily+inbox.ps1' }
         Should -Invoke Write-WmLog -Times 2 -Exactly -ParameterFilter { $Message -eq '{"kind":"inbox"}' -and $Task -eq 'all/inbox' }
         # Not due again today; a person who signs in later gets it
         $script:WmRunSessions = $null
@@ -941,7 +982,7 @@ Describe 'Event scripts' {
         }
         Invoke-WmEventScript -Config $cfg -Name 'office/drives' -Key (Get-WmEventKey 'System 7040 Service Control Manager') -Record '123' -Log 'System'
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter {
-            $File -like '*office-events-drives.ps1' -and $Environment['WMANAGER_EVENT'] -eq 'System 7040 Service Control Manager' -and
+            $File -like '*office+events+drives.ps1' -and $Environment['WMANAGER_EVENT'] -eq 'System 7040 Service Control Manager' -and
             $Environment['WMANAGER_EVENT_RECORD'] -eq '123' -and $Environment['WMANAGER_EVENT_LOG'] -eq 'System' -and
             $Environment['WMANAGER_SECRET_SHAREUSER'] -eq 'office' -and -not $Environment.ContainsKey('WMANAGER_SECRET_SHAREPASSWORD') -and
             $Environment['WMANAGER_GROUP'] -eq 'office' -and $Environment['WMANAGER_COMPUTER'] -eq 'PC-1' -and $TimeoutMinutes -eq 7 }

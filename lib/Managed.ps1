@@ -736,9 +736,18 @@ function Get-WmLogonContent {
     return [pscustomobject]@{ Scripts = @($logon); UserRuns = $userRuns }
 }
 
+# The name of a script's copy: its path in the state without groups/, its / as + (a character no group's or file's
+# name may hold, as in the event tasks' names: with - two scripts could get one name, office/logon/logon-drive.ps1 and
+# office-logon/logon/drive.ps1)
+function Get-WmCopyName {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    return (($Path -replace '^groups/', '') -replace '/', '+')
+}
+
 # Copies of the scripts in $Dir, each checked against the hash the state gives it (from the bytes written, so
 # nothing changes between the check and the copy): Copies (path in the state -> copy) and Errors (path -> why not).
-# Without -Keep, copies of other scripts there are removed.
+# Without -Keep, copies of other scripts there are removed; with it, only copies named as before 2026-12-29 (with - for
+# /, no +), which nothing reads any more.
 function Copy-WmCheckedScripts {
     param([AllowEmptyCollection()][object[]]$Scripts, [Parameter(Mandatory = $true)][string]$Dir, [switch]$Keep)
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -748,7 +757,7 @@ function Copy-WmCheckedScripts {
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
         foreach ($s in $Scripts) {
-            $name = ($s.Path -replace '^groups/', '') -replace '/', '-'
+            $name = Get-WmCopyName $s.Path
             try {
                 $bytes = [IO.File]::ReadAllBytes((Get-WmContentPath $s.Path))
                 $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes))) -replace '-', ''
@@ -764,10 +773,9 @@ function Copy-WmCheckedScripts {
     } finally {
         $sha.Dispose()
     }
-    if (-not $Keep) {
-        foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue)) {
-            if (-not $names.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
-        }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue)) {
+        if ($names.ContainsKey($f.Name) -or ($Keep -and $f.Name.Contains('+'))) { continue }
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
     }
     return [pscustomobject]@{ Copies = $copies; Errors = $errors }
 }
@@ -986,7 +994,7 @@ function Invoke-WmEventScript {
     if ($parts.Count -eq 2) {
         try {
             $last = Get-WmEventLastRun (Read-WmTabState $script:WmEventsState) "groups/$($parts[0])/events/$($parts[1]).ps1"
-            $old = Join-Path $script:WmEventsDir ('{0}-events-{1}.ps1' -f $parts[0], $parts[1])
+            $old = Join-Path $script:WmEventsDir (Get-WmCopyName "groups/$($parts[0])/events/$($parts[1]).ps1")
             if ($last -and [IO.File]::Exists($old) -and
                     (Test-WmEventInGap $last (Get-WmEventSpecs ([IO.File]::ReadAllText($old))).Gap ([DateTime]::UtcNow))) { return }
         } catch { }   # a state or a copy it can't read: the full run decides
