@@ -141,6 +141,49 @@ Describe 'Initialize-WmWorkDir' {
     }
 }
 
+Describe 'Set-WmFolderAcl' {
+    BeforeAll {
+        $script:savedPaths = @($script:WmRoot, $script:WmStateDir, $script:WmBackupDir, $script:WmManagedDir,
+                               $script:WmAgentSettingsFile, $script:WmWorkDir, $script:WmUserWorkDir)
+        $script:WmRoot = Join-Path $TestDrive 'wmanager'
+        $script:WmStateDir = Join-Path $script:WmRoot 'state'
+        $script:WmBackupDir = Join-Path $script:WmStateDir 'backup'
+        $script:WmManagedDir = Join-Path $script:WmStateDir 'managed'
+        $script:WmAgentSettingsFile = Join-Path $script:WmStateDir 'agent-settings.json'
+        $script:WmWorkDir = Join-Path $script:WmStateDir 'script-work'
+        $script:WmUserWorkDir = Join-Path $script:WmStateDir 'user-work'
+        # A person's working folder with a folder of theirs in it (where a link of theirs could be)
+        New-Item -ItemType Directory -Force -Path (Join-Path $script:WmUserWorkDir 'S-1-5-21-1-2-3-1001\mine'),
+            $script:WmWorkDir, (Join-Path $script:WmRoot 'lib') | Out-Null
+        # icacls as Set-WmFolderAcl calls it: each call's arguments, nothing changed
+        function icacls.exe { [void]$script:icacls.Add(($args -join ' ')); $global:LASTEXITCODE = 0 }
+    }
+    AfterAll {
+        $script:WmRoot, $script:WmStateDir, $script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile,
+            $script:WmWorkDir, $script:WmUserWorkDir = $script:savedPaths
+    }
+
+    It 'sets the owner of user-work alone, never icacls /T into a person''s own folder; SYSTEM''s working folder whole' {
+        Mock Get-WmAgentPaths { @() }
+        Mock Set-WmExplicitAcl { }
+        Mock Get-WmUnexpectedAclSids { @() }
+        Mock Write-WmLog { }
+        $script:icacls = New-Object System.Collections.Generic.List[string]
+        Set-WmFolderAcl -Path $script:WmRoot
+        $script:icacls | Should -Contain ('{0} /setowner *S-1-5-32-544 /C /Q' -f $script:WmUserWorkDir)
+        $script:icacls | Should -Contain ('{0} /setowner *S-1-5-32-544 /T /C /Q' -f $script:WmWorkDir)
+        $under = $script:WmUserWorkDir + '\'
+        foreach ($c in $script:icacls) {
+            $p = ($c -split ' /')[0]
+            $p.StartsWith($under, [StringComparison]::OrdinalIgnoreCase) | Should -BeFalse -Because $c
+            if ($c -like '* /T *') {
+                ($p -ieq $script:WmUserWorkDir -or $under.StartsWith($p + '\', [StringComparison]::OrdinalIgnoreCase)) |
+                    Should -BeFalse -Because $c
+            }
+        }
+    }
+}
+
 Describe 'Add-WmRunRecord' {
     It 'puts a JSON line with the version, the job, the warnings and the errors into the Loki batch only' {
         $script:WmLogBuffer.Clear()

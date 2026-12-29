@@ -921,13 +921,17 @@ function Set-WmFolderAcl {
                     (Join-Path $script:WmStateDir 'private-new'), $script:WmWorkDir, $script:WmUserWorkDir) |
                   Where-Object { $_ -and (Test-Path -LiteralPath $_) })
     $privates = @(foreach ($private in $privates) { if (-not @($agent | Where-Object { $_ -ieq $private }).Count) { $private } })
+    # A private folder's owner is set on its whole tree, but user-work's on itself alone: each person's folder in it is
+    # theirs to change, so a link they made there would take icacls /T outside wmanager's folder (another person's
+    # profile); Initialize-WmWorkDir keeps each person's folder as it should be
     if ($agent.Count -eq 0 -and $privates.Count -eq 0) {
         $owned = @([pscustomobject]@{ Path = $Path; Tree = $true })
         $reset = @([pscustomobject]@{ Path = (Join-Path $Path '*'); Tree = $true })
     } else {
         $reset = @(Get-WmAclItems -Path $Path -Skip @($agent + $privates))
         $owned = @(@([pscustomobject]@{ Path = $Path; Tree = $false }) + $reset +
-                   @($privates | ForEach-Object { [pscustomobject]@{ Path = $_; Tree = (Test-Path -LiteralPath $_ -PathType Container) } }))
+                   @($privates | ForEach-Object { [pscustomobject]@{ Path = $_
+                       Tree = ((Test-Path -LiteralPath $_ -PathType Container) -and $_ -ine $script:WmUserWorkDir) } }))
     }
     foreach ($o in $owned) {
         $tree = @(); if ($o.Tree) { $tree = @('/T') }
