@@ -17,7 +17,6 @@ $script:WmLogBuffer  = New-Object 'System.Collections.Generic.List[object]'
 $script:WmRebootKey   = 'SOFTWARE\wmanager\RebootRequired'   # under HKLM, volatile
 $script:WmRetryFlag   = Join-Path $script:WmStateDir 'retry-pending.flag'
 $script:WmPublicState = Join-Path $script:WmStateDir 'public.json'
-$script:WmMutexName   = 'Global\wmanager-run'
 # A group script's exit code for "not now" (v1.1, decided 2026-12-03): nothing to do on this computer yet (a Wi-Fi
 # network without a Wi-Fi adapter): not done, no error, tried again at the next run (lib\Managed.ps1)
 $script:WmExitNotNow  = 75
@@ -445,28 +444,46 @@ function Invoke-WmStep {
 }
 
 # ---------------------------------------------------------------------------
-# Lock against concurrent runs (provisioning and the scheduled task)
+# Lock against concurrent runs (provisioning, the scheduled update, the hourly jobs, the restore) and the agent's
+# swap of its verified copy
 # ---------------------------------------------------------------------------
 
-# -WaitSeconds: how long to wait for a run that holds the lock (e.g. the hourly jobs) to finish.
+# The lock is the file run.lock in wmanager-agent's folder (state\agent), held open sharing nothing for as long as it
+# is held; the agent takes it too, to swap its copy (winagent.RunLock). Closing it lets it go, as does the end of the
+# process holding it. Only SYSTEM and the administrators may open anything in that folder (the agent makes it so and
+# checks it at each start), so nobody else can hold the lock to keep the runs out, as anybody could a named mutex by
+# making it first. Without the folder as the agent makes it (Test-WmAgentFolder) there is no lock: nothing runs. Made
+# here, the file is the administrators' (the agent's check of its folder refuses one of the person at the console).
+# Every run that takes it is SYSTEM's or an administrator's; none run as the signed-in user takes it.
+# -WaitSeconds: how long to wait for a run that holds it (e.g. the hourly jobs); a moment at least, as the agent
+# holds it for a moment too when it looks whether a run holds it.
 function Enter-WmLock {
     param([int]$WaitSeconds = 0)
-    $m = New-Object System.Threading.Mutex($false, $script:WmMutexName)
-    try {
-        if ($m.WaitOne([TimeSpan]::FromSeconds($WaitSeconds))) { return $m }
-    } catch [System.Threading.AbandonedMutexException] {
-        return $m   # the previous process died, but the lock is ours
+    $dir = Join-Path $script:WmStateDir 'agent'
+    if (-not (Test-WmAgentFolder $dir)) { return $null }
+    $file = Join-Path $dir 'run.lock'
+    $security = New-Object System.Security.AccessControl.FileSecurity
+    $security.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+    $rights = [System.Security.AccessControl.FileSystemRights]'Read, Write'
+    $until = [DateTime]::UtcNow.AddSeconds([Math]::Max($WaitSeconds, 1))
+    while ($true) {
+        try {
+            return [System.IO.FileStream]::new($file, [System.IO.FileMode]::OpenOrCreate, $rights, [System.IO.FileShare]::None,
+                                               1, [System.IO.FileOptions]::None, $security)
+        } catch {
+            $e = $_.Exception
+            while ($e.InnerException) { $e = $e.InnerException }
+            # Held by another (ERROR_SHARING_VIOLATION) is waited for; anything else is no lock
+            if (($e.HResult -band 0xFFFF) -ne 32) { return $null }
+        }
+        if ([DateTime]::UtcNow -ge $until) { return $null }
+        Start-Sleep -Milliseconds 200
     }
-    $m.Dispose()
-    return $null
 }
 
 function Exit-WmLock {
-    param($Mutex)
-    if ($Mutex) {
-        try { $Mutex.ReleaseMutex() } catch { }
-        $Mutex.Dispose()
-    }
+    param($Lock)
+    if ($Lock) { $Lock.Dispose() }
 }
 
 # ---------------------------------------------------------------------------

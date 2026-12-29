@@ -30,6 +30,15 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         Copy-Item -LiteralPath $env:WM_CI_AGENT -Destination $script:WmAgentExe -Force
         $script:WmAgentMode = $null
         Initialize-WmRoot
+        # The agent's folder, as the agent makes it (SYSTEM's and the administrators' only): the runs' lock is a file
+        # in it (Enter-WmLock), and Invoke-Jobs.ps1 runs only with it
+        $agentDir = Join-Path $script:WmStateDir 'agent'
+        if (-not (Test-WmAgentFolder $agentDir)) {
+            if (Test-Path -LiteralPath $agentDir) { Remove-Item -LiteralPath $agentDir -Recurse -Force }
+            $acl = New-Object System.Security.AccessControl.DirectorySecurity
+            $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+            [IO.Directory]::CreateDirectory($agentDir, $acl) | Out-Null
+        }
         Initialize-WmLog 'ci'
 
         # The state's files: the common list, group all (the daily system report) and CI's group ci
