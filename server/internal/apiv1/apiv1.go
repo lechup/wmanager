@@ -37,8 +37,9 @@ const Prefix = "/api/v1/"
 // RatePerMinute is how many requests a token makes in a minute at most (decided 2026-12-09), counted by each server.
 const RatePerMinute = 600
 
-// FailsPerMinute is how many requests with a token the server doesn't know an address makes in a minute at most (an
-// IPv6 address's /64): the rest are refused before the database is asked, as the panel's sign-ins are.
+// FailsPerMinute is how many requests with a token the server doesn't take an address makes in a minute at most (an
+// IPv6 address's /64): one it doesn't know, or one ended, from an address it may not come from or of a closed company.
+// The rest are refused before the database is asked, as the panel's sign-ins are.
 const FailsPerMinute = 30
 
 // Page sizes of the lists: DefaultLimit unless ?limit= asks for another, at most MaxLimit.
@@ -177,7 +178,7 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 		key := string(hash[:])
 		if wait, ok := a.mayTry(from, now); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			fail(w, http.StatusTooManyRequests, "more than "+strconv.Itoa(FailsPerMinute)+" requests a minute with a token not known, from this address")
+			fail(w, http.StatusTooManyRequests, "more than "+strconv.Itoa(FailsPerMinute)+" requests a minute with a token not taken, from this address")
 			return
 		}
 		if wait, ok := a.within(key, now); !ok {
@@ -186,16 +187,21 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 			return
 		}
 		tok, err := apitokens.Authenticate(r.Context(), a.Store, secret, addr, now)
+		// A token not taken counts as the address's, as one not known does: an ended or leaked one asks the database
+		// no more than FailsPerMinute times a minute from an address (and doesn't use up the token's own requests,
+		// which its client at the right address makes)
 		switch {
 		case errors.Is(err, apitokens.ErrUnknown):
 			a.failed(from, now)
 			unknown()
 			return
 		case errors.Is(err, apitokens.ErrEnded):
+			a.failed(from, now)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="wmanager", error="invalid_token"`)
 			fail(w, http.StatusUnauthorized, err.Error())
 			return
 		case errors.Is(err, apitokens.ErrAddress), errors.Is(err, apitokens.ErrClosed):
+			a.failed(from, now)
 			fail(w, http.StatusForbidden, err.Error())
 			return
 		case err != nil:
@@ -254,7 +260,7 @@ func (a *API) within(id string, now time.Time) (time.Duration, bool) {
 	return 0, true
 }
 
-// mayTry says whether an address may try a token this minute: fewer than FailsPerMinute of its tokens weren't known.
+// mayTry says whether an address may try a token this minute: fewer than FailsPerMinute of its tokens weren't taken.
 func (a *API) mayTry(addr string, now time.Time) (time.Duration, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -265,7 +271,7 @@ func (a *API) mayTry(addr string, now time.Time) (time.Duration, bool) {
 	return 0, true
 }
 
-// failed counts an address's token not known this minute.
+// failed counts an address's token not taken this minute.
 func (a *API) failed(addr string, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
