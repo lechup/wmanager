@@ -53,8 +53,8 @@ func (h Head) String() string { return fmt.Sprintf("%s #%d %x", h.Chain, h.Seq, 
 
 // Noticed are the actions of a company's chain e-mailed to all its administrators as well (v1.3, requirement 20a;
 // docs/v1.3.md "20 SSO for the panel"): what would outlast a provider taken over and fixed, or lock the real
-// administrators out. Against a provider that also holds the company's mail, the e-mails can be deleted before they
-// are read; the entry itself goes to the company's receivers.
+// administrators out (others for what they change only: AppendNoticed). Against a provider that also holds the
+// company's mail, the e-mails can be deleted before they are read; the entry itself goes to the company's receivers.
 var Noticed = map[string]bool{
 	"enrollment-token.made": true, "installer.made": true,
 	"loki.set": true, "loki.cleared": true,
@@ -71,6 +71,18 @@ var Noticed = map[string]bool{
 // Append adds an entry to a chain, in the transaction of the change it records, so both are kept or neither. The
 // transaction must be the server's own (store.System).
 func Append(ctx context.Context, tx pgx.Tx, chain, companyID, actor, action string, details map[string]any) (Head, error) {
+	notice := ""
+	if Noticed[action] {
+		notice = "change"
+	}
+	return AppendNoticed(ctx, tx, chain, companyID, actor, action, details, notice)
+}
+
+// AppendNoticed is Append, a company's entry e-mailed to all its administrators as a notice of the kind given
+// (notice.<kind>.subject and .body, with the company's name, the action and who made it), whatever its action: for a
+// change e-mailed only for what it changes, which its action alone doesn't say (the alerts' e-mail addresses, the
+// monthly compliance report turned on; decided 2026-12-29). "" e-mails none.
+func AppendNoticed(ctx context.Context, tx pgx.Tx, chain, companyID, actor, action string, details map[string]any, notice string) (Head, error) {
 	if (chain == ServerChain) != (companyID == "") || (companyID != "" && chain != CompanyChain(companyID)) {
 		return Head{}, fmt.Errorf("audit: chain %q doesn't fit company %q", chain, companyID)
 	}
@@ -100,14 +112,14 @@ func Append(ctx context.Context, tx pgx.Tx, chain, companyID, actor, action stri
 		chain, e.Seq, company, raw, h[:]); err != nil {
 		return Head{}, fmt.Errorf("audit: %w", err)
 	}
-	if companyID != "" && Noticed[action] {
+	if companyID != "" && notice != "" {
 		by := actor
 		if id, ok := strings.CutPrefix(actor, "account:"); ok {
 			if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id::text = $1`, id).Scan(&by); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return Head{}, fmt.Errorf("audit: %w", err)
 			}
 		}
-		if err := notices.Add(ctx, tx, companyID, "change", map[string]string{"action": action, "by": by}, e.At); err != nil {
+		if err := notices.Add(ctx, tx, companyID, notice, map[string]string{"action": action, "by": by}, e.At); err != nil {
 			return Head{}, fmt.Errorf("audit: the notice: %w", err)
 		}
 	}

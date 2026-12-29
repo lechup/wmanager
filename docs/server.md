@@ -263,7 +263,8 @@ and as a PDF the server makes (A4, landscape, in the panel's language: each chec
 the words of those not ok), of the same computers.
 
 **The monthly report** (14b), turned on per company in the same settings (in a session from SSO, with a passkey
-checked: [SSO for the panel](#sso-for-the-panel)): each month's made once, in its first hour
+checked: [SSO for the panel](#sso-for-the-panel); turning it on e-mailed to all its administrators): each month's
+made once, in its first hour
 (the server looks every hour; or when it is turned on), of all the company's computers, in the language of its
 alerts' e-mail; its PDF and CSV kept the company's period (two years by default, [Retention](#retention)) as a history for audits
 (`compliance_reports`), listed with their
@@ -965,7 +966,8 @@ and the addresses names resolve to, only in the server's log); the timestamp of 
 sent.
 E-mail addresses given where there were none, and a webhook added, get the events from then on. In a session from SSO,
 other addresses (one added or taken away), as a webhook, want a passkey checked ([SSO for the
-panel](#sso-for-the-panel)). The page sends a test
+panel](#sso-for-the-panel)); either is e-mailed to all the company's administrators ([the administrators'
+e-mails](#sso-for-the-panel)). The page sends a test
 to either (no event; one a minute per company, whether it went through or not), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
 database, as the company's own Loki token is: a hacked server could sign with them.
@@ -1231,7 +1233,10 @@ made it): an enrollment token or an installer made (`enrollment-token.made`, `in
 `token.remove`), alert webhooks (`alerts.webhook.add`, `.remove`), the SSO connection, its domains and the owner's
 rules for the company (`sso.connection.set`, `.remove`, `sso.domain.ask`, `.approve`, `.refuse`, `.remove`,
 `sso.owner.mapping`), memberships and a person's rights (`member.set`, `member.rights`), vouching (`passkey.vouch`,
-`.withdraw`) and another's sessions ended (`account.sessions.end`).
+`.withdraw`) and another's sessions ended (`account.sessions.end`). So are, in words of their own, the alerts' e-mail
+addresses changed (`alerts.set` with one added or taken away, compared with those kept, their order and case aside)
+and the monthly compliance report turned on (`compliance.set` from off to on); their other settings, and the report
+turned off, aren't (decided 2026-12-29).
 
 ## Computers that are off
 

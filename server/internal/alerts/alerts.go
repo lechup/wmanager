@@ -231,7 +231,21 @@ func SettingsOf(ctx context.Context, s *store.Store, accountID, companyID string
 	return out, err
 }
 
-// SetSettings keeps the company's settings, as one of its administrators asks; in the company's audit log. They
+// SameEmails says whether two lists of e-mail addresses are the same addresses, their order and case aside.
+func SameEmails(a, b []string) bool {
+	of := func(list []string) []string {
+		out := make([]string, len(list))
+		for i, e := range list {
+			out[i] = strings.ToLower(e)
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	return slices.Equal(of(a), of(b))
+}
+
+// SetSettings keeps the company's settings, as one of its administrators asks; in the company's audit log, e-mailed
+// to all its administrators when the e-mail addresses change (one added or taken away; decided 2026-12-29). They
 // count from the next evaluation on; e-mail addresses given where there were none get the events from now on.
 func SetSettings(ctx context.Context, s *store.Store, accountID, companyID string, set Settings, now time.Time) error {
 	if err := set.Check(); err != nil {
@@ -240,6 +254,15 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := role(ctx, tx, accountID, companyID, true); err != nil {
 			return err
+		}
+		was := Defaults().Emails // (locked: another save waits, then compares with these)
+		if err := tx.QueryRow(ctx, `SELECT emails FROM alert_settings WHERE company_id = $1 FOR UPDATE`, companyID).
+			Scan(&was); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		notice := ""
+		if !SameEmails(was, set.Emails) {
+			notice = "alerts.emails"
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, emails, lang,
@@ -255,9 +278,9 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 			now, accountID); err != nil {
 			return err
 		}
-		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "alerts.set",
+		_, err := audit.AppendNoticed(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "alerts.set",
 			map[string]any{"kinds": set.Kinds, "off_days": set.OffDays, "disk_pct": set.DiskPct, "disk_gb": set.DiskGB,
-				"restart_days": set.RestartDays, "defender_days": set.DefenderDays, "emails": set.Emails, "lang": set.Lang})
+				"restart_days": set.RestartDays, "defender_days": set.DefenderDays, "emails": set.Emails, "lang": set.Lang}, notice)
 		return err
 	})
 }
