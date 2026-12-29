@@ -440,8 +440,10 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			return err
 		}
 		h := signed.Hash()
-		if _, err := tx.Exec(ctx, `INSERT INTO statements (company_id, hash, type, admins, serial, signed, signed_by, created_by)
-		                           VALUES ($1, $2, 'state', $3, $4, $5, $6, $7)`,
+		// Taken when kept, under the company's row (not when the transaction began, which may be before an audit cut
+		// that held the row): an audit cut is judged by the newest state taken before it (retention.CutKeep)
+		if _, err := tx.Exec(ctx, `INSERT INTO statements (company_id, hash, type, admins, serial, signed, signed_by, created_by, created_at)
+		                           VALUES ($1, $2, 'state', $3, $4, $5, $6, $7, clock_timestamp())`,
 			companyID, h[:], st.Admins, st.Serial, raw, signed.Key, accountID); err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {

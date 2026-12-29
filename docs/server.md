@@ -1249,8 +1249,9 @@ A chain cut ([Retention](#retention)) is checked from its anchor: a head seen af
 at it must be its anchor, and one before it is judged by its time in Loki (RFC 3339, e.g. `2026-12-10T08:00:00Z`): a
 cut that passes a head seen less than the chain's period before the cut (with a day's leeway for the clocks) took
 entries the period kept, and the chain is broken; so is a cut made while the chain was kept whole. The period is the
-one in force when the chain was cut: a company's, as the newest state the server had taken then signs it; the
-server's, as the anchor keeps it.
+one in force when the chain was cut: a company's, as the newest state the server had taken then signs it (a cut and
+a state's keeping take the company's row one after the other, so that a state kept meanwhile is either read by the
+cut or newer than it); the server's, as the anchor keeps it.
 
 A head in the kit's Loki is on the same host, so it counts against a database changed by mistake or by someone
 who reached only the database; against a hack of the whole host, only a copy elsewhere counts (a Loki of its own,
