@@ -567,7 +567,9 @@ the daily reading's copy isn't used, since the service may be changing it. When 
 computer's, it downloads its file from the maker's host (the address checked as the catalog was read, a redirect only on
 the same host, at most 512 MB, the size the catalog's; not in the catalogs' 10 minutes, so that a slow link's file
 comes: as long as it keeps coming, a minute at most between two parts, 64 KB a second on average after 10 minutes,
-within the command's 30), checks its hash against the catalog's (SHA-256; Dell's MD5, its
+within the command's 30 minutes, the catalog's reading with them: a link slower than about 300 KB a second doesn't
+bring a file of 512 MB in them, nor one slower than about 60 KB a second one of 100 MB; that window's fetch fails
+then, and is tried again at the next window), checks its hash against the catalog's (SHA-256; Dell's MD5, its
 catalog having no other), and has Windows check its Authenticode signature, its signer's certificate naming the maker as
 its subject's name and organization (`Dell Technologies Inc.` or `Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's
 package is unpacked by the extract command its descriptor gives (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), taken
