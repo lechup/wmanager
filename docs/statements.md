@@ -195,11 +195,13 @@ checked against the script (`CheckJobScript`), wherever the script is at hand. T
  "secrets": ["WifiOffice"], "start_after": "<optional>", "valid_for": 86400, "limit": 600}
 ```
 
-`wmanager-sign` turns the groups into their computers from the state it verified (a computer added to a group
-later doesn't run the job), refuses a computer or a secret that state doesn't have, makes the job's random id, and
-counts `expires` from the time it signs (`valid_for` seconds, at most 7 days); `start_after` left out is the time
-it signs. It shows the computers by their names in that state, who the job runs as, its secrets, its times and the
-whole script, fetched by its hash.
+`wmanager-sign` turns the groups into their computers from the state it verified, as everywhere a group counts
+(`verify.State.ViewOf`): a computer is in a group through `default` or its own groups, the case of a group's name
+ignored (the panel's job form shows the same computers). A computer added to a group later doesn't run the job. It
+refuses a group no computer of that state is in, a computer or a secret that state doesn't have, makes the job's
+random id, and counts `expires` from the time it signs (`valid_for` seconds, at most 7 days); `start_after` left out
+is the time it signs. It shows the computers by their names in that state, who the job runs as, its secrets, its
+times and the whole script, fetched by its hash.
 
 ## stop
 

@@ -598,7 +598,9 @@ the local administrators and the last signed-in user, sent through the server.
 - **In the panel:** the computers or groups, a script (from the library or typed), run as SYSTEM or as the signed-in
   user, the secrets, an expiry (24 hours by default, at most 7 days) and a time limit. Then signing in
   `wmanager-sign`. A group is turned into its computers' ids when the job is signed: `wmanager-sign` takes them from
-  the last state it verified and shows them. A computer added to the group later doesn't run the job.
+  the last state it verified and shows them. A computer is in a group through the default groups or its own, the
+  case of a group's name ignored (`verify.State.ViewOf`, as everywhere a group counts; the panel's form shows the
+  same computers). A computer added to the group later doesn't run the job.
 - **The agent runs a job only when** all the checks of [Signed statements](#signed-statements) pass, and also:
   - it names the computer's id;
   - the time is between its start and its expiry. The agent counts the time as at least the time of the newest
