@@ -399,7 +399,10 @@ func TestUnknownTokens(t *testing.T) {
 	e := setup(t)
 	known := e.token(apitokens.Spec{Name: "known", Rights: []string{"data"}, AllUnits: true})
 	addr := "198.51.100.7"
-	a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return addr }, Now: func() time.Time { return time.Unix(1_800_000_030, 0) }}
+	// A clock standing still in the middle of this minute (so all requests count in one window), near the real time
+	// (so the known token, made for a day from now, hasn't ended by it)
+	clock := time.Now().Truncate(time.Minute).Add(30 * time.Second)
+	a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return addr }, Now: func() time.Time { return clock }}
 	h := a.Handler()
 	get := func(secret string) int {
 		t.Helper()
