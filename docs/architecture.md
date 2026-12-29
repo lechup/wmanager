@@ -207,7 +207,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | the payload: `Provision.ps1`, `Update-Packages.ps1`, `Invoke-*.ps1`, `Notify-User.ps1`, `Show-RestartNotice.ps1`, `Restore-Backup.ps1`, `lib/`, `lang/` | provisioning, the scheduled tasks' scripts, the notices to the user, restoring a backup, the library of functions, the computer's ten languages |
 | `library/` | the library's scripts for the computers (`actions/`, `once/`), as a Go package the server and `wmanager-sign` read (the job values' rules through `verify`) |
 | `server/servertest`, `trials/` | a test server for the agent's and `wmanager-sign`'s tests; the trials' program (`trials/cmd/wmtrial`) |
-| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `oui` (the IEEE's lists) |
+| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `release-tag-signers`, `oui` (the IEEE's lists) |
 | `tests/` | Pester tests of the payload, CI's checks (`tests/ci`), the test VMs (`tests/vm`), trials |
 | `examples/` | the self-hosting kit (`selfhosted/`), Grafana's dashboard and alerts, a sample package list |
 
