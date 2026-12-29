@@ -436,6 +436,56 @@ func TestImportMatching(t *testing.T) {
 	}
 }
 
+// Two rows of a file for one new record, or one new employee: refused as two rows of one entry there before are (the
+// second row's "match"), nothing taken; one new row is added.
+func TestImportTwoRowsNew(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	row := func(line int, kv ...string) records.Row {
+		r := records.Row{Line: line, Values: map[string]string{}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			r.Values[kv[i]] = kv[i+1]
+		}
+		return r
+	}
+	var hash [32]byte
+	count := func(sql string) (n int) {
+		t.Helper()
+		if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error { return tx.QueryRow(ctx, sql, f.acme).Scan(&n) }); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, errs, err := records.ImportRecords(ctx, f.s, f.admin, f.acme, []records.Row{
+		row(2, "serial", "ABC123", "asset_tag", "17"), row(3, "serial", "abc123", "asset_tag", "18"),
+	}, hash, now); !errors.Is(err, records.ErrImport) || len(errs) != 1 || errs[0].Line != 3 || errs[0].Field != "match" {
+		t.Fatalf("two rows of one new record: %+v %v", errs, err)
+	}
+	if n := count(`SELECT count(*) FROM records WHERE company_id = $1 AND lower(serial) = 'abc123'`); n != 0 || len(entries(t, f, "records.import")) != 0 {
+		t.Fatalf("%d records kept, %d entries", n, len(entries(t, f, "records.import")))
+	}
+	if _, errs, err := records.ImportEmployees(ctx, f.s, f.admin, f.acme, []records.Row{
+		row(2, "name", "Anna", "email", "anna@acme.example", "notes", "desk 1"),
+		row(3, "name", "Anna", "email", "Anna@acme.example", "notes", "desk 2"),
+	}, nil, hash, now); !errors.Is(err, records.ErrImport) || len(errs) != 1 || errs[0].Line != 3 || errs[0].Field != "match" {
+		t.Fatalf("two rows of one new employee: %+v %v", errs, err)
+	}
+	if n := count(`SELECT count(*) FROM employees WHERE company_id = $1 AND lower(email) = 'anna@acme.example'`); n != 0 ||
+		len(entries(t, f, "employees.import")) != 0 {
+		t.Fatalf("%d employees kept, %d entries", n, len(entries(t, f, "employees.import")))
+	}
+	// One new row of each: added
+	if done, errs, err := records.ImportRecords(ctx, f.s, f.admin, f.acme, []records.Row{row(2, "serial", "ABC123", "asset_tag", "17")},
+		hash, now); err != nil || done != (records.Imported{Added: 1}) {
+		t.Fatalf("one new record: %+v %+v %v", done, errs, err)
+	}
+	if done, errs, err := records.ImportEmployees(ctx, f.s, f.admin, f.acme, []records.Row{row(2, "name", "Anna", "email", "anna@acme.example")},
+		nil, hash, now); err != nil || done != (records.Imported{Added: 1}) {
+		t.Fatalf("one new employee: %+v %+v %v", done, errs, err)
+	}
+}
+
 // A record's save and an employee's leaving, side by side, lock the employee before the record both: neither waits
 // for the other forever (a deadlock the API's token check once made, the panel's saves too).
 func TestLockOrder(t *testing.T) {

@@ -265,11 +265,15 @@ func ImportRecords(ctx context.Context, s *store.Store, accountID, companyID str
 		if err := applyRecordRow(ctx, tx, companyID, r, &rec, done); err != nil {
 			return err
 		}
-		_, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
+		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
 		switch {
 		case err != nil:
 			return err
 		case rec.ID == "":
+			// A new record: a later row of the file matching it is the file's mistake, as for one there before
+			if err := once(seen, saved.ID, r.Line); err != nil {
+				return err
+			}
 			done.Added++
 		case changed == nil:
 			done.Same++
@@ -413,11 +417,15 @@ func ImportEmployees(ctx context.Context, s *store.Store, accountID, companyID s
 				return err
 			}
 		}
-		_, changed, err := saveEmployee(ctx, tx, accountID, companyID, e, adminAccounts, false, now)
+		saved, changed, err := saveEmployee(ctx, tx, accountID, companyID, e, adminAccounts, false, now)
 		switch {
 		case err != nil:
 			return err
 		case e.ID == "":
+			// A new employee: a later row of the file matching them is the file's mistake, as for one there before
+			if err := once(seen, saved.ID, r.Line); err != nil {
+				return err
+			}
 			done.Added++
 		case changed == nil:
 			done.Same++
