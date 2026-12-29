@@ -456,7 +456,10 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 
 	now := s.Auth.Now().UTC()
 	rc := http.NewResponseController(w)
-	more := func() { rc.SetWriteDeadline(time.Now().Add(exportWrite)) }
+	more := func() { // the read deadline too: met, it would end the request's context, and the export's reads with it
+		rc.SetWriteDeadline(time.Now().Add(exportWrite))
+		rc.SetReadDeadline(time.Now().Add(exportWrite))
+	}
 	more()
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="wmanager-export-`+now.Format(time.DateOnly)+`.zip"`)

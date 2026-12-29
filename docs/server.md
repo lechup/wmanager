@@ -140,6 +140,11 @@ heads (`heads`), and Caddy reaches Grafana, and Grafana Loki, on `logs`. `data`,
 Caddy's address only. Clients that reach Docker over IPv6 come in through Docker's proxy, all from one address, and
 share the limits per address: use an A record only, or give Docker's networks IPv6.
 
+The server gives a request 30 seconds to arrive and 90 to be answered. The panel's large downloads (an installer, the
+file a run left, the company's export) and a file given in its forms by someone signed in (a CSV file, a release
+certificate) take as long as they need over a slow link instead, at least 1 MB a minute: both times are extended as
+they go.
+
 The database has these roles, the first two made at PostgreSQL's first start (`postgres/init.sh`):
 
 - `wmanager_owner` owns the tables; the migrations run as it, in their own container. The server's container never
@@ -184,7 +189,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_PRIVATE_TARGETS` | `allow` lets the addresses a company's administrators give (its alerts' webhooks, its own Loki) be private ones, on the server's own network; without it the server connects only to public addresses for them, each checked as it connects, and follows no redirect, so that a company's administrator can't make it reach into its network |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
 | `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, a folder of releases (`file:///path`: a folder each, named by its tag, with its files as `tools/sign-release.sh` writes them, for a server that can't reach GitHub; the stage 8 test gives its releases this way), or `off` |
-| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click |
+| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click; a `release-certificate.cer` that isn't a certificate (DER, or one PEM block) is no release, which the server's log says at its start |
 
 ## Releases
 
@@ -257,7 +262,8 @@ newest inventory; UTF-8 with its byte order mark; a value a computer reported st
 and as a PDF the server makes (A4, landscape, in the panel's language: each check's counts, each computer's marks,
 the words of those not ok), of the same computers.
 
-**The monthly report** (14b), turned on per company in the same settings: each month's made once, in its first hour
+**The monthly report** (14b), turned on per company in the same settings (in a session from SSO, with a passkey
+checked: [SSO for the panel](#sso-for-the-panel)): each month's made once, in its first hour
 (the server looks every hour; or when it is turned on), of all the company's computers, in the language of its
 alerts' e-mail; its PDF and CSV kept the company's period (two years by default, [Retention](#retention)) as a history for audits
 (`compliance_reports`), listed with their
@@ -721,9 +727,9 @@ stateDiagram-v2
       with their verdicts (the same way).
 
     What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
-    the computers and their changes are read and sent a page at a time, the time to write extended as it goes (the
-    server's own 90 seconds are for its pages); a failure after the answer began breaks the connection off, so the
-    browser doesn't keep a ZIP cut short as whole.
+    the computers and their changes are read and sent a page at a time, the times to read and write extended as it
+    goes (the server's own 30 and 90 seconds are for its pages); a failure after the answer began breaks the
+    connection off, so the browser doesn't keep a ZIP cut short as whole.
   - **The recovery keys**, a separate file after a passkey checked (a session from SSO; one with a password and its
     second factor goes on, as for showing one key): a CSV (the computer, its id, the drive, the key's id, the recovery
     password, since when the server holds it) in a ZIP encrypted with AES-256 (WinZip's AE-2, which 7-Zip, WinRAR and
@@ -957,7 +963,9 @@ the company's events are kept for the [event receivers](#event-receivers), which
 doesn't stop the e-mail to the others. The page shows the last error as a message (the e-mail server's own words,
 and the addresses names resolve to, only in the server's log); the timestamp of a webhook's signature is when it is
 sent.
-E-mail addresses given where there were none, and a webhook added, get the events from then on. The page sends a test
+E-mail addresses given where there were none, and a webhook added, get the events from then on. In a session from SSO,
+other addresses (one added or taken away), as a webhook, want a passkey checked ([SSO for the
+panel](#sso-for-the-panel)). The page sends a test
 to either (no event; one a minute per company, whether it went through or not), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
 database, as the company's own Loki token is: a hacked server could sign with them.
@@ -1138,7 +1146,9 @@ the API's tokens; a company's administrators read their connection, the server w
 **A passkey checked in the session.** A provider taken over signs anyone in; what would outlast it (once it is fixed) or
 show a secret wants, in a session from SSO, a passkey of the panel checked in that very session within the last 5
 minutes, one the company vouched for: enrollment tokens and installers, the company's Loki, receivers, API tokens, alert
-webhooks, the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or changing a
+webhooks, the alerts' e-mail addresses when they change (one added or taken away; the alerts' other settings need
+none), the monthly compliance report turned on (its other settings, and turning it off, need none; decided
+2026-12-29), the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or changing a
 BitLocker recovery key, showing a BIOS password, and a diagnostics bundle's download. Without one the panel shows a page
 that checks it (the user's verification required) and goes back to the page of the form, or the download's address; a
 session with a password and the panel's second factor needs none.

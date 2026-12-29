@@ -712,6 +712,10 @@ func (s *Server) setSNMP(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	if !ok {
 		return
 	}
+	if err := r.ParseForm(); err != nil { // the CSRF check reads the form only when its token isn't in the header
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
 	id, device := strings.ToLower(r.PathValue("network")), strings.ToLower(r.PathValue("device"))
 	secret := r.PostForm.Get("snmp")
 	if secret != "" {
