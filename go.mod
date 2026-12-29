@@ -18,7 +18,7 @@ require (
 	github.com/pressly/goose/v3 v3.30.1
 	github.com/russellhaering/goxmldsig v1.6.1
 	github.com/signintech/gopdf v0.38.7
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
