@@ -99,48 +99,40 @@ func post(t *testing.T, srv *httptest.Server, path, addr, authz string, body io.
 	return resp.StatusCode
 }
 
-// Uploads whose bodies never come, of one known computer's id with a signature that doesn't check, hold one of the
-// server's places, not all of them: another computer's inventory is still taken.
+// An upload whose body never comes, of one known computer's id with a signature that doesn't check, holds one of the
+// server's places, not all of them: the computer's other uploads are refused while it is under way, and another
+// computer's inventory is still taken.
 func TestUploadPlaces(t *testing.T) {
 	s := storetest.New(t)
 	pcs := enrolled(t, s, 2)
 	a, srv := uploadAPI(t, s)
 	path := Prefix + "inventory"
-	codes := make(chan int, MaxReports)
-	var pipes []*io.PipeWriter
-	for range MaxReports {
-		pr, pw := io.Pipe()
-		pipes = append(pipes, pw)
-		authz := pcs[0].authorization(http.MethodPost, path, nil, false)
-		go func() { codes <- post(t, srv, "inventory", "198.51.100.1", authz, pr, 1000) }()
-	}
-	defer func() {
-		for _, pw := range pipes {
-			pw.CloseWithError(io.ErrUnexpectedEOF)
-		}
-	}()
-	// Each of them answered or holding a place
-	answered := 0
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	held := func() int {
 		a.mu.Lock()
-		held := a.reports
-		a.mu.Unlock()
-		if answered+held == MaxReports {
-			break
-		}
-		select {
-		case code := <-codes:
-			if code != http.StatusTooManyRequests {
-				t.Fatalf("an upload of a computer with one under way: %d", code)
-			}
-			answered++
-		case <-time.After(10 * time.Millisecond):
-		}
+		defer a.mu.Unlock()
+		return a.reports
+	}
+	pr, pw := io.Pipe()
+	defer pw.CloseWithError(io.ErrUnexpectedEOF)
+	authz := pcs[0].authorization(http.MethodPost, path, nil, false)
+	go post(t, srv, "inventory", "198.51.100.1", authz, pr, 1000)
+	for deadline := time.Now().Add(10 * time.Second); held() != 1; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d answered, %d held", answered, held)
+			t.Fatalf("an upload whose body doesn't come: %d places held, want 1", held())
 		}
 	}
+	// The same computer's uploads while it is under way: refused, taking no place. (Their bodies whole and signed:
+	// for a body not read, smaller than its 256 KB, net/http's server waits for the rest before it answers.)
 	body := []byte(`{"version":1,"inventory":{"system":{}}}`)
+	for i := range MaxReports {
+		if code := post(t, srv, "inventory", "198.51.100.1", pcs[0].authorization(http.MethodPost, path, body, true), bytes.NewReader(body),
+			int64(len(body))); code != http.StatusTooManyRequests {
+			t.Fatalf("upload %d of a computer with one under way: %d, want 429", i+2, code)
+		}
+	}
+	if n := held(); n != 1 {
+		t.Fatalf("%d places held, want 1", n)
+	}
 	if code := post(t, srv, "inventory", "203.0.113.5", pcs[1].authorization(http.MethodPost, path, body, true), bytes.NewReader(body),
 		int64(len(body))); code != http.StatusOK {
 		t.Fatalf("another computer's inventory: %d, want 200", code)
