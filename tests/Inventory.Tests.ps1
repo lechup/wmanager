@@ -7,6 +7,33 @@ BeforeAll {
     . (Join-Path $root 'lib\Common.ps1')
     . (Join-Path $root 'lib\Inventory.ps1')
     Initialize-WmLanguage -Lang 'en'
+
+    # Runs $Script with this process's local time zone UTC+2 (Poland in summer), whatever the computer's: on a runner in
+    # UTC a UTC time taken for a local one doesn't show. Get-Date is local time at UTC+2 too (DateTime.Now reads the
+    # zone from Windows, not from the process's cache).
+    function Invoke-InUtcPlusTwo {
+        param([Parameter(Mandatory = $true)][scriptblock]$Script)
+        $flags = [Reflection.BindingFlags]'NonPublic, Static, Instance'
+        $cached = [TimeZoneInfo].GetField('s_cachedData', $flags).GetValue($null)
+        $field = $cached.GetType().GetField('m_localTimeZone', $flags)                     # .NET Framework
+        if (-not $field) { $field = $cached.GetType().GetField('_localTimeZone', $flags) }   # .NET (pwsh)
+        $zone = [TimeZoneInfo]::CreateCustomTimeZone('wmanager-test', [TimeSpan]::FromHours(2), 'UTC+2 (test)', 'UTC+2 (test)')
+        try {
+            $field.SetValue($cached, $zone)
+            if ([datetime]::new(2026, 7, 1, 10, 0, 0).ToUniversalTime().Hour -ne 8) { throw 'the time zone could not be set for the test' }
+            Mock Get-Date { [datetime]::SpecifyKind([datetime]::UtcNow.AddHours(2), [DateTimeKind]::Local) }
+            & $Script
+        } finally {
+            [TimeZoneInfo]::ClearCachedData()   # the computer's own again
+        }
+    }
+
+    # An entry of Windows Update's history as the COM object gives it: its Date UTC, of kind Unspecified
+    function New-HistoryEntry {
+        param([datetime]$Date, [int]$Result, [string]$Title = 'KB5000001 cumulative update', [int]$Operation = 1)
+        [pscustomobject]@{ Operation = $Operation; ResultCode = $Result; Title = $Title
+                           Date = [datetime]::SpecifyKind($Date, [DateTimeKind]::Unspecified) }
+    }
 }
 
 Describe 'Compare-WmVersion' {
@@ -263,6 +290,79 @@ Describe 'Get-WmInventory' {
     It 'cuts a program''s name to 250 bytes' {
         $list = ConvertTo-WmProgramList -Entries @([pscustomobject]@{ DisplayName = ([string][char]0x6F22) * 120; DisplayVersion = '1' })
         [Text.Encoding]::UTF8.GetByteCount(@($list.Keys)[0]) | Should -BeLessOrEqual 250
+    }
+}
+
+Describe 'ConvertFrom-WmUpdateHistory' {
+    It 'gives the last installation''s time in UTC as Windows Update has it, not shifted by the computer''s offset' {
+        Invoke-InUtcPlusTwo {
+            $r = ConvertFrom-WmUpdateHistory -UtcNow ([datetime]::new(2026, 7, 10, 0, 0, 0, [DateTimeKind]::Utc)) -History @(
+                New-HistoryEntry ([datetime]'2026-07-01T10:00:00') 2 'KB5000002 cumulative update'
+                New-HistoryEntry ([datetime]'2026-07-05T10:00:00') 2 'Security Intelligence Update KB2267602'   # Defender's: left out
+                New-HistoryEntry ([datetime]'2026-07-06T10:00:00') 4 'KB5000003 cumulative update'                # failed
+                New-HistoryEntry ([datetime]'2026-06-20T10:00:00') 3 'KB5000001')
+            $r.LastInstall | Should -Be '2026-07-01T10:00:00Z'
+            $r.LastInstallTitle | Should -Be 'KB5000002 cumulative update'
+        }
+    }
+
+    It 'counts the failures of the 30 days before now in UTC' {
+        Invoke-InUtcPlusTwo {
+            $now = [datetime]::new(2026, 7, 31, 12, 0, 0, [DateTimeKind]::Utc)
+            $r = ConvertFrom-WmUpdateHistory -UtcNow $now -History @(
+                New-HistoryEntry ([datetime]'2026-07-01T13:00:00') 4   # 29 days 23 hours before
+                New-HistoryEntry ([datetime]'2026-07-01T11:00:00') 5   # 30 days 1 hour before
+                New-HistoryEntry ([datetime]'2026-07-20T10:00:00') 4 'KB5000009' 2   # an uninstallation
+                New-HistoryEntry ([datetime]'2026-07-21T10:00:00') 2)
+            $r.Failed30d | Should -Be 1
+            $r.LastInstall | Should -Be '2026-07-21T10:00:00Z'
+        }
+    }
+
+    It 'gives no installation for an empty history' {
+        $r = ConvertFrom-WmUpdateHistory -History @() -UtcNow ([datetime]::UtcNow)
+        $r.LastInstall | Should -BeNullOrEmpty
+        $r.LastInstallTitle | Should -BeNullOrEmpty
+        $r.Failed30d | Should -Be 0
+    }
+}
+
+Describe 'The library''s system-report: its updates' {
+    BeforeAll {
+        # Its functions and its updates section, read from the script (the rest of it reads the computer)
+        $file = Join-Path $root 'library\jobs\daily\system-report.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$null)
+        foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
+            . ([scriptblock]::Create($f.Extent.Text))
+        }
+        $call = $ast.Find({ param($n)
+            $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-Section' -and
+            $n.CommandElements.Count -eq 3 -and $n.CommandElements[1].Extent.Text -eq "'updates'" }, $true)
+        $text = $call.CommandElements[2].ScriptBlock.Extent.Text
+        $script:updates = [scriptblock]::Create($text.Substring(1, $text.Length - 2))   # without its braces
+    }
+
+    It 'counts the failures of the 30 days before now in UTC, as Windows Update''s dates are' {
+        $script:history = @(
+            New-HistoryEntry ([datetime]::UtcNow.AddDays(-30).AddHours(1)) 4    # just inside the 30 days
+            New-HistoryEntry ([datetime]::UtcNow.AddDays(-30).AddHours(-1)) 5   # just outside
+            New-HistoryEntry ([datetime]'2026-07-01T10:00:00') 2)
+        Mock New-Object -ParameterFilter { $ComObject -eq 'Microsoft.Update.Session' } {
+            $searcher = [pscustomobject]@{}
+            $searcher | Add-Member ScriptMethod GetTotalHistoryCount { $script:history.Count }
+            $searcher | Add-Member ScriptMethod QueryHistory { param($start, $count) $script:history }
+            $session = [pscustomobject]@{ Searcher = $searcher }
+            $session | Add-Member ScriptMethod CreateUpdateSearcher { $this.Searcher }
+            $session
+        }
+        Mock Test-Path { $false }
+        Invoke-InUtcPlusTwo {
+            $json = & $script:updates
+            $r = $json | ConvertFrom-Json
+            $r.kind | Should -Be 'updates'
+            $r.failed_30d | Should -Be 1
+            $json | Should -Match '"last_install":"2026-07-01T12:00:00"'   # local time, as the report says
+        }
     }
 }
 
