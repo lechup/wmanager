@@ -162,6 +162,25 @@ Describe 'Enter-WmLock' {
         }
     }
 
+    It 'keeps a lock of each name apart (the runs'', the event scripts'', the BIOS items''): one of a name at a time' {
+        $run = Enter-WmLock
+        $events = Enter-WmFileLock -Name 'events.lock'
+        try {
+            $run | Should -Not -BeNullOrEmpty
+            $events | Should -Not -BeNullOrEmpty
+            Enter-WmFileLock -Name 'events.lock' | Should -BeNullOrEmpty
+            $acl = Get-Acl -LiteralPath (Join-Path $script:agentDir 'events.lock')
+            $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+            @(Get-WmUnexpectedAclSids -Path (Join-Path $script:agentDir 'events.lock')).Count | Should -Be 0
+        } finally {
+            Exit-WmLock $events
+            Exit-WmLock $run
+        }
+        $again = Enter-WmFileLock -Name 'events.lock'
+        $again | Should -Not -BeNullOrEmpty
+        Exit-WmLock $again
+    }
+
     It 'takes no lock without the agent''s folder as the agent makes it' {
         Remove-Item -LiteralPath $script:agentDir -Recurse -Force
         Enter-WmLock | Should -BeNullOrEmpty

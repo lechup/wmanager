@@ -444,24 +444,24 @@ function Invoke-WmStep {
 }
 
 # ---------------------------------------------------------------------------
-# Lock against concurrent runs (provisioning, the scheduled update, the hourly jobs, the restore) and the agent's
-# swap of its verified copy
+# Locks: against concurrent runs (provisioning, the scheduled update, the hourly jobs, the restore) and the agent's
+# swap of its verified copy; and the payload's own (the event scripts, lib\Managed.ps1; the items that change the
+# BIOS, lib\BiosPassword.ps1)
 # ---------------------------------------------------------------------------
 
-# The lock is the file run.lock in wmanager-agent's folder (state\agent), held open sharing nothing for as long as it
-# is held; the agent takes it too, to swap its copy (winagent.RunLock). Closing it lets it go, as does the end of the
-# process holding it. Only SYSTEM and the administrators may open anything in that folder (the agent makes it so and
-# checks it at each start), so nobody else can hold the lock to keep the runs out, as anybody could a named mutex by
-# making it first. Without the folder as the agent makes it (Test-WmAgentFolder) there is no lock: nothing runs. Made
-# here, the file is the administrators' (the agent's check of its folder refuses one of the person at the console).
-# Every run that takes it is SYSTEM's or an administrator's; none run as the signed-in user takes it.
-# -WaitSeconds: how long to wait for a run that holds it (e.g. the hourly jobs); a moment at least, as the agent
-# holds it for a moment too when it looks whether a run holds it.
-function Enter-WmLock {
-    param([int]$WaitSeconds = 0)
+# A lock is a file in wmanager-agent's folder (state\agent), held open sharing nothing for as long as it is held.
+# Closing it lets it go, as does the end of the process holding it. Only SYSTEM and the administrators may open
+# anything in that folder (the agent makes it so and checks it at each start), so nobody else can hold a lock to keep
+# the runs out, as anybody could a named mutex by making it first. Without the folder as the agent makes it
+# (Test-WmAgentFolder) there is no lock: nothing that needs it runs. Made here, the file is the administrators' (the
+# agent's check of its folder refuses one of the person at the console). Every run that takes one is SYSTEM's or an
+# administrator's; no run as the signed-in user takes one. $null when another holds it for -WaitSeconds (a moment at
+# least, as one only looking whether it is held holds it for a moment too).
+function Enter-WmFileLock {
+    param([Parameter(Mandatory = $true)][string]$Name, [int]$WaitSeconds = 0)
     $dir = Join-Path $script:WmStateDir 'agent'
     if (-not (Test-WmAgentFolder $dir)) { return $null }
-    $file = Join-Path $dir 'run.lock'
+    $file = Join-Path $dir $Name
     $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
     $rights = [System.Security.AccessControl.FileSystemRights]'Read, Write'
@@ -481,6 +481,14 @@ function Enter-WmLock {
     }
 }
 
+# The lock of the runs, run.lock: the agent takes it too, to swap its copy (winagent.RunLock), and to look whether a
+# run holds it. -WaitSeconds: how long to wait for a run that holds it (e.g. the hourly jobs).
+function Enter-WmLock {
+    param([int]$WaitSeconds = 0)
+    return Enter-WmFileLock -Name 'run.lock' -WaitSeconds $WaitSeconds
+}
+
+# Lets a lock (Enter-WmFileLock, Enter-WmLock) go.
 function Exit-WmLock {
     param($Lock)
     if ($Lock) { $Lock.Dispose() }
