@@ -206,7 +206,7 @@ fi
 # clone of a bare origin here (main and the tag on it) whose build-release.sh hands over the build made above (the
 # byte-for-byte comparison is the same)
 signer=$work/signer
-git init -q --bare "$work/origin.git"
+git init -q --bare --initial-branch=main "$work/origin.git"   # its HEAD main, which the clone checks out
 git -C "$work/repo" push -q "$work/origin.git" HEAD:refs/heads/main "refs/tags/$tag"
 git clone -q "$work/origin.git" "$signer"
 signers=$signer/tools/release-tag-signers
