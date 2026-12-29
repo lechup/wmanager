@@ -2,11 +2,14 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,4 +81,111 @@ func TestSelfUpdate(t *testing.T) {
 	if u, _ := ReadUpdate(a.Dir); u == nil || u.State != UpdateFailed || u.Why != "the file is held" {
 		t.Fatalf("its record: %+v", u)
 	}
+}
+
+// The agent's own update waits for what it runs (the review of 2026-12-29): not handed to the platform while a job
+// runs or a network's work is done; handed once they ended, the jobs' context ended with it; a job started while the
+// new agent was fetched (its time came meanwhile) ended through that context and told "failed", as at a stop.
+func TestSelfUpdateWaitsForRuns(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Managed = filepath.Join(t.TempDir(), "managed")
+	newAgent := []byte("MZ the new agent")
+	files, certHash := srv.ReleaseOf("v2.0.0", newAgent, []byte("PK the payload"))
+	hash := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	now := srv.Now().Truncate(time.Second)
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: certHash,
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{}, Secrets: map[string]string{}, Actions: []verify.Action{},
+		Version: verify.Version{Name: "v2.0.0", Files: map[string]string{"wmanager-v2.0.0.zip": hash(files["wmanager-v2.0.0.zip"]),
+			AgentExe: hash(newAgent)}}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	script := srv.File(acme.admin, acme.id, []byte("Write-Output 1\n"))
+	job := func() (verify.Signed, string) {
+		id := make([]byte, 16)
+		rand.Read(id)
+		raw, _ := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID,
+			ID: hex.EncodeToString(id), Computers: []string{a.Identity.Computer}, Script: script, RunAs: "system",
+			StartAfter: now, Expires: now.Add(time.Hour), Limit: 60})
+		s, _ := acme.key.SignStatement(raw, softkey.Options{})
+		return s, hex.EncodeToString(id)
+	}
+	waitFor := func(b *blockRunner, n int) error {
+		for deadline := time.Now().Add(10 * time.Second); b.count() < n; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				return fmt.Errorf("%d jobs started, not %d", b.count(), n)
+			}
+		}
+		return nil
+	}
+	handed := 0
+	a.SelfHash = hash([]byte("MZ the old agent"))
+	a.SelfUpdate = func(string, *Update) error { handed++; return nil }
+
+	// A job runs: not handed over; nor while a network's work is done
+	block := &blockRunner{release: make(chan struct{})}
+	a.Runner = block
+	jctx, stop := context.WithCancel(ctx)
+	defer stop()
+	s1, id1 := job()
+	srv.SubmitJob(acme.admin, acme.id, s1)
+	if _, err := a.Step(jctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitFor(block, 1); err != nil {
+		t.Fatal(err)
+	}
+	if a.updateSelf(ctx, stop) || handed != 0 {
+		t.Fatal("handed over while a job runs")
+	}
+	close(block.release)
+	a.jobsState().wg.Wait()
+	a.work.mu.Lock()
+	a.work.running = "w1"
+	a.work.mu.Unlock()
+	if a.updateSelf(ctx, stop) || handed != 0 {
+		t.Fatal("handed over while a network's work is done")
+	}
+	a.work.mu.Lock()
+	a.work.running = ""
+	a.work.mu.Unlock()
+	// Nothing runs: handed over, the jobs' context ended, the BIOS update's lock kept
+	if !a.updateSelf(ctx, stop) || handed != 1 || jctx.Err() == nil || a.biosFlash.TryLock() {
+		t.Fatalf("not handed over once the job ended: %d, %v", handed, jctx.Err())
+	}
+	a.biosFlash.Unlock()
+	if r := srv.JobRun(acme.id, id1, a.Identity.Computer); r.Status != "done" {
+		t.Fatalf("the job that ran: %+v", r)
+	}
+
+	// A job started while the new agent was fetched: ended with the jobs' context, told
+	os.Remove(filepath.Join(a.Dir, UpdateFile))
+	block2 := &blockRunner{release: make(chan struct{})}
+	a.Runner = block2
+	jctx2, stop2 := context.WithCancel(ctx)
+	defer stop2()
+	s2, id2 := job()
+	srv.SubmitJob(acme.admin, acme.id, s2)
+	a.SelfUpdate = func(string, *Update) error {
+		handed++
+		if _, err := a.Step(jctx2); err != nil { // its time came meanwhile
+			return err
+		}
+		return waitFor(block2, 1)
+	}
+	if !a.updateSelf(ctx, stop2) || handed != 2 {
+		t.Fatalf("not handed over: %d", handed)
+	}
+	a.waitJobs(StopJobsWait)
+	if r := srv.JobRun(acme.id, id2, a.Identity.Computer); r.Status != "failed" || !strings.Contains(r.Reason, "updated") {
+		t.Fatalf("the job started meanwhile: %+v", r)
+	}
+	a.biosFlash.Unlock()
 }

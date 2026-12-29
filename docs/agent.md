@@ -865,8 +865,9 @@ that failed). The server keeps 1 MB of a run's output, then answers 413 and the 
 lines or 2 MB) and the end go to Loki too, as a group job's lines (`job="signed-job"`, `task` the job's id). The
 agent stopping (the computer shutting down, the agent stopped or updated) ends the jobs running and waits 20 seconds
 for them to tell it ("failed", saying so); a job it couldn't tell of (a crash) is told when the agent starts again
-(the jobs started are in `jobs.json` until they end). What the computer tells is only shown; it is the signature that the
-agent checks.
+(the jobs started are in `jobs.json` until they end). Its own update waits until no job or action runs
+([Updates](#updates)), so that only one started meanwhile is ended so. What the computer tells is only shown; it is
+the signature that the agent checks.
 
 **A signed stop** (`wmanager-sign`'s stop of a job on some of its computers; the server keeps one only for a job it
 has): a run still waiting on the server is stopped there at once (not handed); each computer it names is handed it
@@ -1576,13 +1577,16 @@ One that doesn't check is tried again an hour later (the log says why). `wmanage
 one before (`lib\SelfUpdate.ps1`: unpacked, the new version's `Update-Packages.ps1 -SelfInstall` copies itself in),
 the version named in its logs.
 
-**The agent itself.** When the state names another agent than the one running (its SHA-256), the agent fetches it
-the same way and checks it the same three ways, then records the update (`update.json`: from, to, the version, a
+**The agent itself.** When the state names another agent than the one running (its SHA-256), and nothing the agent
+runs would be cut off by its end (no job or action running, no network's work being done, no BIOS update installing;
+jobs waiting for their time or a sign-in don't count), the agent fetches it the same way and checks it the same three
+ways, then records the update (`update.json`: from, to, the version, a
 deadline 10 minutes on, "trying") and puts it in place: on Windows the new program is copied beside the running one,
 the running one renamed aside (`wmanager-agent.old.exe`; Windows lets a running program's file be renamed, not
 overwritten), the new one renamed into its place, and a scheduled task made (`\wmanager\wmanager-agent-rollback`,
 SYSTEM, after the deadline and at a start of the computer) that runs the old program's `update-check`. Then the
-service ends and Windows starts it again a minute later (its recovery): the new program.
+service ends and Windows starts it again a minute later (its recovery): the new program. A job or an action started
+while the new agent was fetched (its time came) is ended first, and told "failed", as at a stop.
 
 The new program checks itself at its start, before anything else: it started (its key, its folder, its record), it
 verifies the state applied, and the payload reads the state through it (`Get-WmAgentView`, when the payload is
