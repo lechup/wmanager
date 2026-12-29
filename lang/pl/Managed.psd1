@@ -43,6 +43,7 @@
     'managed.retry_next_update'          = 'ponowię przy następnej aktualizacji'
     'managed.retry_after_hours'          = 'ponowię za {0} h albo po zmianie skryptu'
     'managed.script_timeout'             = '{0}: przekroczony czas ({1} min), przerwany; {2}.'
+    'managed.output_reader_failed'       = 'Nie udało się skompilować czytnika wyjścia skryptów ({0}): ich wyjście jest czytane do końca, jak dawniej, więc skrypt, który zostawi uruchomiony program, nie poda żadnego.'
     'managed.script_exit_code'           = '{0}: zakończony kodem {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: zakończony, wymaga restartu.'
     'managed.script_done'                = '{0}: zakończony.'

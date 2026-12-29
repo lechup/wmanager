@@ -43,6 +43,7 @@
     'managed.retry_next_update'          = 'nieuwe poging bij de volgende update'
     'managed.retry_after_hours'          = 'nieuwe poging over {0} uur of na een wijziging van het script'
     'managed.script_timeout'             = '{0}: time-out ({1} min), gestopt; {2}.'
+    'managed.output_reader_failed'       = 'De lezer van de uitvoer van de scripts kon niet worden gecompileerd ({0}): hun uitvoer wordt zoals vroeger tot het einde gelezen, dus een script dat een programma laat draaien geeft er geen.'
     'managed.script_exit_code'           = '{0}: beëindigd met afsluitcode {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: voltooid, opnieuw opstarten is vereist.'
     'managed.script_done'                = '{0}: voltooid.'
