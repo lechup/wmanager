@@ -34,6 +34,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/feed"
+	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -419,7 +420,7 @@ func (s *Sender) post(ctx context.Context, t target, evs []Event, test bool) err
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url, bytes.NewReader(body))
 	if err != nil {
-		return &PostError{err}
+		return &PostError{safehttp.NoAddress(err)}
 	}
 	ts := time.Now().Unix()
 	req.Header.Set("Content-Type", "application/json")
@@ -431,7 +432,7 @@ func (s *Sender) post(ctx context.Context, t target, evs []Event, test bool) err
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return &PostError{err}
+		return &PostError{safehttp.NoAddress(err)} // (its path is the secret of many)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	resp.Body.Close()

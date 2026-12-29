@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -104,6 +105,48 @@ func (e *env) event(typ, kind string) {
 	e.exec(`SELECT wm_event($1, $2, $3, '{"x": 1}')`, e.acme, typ, kind)
 	if _, err := feed.Number(context.Background(), e.s, e.acme); err != nil {
 		e.t.Fatal(err)
+	}
+}
+
+// failing is a transport whose every request fails.
+type failing struct{}
+
+func (failing) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
+}
+
+// A send that fails: neither the server's log nor the error a test returns has the receiver's address (its path is
+// the secret of many: a Slack webhook's, an OTLP token), only its host; the panel's message the same.
+func TestNoAddressInErrors(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	const secret = "MARKER-SECRET"
+	_, hook, err := receivers.AddWebhook(ctx, e.s, e.admin, e.acme, "Slack", "https://hooks.example.com/services/T0/B0/"+secret,
+		[]string{"alert"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otlp, _, err := receivers.AddOTLP(ctx, e.s, e.admin, e.acme, "OTLP", "https://otlp.example.com/v1/logs?token="+secret, nil,
+		[]string{"alert"}, "", false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	clock := time.Now()
+	sender := &receivers.Sender{Store: e.s, Client: &http.Client{Transport: failing{}}, Log: slog.New(slog.NewTextHandler(&log, nil)),
+		Now: func() time.Time { return clock }}
+	for id, host := range map[string]string{hook: "hooks.example.com", otlp: "otlp.example.com"} {
+		err := sender.SendTest(ctx, e.admin, e.acme, id)
+		if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), host) || alerts.ErrorKey(err) != "alerts.err.connect" {
+			t.Errorf("the test's error: %v (%s)", err, alerts.ErrorKey(err))
+		}
+	}
+	e.event("alert", "started")
+	if err := sender.Send(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), "hooks.example.com") || strings.Contains(log.String(), secret) {
+		t.Fatalf("the server's log: %s", log.String())
 	}
 }
 

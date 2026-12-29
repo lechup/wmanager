@@ -445,3 +445,44 @@ func TestWebhookTriesAWeek(t *testing.T) {
 		t.Fatalf("eight days late: %v %d", err, len(rc.bodies))
 	}
 }
+
+// failing is a transport whose every request fails with err.
+type failing struct{ err error }
+
+func (f failing) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// A webhook's send that fails: its error (the server's log's, a test's) says the webhook's host, not its address,
+// whose path is its secret (Slack's, Teams'); the panel's message the same as before.
+func TestWebhookErrorNoAddress(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := alerts.AddWebhook(ctx, s, admin, acme, "https://hooks.example.com/services/T0/B0/MARKER-SECRET", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := now
+	for cause, key := range map[error]string{errors.New("connection refused"): "alerts.err.connect", context.DeadlineExceeded: "alerts.err.timeout"} {
+		sender := &alerts.Sender{Store: s, Client: &http.Client{Transport: failing{cause}},
+			Text:  func(lang string, a alerts.Alert) string { return a.Kind },
+			Words: func(lang, key string, args ...any) string { return key }}
+		at = at.Add(alerts.TestEvery)
+		err := sender.SendTest(ctx, admin, acme, id, at)
+		if err == nil || strings.Contains(err.Error(), "MARKER-SECRET") || !strings.Contains(err.Error(), "hooks.example.com") ||
+			alerts.ErrorKey(err) != key {
+			t.Errorf("%v: %v (%s)", cause, err, alerts.ErrorKey(err))
+		}
+	}
+}
