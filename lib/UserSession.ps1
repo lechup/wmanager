@@ -3,41 +3,12 @@
 # elevation), the user's environment with variables added (the secrets a script names: only in that process, never
 # on disk) and pipes for its output, which SYSTEM reads, so the log and Loki get it. Windows only; needs SYSTEM
 # (WTSQueryUserToken). C# 5, which Windows PowerShell 5.1 compiles, only when first needed (Initialize-WmUserSession):
-# lib\Managed.ps1 loads this file for every run, and most runs have nothing to run as a user. Its OutputReader also
-# reads the output of the scripts run as SYSTEM (Invoke-WmScriptProcess in lib\Managed.ps1).
+# lib\Managed.ps1 loads this file for every run, and most runs have nothing to run as a user. OutputReader, which
+# reads the output as it comes, is also compiled alone for the scripts run as SYSTEM (Initialize-WmOutputReader, for
+# Invoke-WmScriptProcess in lib\Managed.ps1): they need neither the rest nor its compile.
 
-function Initialize-WmUserSession {
-    if ('Wmanager.UserSession' -as [type]) { return }
-    Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
-using Microsoft.Win32.SafeHandles;
-
-namespace Wmanager
-{
-    public class UserSessionInfo
-    {
-        public int SessionId;
-        public string User;
-        public string Domain;
-        public string LogonId;   // the logon session (LUID) of the user's token: one per sign-in
-        public string Sid;       // the user's SID: the same at every sign-in
-    }
-
-    public class UserProcessResult
-    {
-        public bool TimedOut;
-        public int ExitCode;
-        public string Output;
-        public string Errors;
-    }
-
+# OutputReader's code, in the user runs' code (Wmanager.OutputReader) and alone (Wmanager.Output.OutputReader)
+$script:WmOutputReaderCode = @'
     // Reads a process's output in the background as it comes: Take gives what came, also while the pipe is still open.
     // A program the script started and left running holds the pipe's writing end after the script has ended, so its
     // end may never come; what the script wrote is still there.
@@ -77,6 +48,62 @@ namespace Wmanager
             catch (AggregateException) { return true; }
         }
     }
+'@
+$script:WmOutputReaderNamespace = 'Wmanager.Output'
+$script:WmOutputReaderFailed = $false
+
+# OutputReader alone, for the scripts run as SYSTEM: its type, compiled once; $null when it can't be (said once: the
+# scripts' output is then read to its end, as before it, which a program a script leaves running keeps from coming)
+function Initialize-WmOutputReader {
+    $name = $script:WmOutputReaderNamespace + '.OutputReader'
+    $t = $name -as [type]
+    if ($t) { return $t }
+    if ($script:WmOutputReaderFailed) { return $null }
+    try {
+        Add-Type -ErrorAction Stop -TypeDefinition (
+            "using System;`r`nusing System.IO;`r`nusing System.Text;`r`nusing System.Threading.Tasks;`r`n`r`n" +
+            "namespace $($script:WmOutputReaderNamespace)`r`n{`r`n" + $script:WmOutputReaderCode + "`r`n}`r`n")
+        return ($name -as [type])
+    } catch {
+        $script:WmOutputReaderFailed = $true
+        Write-WmLog -Key 'managed.output_reader_failed' -Arguments @((Get-WmErrorText $_)) -Level warn
+        return $null
+    }
+}
+
+function Initialize-WmUserSession {
+    if ('Wmanager.UserSession' -as [type]) { return }
+    Add-Type -TypeDefinition (@'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
+
+namespace Wmanager
+{
+    public class UserSessionInfo
+    {
+        public int SessionId;
+        public string User;
+        public string Domain;
+        public string LogonId;   // the logon session (LUID) of the user's token: one per sign-in
+        public string Sid;       // the user's SID: the same at every sign-in
+    }
+
+    public class UserProcessResult
+    {
+        public bool TimedOut;
+        public int ExitCode;
+        public string Output;
+        public string Errors;
+    }
+
+/*OutputReader*/
 
     public static class UserSession
     {
@@ -403,7 +430,7 @@ namespace Wmanager
         }
     }
 }
-'@
+'@).Replace('/*OutputReader*/', $script:WmOutputReaderCode)
 }
 
 # The sessions with a signed-in user: SessionId, User, Domain, LogonId (one per sign-in), Sid

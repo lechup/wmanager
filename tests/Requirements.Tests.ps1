@@ -172,6 +172,17 @@ public static class CLASS
         $add[-1] | Should -BeExactly '<a"b c\>'   # nothing of it read as more arguments
     }
 
+    It 'adds, enables and disables a source under its whole name, a space and a double quote in it too' {
+        $cfg = @{ ChocolateySources = @(
+            @{ Name = 'my "src" one'; Url = 'https://nuget.example.test/v2'; Priority = 3 }
+            @{ Name = 'old "src" two\'; Url = 'https://old.example.test/v2'; Enabled = $false }) }
+        Set-WmChocoSources -Config $cfg
+        $calls = @(([IO.File]::ReadAllText($script:argsFile) -split "--`n") | Where-Object { $_ } |
+            ForEach-Object { $_.TrimEnd("`n") -replace "`n", ' ' })
+        $calls | Should -Be @('<source> <add> <-n> <my "src" one> <-s> <https://nuget.example.test/v2> <--priority> <3>',
+                              '<source> <enable> <-n> <my "src" one>', '<source> <disable> <-n> <old "src" two\>')
+    }
+
     It 'gives choco a share''s path with a space and a backslash at its end, a login with a space before a quote, as they are' {
         $cfg = @{ ChocolateySources = @(@{ Name = 'share'; Url = '\\files\choco share\'; Priority = 2
                                            User = 'two words'; Password = 'x y"z\"\' }) }

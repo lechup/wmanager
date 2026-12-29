@@ -43,6 +43,7 @@
     'managed.retry_next_update'          = 'neuer Versuch bei der nächsten Aktualisierung'
     'managed.retry_after_hours'          = 'neuer Versuch in {0} h oder nach einer Änderung des Skripts'
     'managed.script_timeout'             = '{0}: Zeitlimit überschritten ({1} min), abgebrochen; {2}.'
+    'managed.output_reader_failed'       = 'Der Leser der Ausgabe der Skripte ließ sich nicht kompilieren ({0}): ihre Ausgabe wird wie zuvor bis zum Ende gelesen, daher liefert ein Skript, das ein Programm laufen lässt, keine.'
     'managed.script_exit_code'           = '{0}: mit Exitcode {1} beendet; {2}.'
     'managed.script_done_reboot'         = '{0}: fertig, ein Neustart ist erforderlich.'
     'managed.script_done'                = '{0}: fertig.'

@@ -134,6 +134,21 @@ Describe 'Invoke-WmScriptProcess' {
         Should -Invoke Initialize-WmWorkDir -Times 1 -Exactly -ParameterFilter { $Path -eq $script:WmWorkDir }
     }
 
+    It 'compiles only its output reader, not the code for a person''s session' {
+        Mock Initialize-WmUserSession { }
+        $r = Invoke-WmScriptProcess -File $where -TimeoutMinutes 2
+        $r.ExitCode | Should -Be 4
+        Should -Invoke Initialize-WmUserSession -Times 0
+        'Wmanager.Output.OutputReader' -as [type] | Should -Not -BeNullOrEmpty
+    }
+
+    It 'reads the output to its end, as before, when the output reader can''t be compiled' {
+        Mock Initialize-WmOutputReader { $null }
+        $r = Invoke-WmScriptProcess -File $where -TimeoutMinutes 2
+        $r.ExitCode | Should -Be 4
+        @($r.Output -split "\r?\n" | Where-Object { $_ }) | Should -Be @($script:WmWorkDir, $script:WmWorkDir)
+    }
+
     It 'runs nothing when its working folder can''t be made' {
         Mock Initialize-WmWorkDir { throw 'Access is denied' }
         { Invoke-WmScriptProcess -File $where -TimeoutMinutes 2 } | Should -Throw '*Access is denied*'
@@ -167,28 +182,49 @@ Describe 'Invoke-WmScriptProcess' {
     }
 }
 
-Describe 'Wmanager.OutputReader' {
-    BeforeAll { Initialize-WmUserSession }
+Describe 'Wmanager.Output.OutputReader' {
+    BeforeAll {
+        $script:readerType = Initialize-WmOutputReader
+        Initialize-WmUserSession   # its own copy, of the same code, for the user runs
+    }
+
+    It 'is compiled alone, and in the user runs'' code too' {
+        $script:readerType.FullName | Should -Be 'Wmanager.Output.OutputReader'
+        'Wmanager.OutputReader' -as [type] | Should -Not -BeNullOrEmpty
+    }
 
     It 'gives what came while the pipe is still open, and all of it at its end' {
         $server = New-Object System.IO.Pipes.AnonymousPipeServerStream([System.IO.Pipes.PipeDirection]::Out)
         $client = New-Object System.IO.Pipes.AnonymousPipeClientStream([System.IO.Pipes.PipeDirection]::In, $server.ClientSafePipeHandle)
         try {
-            $reader = New-Object Wmanager.OutputReader((New-Object System.IO.StreamReader($client)))
+            $reader = New-Object Wmanager.Output.OutputReader((New-Object System.IO.StreamReader($client)))
             $bytes = [Text.Encoding]::UTF8.GetBytes("first line`r`n")
             $server.Write($bytes, 0, $bytes.Length)
             $server.Flush()
-            [Wmanager.OutputReader]::WaitAll([Wmanager.OutputReader[]]@($reader), 500) | Should -BeFalse   # still open
+            [Wmanager.Output.OutputReader]::WaitAll([Wmanager.Output.OutputReader[]]@($reader), 500) | Should -BeFalse   # still open
             $deadline = (Get-Date).AddSeconds(10)
             while ($reader.Take() -ne "first line`r`n" -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 50 }
             $reader.Take() | Should -Be "first line`r`n"
             $bytes = [Text.Encoding]::UTF8.GetBytes('last')
             $server.Write($bytes, 0, $bytes.Length)
             $server.Dispose()   # its end
-            [Wmanager.OutputReader]::WaitAll([Wmanager.OutputReader[]]@($reader), 10000) | Should -BeTrue
+            [Wmanager.Output.OutputReader]::WaitAll([Wmanager.Output.OutputReader[]]@($reader), 10000) | Should -BeTrue
             $reader.Take() | Should -Be "first line`r`nlast"
         } finally {
             $server.Dispose()
+        }
+    }
+
+    It 'gives no type when it can''t be compiled, said once, not compiled again' {
+        $saved = $script:WmOutputReaderNamespace, $script:WmOutputReaderCode, $script:WmOutputReaderFailed
+        $script:WmOutputReaderNamespace, $script:WmOutputReaderCode, $script:WmOutputReaderFailed = 'Wmanager.OutputNone', 'not C# {', $false
+        try {
+            Mock Write-WmLog { }
+            Initialize-WmOutputReader | Should -BeNullOrEmpty
+            Initialize-WmOutputReader | Should -BeNullOrEmpty
+            Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.output_reader_failed' -and $Level -eq 'warn' }
+        } finally {
+            $script:WmOutputReaderNamespace, $script:WmOutputReaderCode, $script:WmOutputReaderFailed = $saved
         }
     }
 }

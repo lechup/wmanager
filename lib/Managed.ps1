@@ -251,14 +251,20 @@ function Invoke-WmScriptProcess {
     $psi.StandardOutputEncoding = $oem
     $psi.StandardErrorEncoding = $oem
     foreach ($k in $Environment.Keys) { $psi.EnvironmentVariables[$k] = [string]$Environment[$k] }
-    Initialize-WmUserSession   # its OutputReader (lib\UserSession.ps1)
+    $reader = Initialize-WmOutputReader   # OutputReader alone (lib\UserSession.ps1); $null: it couldn't be compiled
 
     $p = [System.Diagnostics.Process]::Start($psi)
     try {
         # Both streams read at the same time (a full buffer would block the script), as they come: a program the script
-        # started and left running (an installer's tray program, an updater) holds them open after the script has ended
-        $out = New-Object Wmanager.OutputReader($p.StandardOutput)
-        $err = New-Object Wmanager.OutputReader($p.StandardError)
+        # started and left running (an installer's tray program, an updater) holds them open after the script has ended.
+        # Without the reader, to their end, as before it
+        if ($reader) {
+            $out = $reader::new($p.StandardOutput)
+            $err = $reader::new($p.StandardError)
+        } else {
+            $out = $p.StandardOutput.ReadToEndAsync()
+            $err = $p.StandardError.ReadToEndAsync()
+        }
         $code = $null
         if ($p.WaitForExit($TimeoutMinutes * 60000)) {
             $p.WaitForExit()
@@ -267,9 +273,15 @@ function Invoke-WmScriptProcess {
             & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null
             $null = $p.WaitForExit(30000)
         }
-        # What it wrote is in the pipes by now: their end is waited for a short while only
-        $null = [Wmanager.OutputReader]::WaitAll([Wmanager.OutputReader[]]@($out, $err), 3000)
-        return [pscustomobject]@{ ExitCode = $code; Output = $out.Take(); Errors = $err.Take() }
+        if ($reader) {
+            # What it wrote is in the pipes by now: their end is waited for a short while only
+            $null = $reader::WaitAll(@($out, $err), 3000)
+            return [pscustomobject]@{ ExitCode = $code; Output = $out.Take(); Errors = $err.Take() }
+        }
+        $stdout = ''; $stderr = ''
+        try { if ($out.Wait(10000)) { $stdout = $out.Result } } catch { }
+        try { if ($err.Wait(10000)) { $stderr = $err.Result } } catch { }
+        return [pscustomobject]@{ ExitCode = $code; Output = $stdout; Errors = $stderr }
     } finally {
         $p.Dispose()
     }
