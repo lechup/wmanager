@@ -43,7 +43,10 @@ func (a *API) release(w http.ResponseWriter, r *http.Request, c computers.Comput
 		w.WriteHeader(http.StatusOK)
 	}, out)
 	switch {
-	case began: // written, or cut short
+	case began && err != nil: // cut short: why, in the server's log
+		a.Log.Warn("agent api: a release's file cut short", "tag", tag, "name", name, "computer", c.ID, "sent", out.sent,
+			"why", cutShort(err, out.until), "err", err)
+	case began: // written whole
 	case errors.Is(err, releases.ErrNoRelease):
 		fail(w, http.StatusNotFound, "the server doesn't have this release")
 	case err != nil:

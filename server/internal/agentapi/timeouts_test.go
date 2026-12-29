@@ -52,8 +52,8 @@ func TestPollPastReadTimeout(t *testing.T) {
 	}
 }
 
-// A release's file read slowly, for longer than the server's ReadTimeout and WriteTimeout, comes whole: each part is
-// read from the database with the request's context, which the ReadTimeout's passing would end, and the write
+// A release's file read late, its sending held past the server's ReadTimeout and WriteTimeout, comes whole: each part
+// is read from the database with the request's context, which the ReadTimeout's passing would end, and the write
 // deadline is moved on after each part. It takes one of the computer's places for files being sent, as a file of the
 // state does: past MaxSends at once, 429.
 func TestReleasePastTimeouts(t *testing.T) {
@@ -89,8 +89,11 @@ func TestReleasePastTimeouts(t *testing.T) {
 	defer srv.Close()
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		// A receive buffer of its own, which the kernel doesn't grow: with the server's send buffer it holds far less than
+		// the file, so the server's writes wait while nothing is read. (Not much smaller: a window below a segment
+		// makes the loopback crawl, minutes for the file.)
 		if tc, ok := c.(*net.TCPConn); ok {
-			tc.SetReadBuffer(8 << 10) // read slowly: the server's writes wait
+			tc.SetReadBuffer(256 << 10)
 		}
 		return c, err
 	}}}
@@ -114,11 +117,24 @@ func TestReleasePastTimeouts(t *testing.T) {
 		t.Fatalf("a release's file past the computer's places: %d, want 429", resp.StatusCode)
 	}
 	time.Sleep(500 * time.Millisecond) // past both timeouts before the most of them is read
+	// Read side by side: one waiting unread while the other is read for longer than SendIdle would be cut, rightly
+	type read struct {
+		code  int
+		n     int
+		whole bool
+		err   error
+	}
+	reads := make(chan read, len(held))
 	for _, resp := range held {
-		got, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("%d, %d of %d bytes, %v", resp.StatusCode, len(got), len(want), err)
+		go func() {
+			got, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			reads <- read{resp.StatusCode, len(got), bytes.Equal(got, want), err}
+		}()
+	}
+	for range held {
+		if r := <-reads; r.code != http.StatusOK || r.err != nil || !r.whole {
+			t.Fatalf("%d, %d of %d bytes, %v", r.code, r.n, len(want), r.err)
 		}
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) { // (the handlers' ends)
