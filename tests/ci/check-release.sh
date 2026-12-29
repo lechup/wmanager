@@ -179,7 +179,6 @@ if WMANAGER_RELEASE_CERT="$work/given.pem" WMANAGER_RELEASE_KEY="$work/given.key
     ! grep -q 'no WMANAGER_RELEASE_TIMESTAMP_URL' timed.txt && grep -q "checkrelease: SHA256SUMS signed" timed.txt; then
     for f in wmanager-agent.exe wmanager-sign.exe; do
         if osslsigncode verify -CAfile given.pem -TSA-CAfile "$work/tsa/tsa.pem" -in "$work/timed/$f" > timed-verify.txt 2>&1 &&
-            grep -q 'The signature is timestamped' timed-verify.txt &&
             grep -q 'Timestamp Server Signature verification: ok' timed-verify.txt; then
             ok "$f dated by the timestamp service"
         else

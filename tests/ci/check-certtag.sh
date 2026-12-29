@@ -34,9 +34,10 @@ check() {
         cat "$1.verify"
         exit 1
     fi
-    # the timestamped one's timestamp still there, and valid
-    if [[ $1 == ts-* ]] && ! { grep -q 'The signature is timestamped' "$1.verify" &&
-        grep -q 'Timestamp Server Signature verification: ok' "$1.verify"; }; then
+    # the timestamped one's timestamp still there, and valid: osslsigncode's words for a timestamp differ between
+    # versions ("The signature is timestamped" in 2.7, "Countersignatures: Timestamp time" later); the line of its
+    # check, printed only when there is one, is the same
+    if [[ $1 == ts-* ]] && ! grep -q 'Timestamp Server Signature verification: ok' "$1.verify"; then
         echo "::error::the timestamp of $1 is gone or doesn't verify"
         cat "$1.verify"
         exit 1
