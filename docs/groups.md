@@ -107,15 +107,17 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
   scripts they run hidden, each at most `script_timeout_minutes`, from checked copies, with `WMANAGER_GROUP`,
   `WMANAGER_COMPUTER` and the secrets they name; exit code `0` or `3010` = done (no restart is made for an event),
   anything else is an error in the log (`logs\events-YYYY-MM-DD.log`, and Loki with `job="events"`).
-- **For both scripts and jobs:** the working folder is the system TEMP. Use `$PSScriptRoot` or `WMANAGER_GROUP_DIR`
-  (the group's folder) for the group's files; other variables: `WMANAGER_GROUP`, `WMANAGER_COMPUTER`,
-  `WMANAGER_SCRIPT` (its path in the state, e.g. `groups/office/scripts/10-wifi-office.ps1`, v1.1),
-  `WMANAGER_COMPUTER_NAME` (the computer's name in the state, as the panel lists it: `WMANAGER_COMPUTER` is Windows'
-  own, cut to 15 characters; v1.1) and
-  `WMANAGER_JOB` for jobs. The group folders are replaced with every new state, so don't run programs or services
-  from them: copy what has to stay (e.g. an agent) elsewhere first. The panel saves scripts as UTF-8 with BOM (5.1
-  garbles letters outside ASCII otherwise). A file that isn't text (an installer, a driver) is added with
-  [`wmanager-sign add-file`](sign.md#files-from-your-own-disk).
+- **For both scripts and jobs:** run as SYSTEM (startup and event scripts too), they work in a folder of wmanager's
+  own, `C:\ProgramData\wmanager\state\script-work`, which only SYSTEM and the administrators may open: not the
+  system TEMP, where any user may put a program that `cmd`, or a program started by a bare name, would find there
+  first. It isn't emptied: a script that writes files there removes them itself. Use `$PSScriptRoot` or
+  `WMANAGER_GROUP_DIR` (the group's folder) for the group's files; other variables: `WMANAGER_GROUP`,
+  `WMANAGER_COMPUTER`, `WMANAGER_SCRIPT` (its path in the state, e.g. `groups/office/scripts/10-wifi-office.ps1`,
+  v1.1), `WMANAGER_COMPUTER_NAME` (the computer's name in the state, as the panel lists it: `WMANAGER_COMPUTER` is
+  Windows' own, cut to 15 characters; v1.1) and `WMANAGER_JOB` for jobs. The group folders are replaced with every
+  new state, so don't run programs or services from them: copy what has to stay (e.g. an agent) elsewhere first. The
+  panel saves scripts as UTF-8 with BOM (5.1 garbles letters outside ASCII otherwise). A file that isn't text (an
+  installer, a driver) is added with [`wmanager-sign add-file`](sign.md#files-from-your-own-disk).
 - **As the user:** a script or job runs as SYSTEM unless it says otherwise, see
   [Scripts and jobs as the user](#scripts-and-jobs-as-the-user).
 

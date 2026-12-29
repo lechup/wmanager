@@ -226,9 +226,11 @@ function Save-WmTabState {
 }
 
 # Runs one script in its own Windows PowerShell process (so it can't change wmanager's state).
-# The working folder is the system TEMP, not the group folder: state\managed is replaced with every new
-# version, and a program left running from it would block that. Returns ExitCode ($null after the timeout,
-# when the process tree is killed), Output and Errors.
+# The working folder is wmanager's own, state\script-work, which only SYSTEM and the administrators may write
+# (Initialize-WmWorkDir): not the group folder (state\managed is replaced with every new version, and a program left
+# running from it would block that), nor the system TEMP (any user may put a program there that cmd, or a program
+# started by a bare name, would run first). Returns ExitCode ($null after the timeout, when the process tree is
+# killed), Output and Errors; throws when its working folder can't be made (nothing runs then).
 function Invoke-WmScriptProcess {
     param(
         [Parameter(Mandatory = $true)][string]$File,
@@ -238,7 +240,7 @@ function Invoke-WmScriptProcess {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $psi.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$File`""
-    $psi.WorkingDirectory = [IO.Path]::GetTempPath()
+    $psi.WorkingDirectory = Initialize-WmWorkDir -Path $script:WmWorkDir
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -441,8 +443,10 @@ function Invoke-WmGroupRun {
         try { $null = Read-WmContentFile -Path $Item.Path -Hash $Item.Hash } catch { return (& $notRun (Get-WmErrorText $_)) }
     }
     try { Add-WmScriptSecrets -Environment $Vars -Secrets $Secrets -File $path } catch { return (& $notRun (Get-WmErrorText $_)) }
-    if (-not $Run.Session) { $r = Invoke-WmScriptProcess -File $path -Environment $Vars -TimeoutMinutes $TimeoutMinutes }
-    else {
+    if (-not $Run.Session) {
+        try { $r = Invoke-WmScriptProcess -File $path -Environment $Vars -TimeoutMinutes $TimeoutMinutes }
+        catch { return (& $notRun (Get-WmErrorText $_)) }   # e.g. its working folder couldn't be made
+    } else {
         try { $r = Invoke-WmUserScript -SessionId $Run.Session.SessionId -File $path -Environment $Vars -TimeoutMinutes $TimeoutMinutes }
         catch { return (& $notRun (Get-WmErrorText $_)) }   # e.g. the person signed out in the meantime
     }

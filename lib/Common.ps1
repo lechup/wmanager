@@ -24,6 +24,7 @@ $script:WmExitNotNow  = 75
 
 $script:WmBackupDir   = Join-Path $script:WmStateDir 'backup'
 $script:WmManagedDir  = Join-Path $script:WmStateDir 'managed'   # wmanager-agent's verified copy of the state (lib\Managed.ps1)
+$script:WmWorkDir     = Join-Path $script:WmStateDir 'script-work'   # the working folder of what runs as SYSTEM (Initialize-WmWorkDir)
 $script:WmJournalFile = Join-Path $script:WmBackupDir 'journal.jsonl'
 $script:WmJournalOn   = $false  # undo journal records only during provisioning (see lib\Backup.ps1)
 $script:WmJournalSeen = @{}     # value id -> $true
@@ -750,6 +751,35 @@ function New-WmPrivateDir {
     return $dir
 }
 
+# A working folder of wmanager's own for the programs it runs (state\script-work for what runs as SYSTEM): not the
+# system TEMP, where any user may make files that cmd, a program started by a bare name or a DLL looked for would find
+# first, and not under state\managed, which is replaced with every new state (a program left running there would block
+# that). SYSTEM's and the administrators' only: made with that ACL in one step when it isn't there, given it again
+# when it has another. Its path; an error when it is a link or a file (made by someone else than wmanager).
+function Initialize-WmWorkDir {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $acl = New-WmExplicitAcl -Directory
+    if (-not (Test-Path -LiteralPath $Path)) {
+        [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null
+        return $Path
+    }
+    $item = Get-Item -LiteralPath $Path -Force
+    if (-not $item.PSIsContainer) { throw (New-WmError 'common.secure_failed' @($Path, (New-WmText 'common.root_not_folder'))) }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw (New-WmError 'common.secure_failed' @($Path, (New-WmText 'common.root_is_link')))
+    }
+    # Set again only when it differs: setting it goes through all that is in the folder
+    $text = {
+        param($Security)
+        $rules = @($Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+            ForEach-Object { '{0}|{1}|{2}|{3}|{4}' -f $_.IdentityReference.Value, [int]$_.FileSystemRights, $_.InheritanceFlags,
+                             $_.AccessControlType, $_.IsInherited } | Sort-Object)
+        '{0};{1}' -f $Security.AreAccessRulesProtected, ($rules -join ';')
+    }
+    if ((& $text (Get-Acl -LiteralPath $Path)) -ne (& $text $acl)) { [IO.Directory]::SetAccessControl($Path, $acl) }
+    return $Path
+}
+
 # The security descriptor used by Set-WmExplicitAcl (also for creating a folder with it directly).
 function New-WmExplicitAcl {
     param([switch]$Directory, [string[]]$FullControl = $script:WmAdminSids, [string[]]$ReadExecute = @())
@@ -875,12 +905,13 @@ function Set-WmFolderAcl {
     $agent = @(Get-WmAgentPaths)
     # Private: the backups (other users' settings), the management copy (group scripts), the state's settings kept
     # (the sources' addresses and users), the key of the scripts' marks, the Wi-Fi profiles' files, the WireGuard keys
-    # and the OpenVPN logins (v1.1); the agent's copy is its own, as it made it. Left out of the reset too: reset, they
-    # would be readable by Users until made private again (a handle opened meanwhile kept)
+    # and the OpenVPN logins (v1.1), the working folder of what runs as SYSTEM (what it leaves there); the agent's copy
+    # is its own, as it made it. Left out of the reset too: reset, they would be readable by Users until made private
+    # again (a handle opened meanwhile kept)
     $privates = @(@($script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile,
                     (Join-Path $script:WmStateDir 'script-mark.key'), (Join-Path $script:WmStateDir 'wifi-profiles'),
                     (Join-Path $script:WmStateDir 'wireguard'), (Join-Path $script:WmStateDir 'openvpn'),
-                    (Join-Path $script:WmStateDir 'private-new')) |
+                    (Join-Path $script:WmStateDir 'private-new'), $script:WmWorkDir) |
                   Where-Object { $_ -and (Test-Path -LiteralPath $_) })
     $privates = @(foreach ($private in $privates) { if (-not @($agent | Where-Object { $_ -ieq $private }).Count) { $private } })
     if ($agent.Count -eq 0 -and $privates.Count -eq 0) {

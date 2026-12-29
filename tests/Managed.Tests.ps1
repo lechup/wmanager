@@ -111,6 +111,36 @@ Describe 'Add-WmScriptSecrets' {
     }
 }
 
+Describe 'Invoke-WmScriptProcess' {
+    BeforeAll {
+        $script:WmWorkDir = Join-Path $TestDrive 'script-work'
+        $script:marker = Join-Path $TestDrive 'ran.txt'
+        $where = Join-Path $TestDrive 'where.ps1'
+        [IO.File]::WriteAllText($where, "Set-Content -LiteralPath '$($script:marker)' -Value 1`r`n(Get-Location).Path`r`n[IO.Directory]::GetCurrentDirectory()`r`nexit 4`r`n")
+    }
+    BeforeEach {
+        Remove-Item -LiteralPath $script:marker -ErrorAction SilentlyContinue
+        # Its working folder where Initialize-WmWorkDir makes it, without the ACL that keeps out the person running
+        # the tests (tests\Common.Tests.ps1 checks that one)
+        Mock Initialize-WmWorkDir { New-Item -ItemType Directory -Force -Path $Path | Out-Null; $Path }
+    }
+
+    It 'runs the script in wmanager''s own working folder, not in the system TEMP' {
+        $r = Invoke-WmScriptProcess -File $where -TimeoutMinutes 2
+        $r.ExitCode | Should -Be 4
+        $lines = @($r.Output -split "\r?\n" | Where-Object { $_ })
+        $lines | Should -Be @($script:WmWorkDir, $script:WmWorkDir)
+        $lines[0] | Should -Not -Be ([IO.Path]::GetTempPath().TrimEnd('\'))
+        Should -Invoke Initialize-WmWorkDir -Times 1 -Exactly -ParameterFilter { $Path -eq $script:WmWorkDir }
+    }
+
+    It 'runs nothing when its working folder can''t be made' {
+        Mock Initialize-WmWorkDir { throw 'Access is denied' }
+        { Invoke-WmScriptProcess -File $where -TimeoutMinutes 2 } | Should -Throw '*Access is denied*'
+        Test-Path -LiteralPath $script:marker | Should -BeFalse
+    }
+}
+
 Describe 'Invoke-WmLogonScripts' {
     BeforeAll {
         # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a
@@ -470,6 +500,21 @@ Describe 'scripts and jobs that run as the user' {
         $script:WmRunSessions = $null
         Invoke-WmGroupScripts -Config $cfg -RetryFailedAfterHours 20
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
+    }
+
+    It 'doesn''t run a SYSTEM script whose working folder can''t be made: failed, tried again, the next ones run' {
+        $first = Add-Item 'groups/all/scripts/10-first.ps1' "exit 0`r`n"
+        $second = Add-Item 'groups/all/scripts/20-second.ps1' "exit 0`r`n"
+        Mock Get-WmManagedContent { [pscustomobject]@{ Scripts = @($first, $second) } }
+        Mock Invoke-WmScriptProcess {
+            if ($File -like '*10-first.ps1') { throw (New-WmError 'common.secure_failed' @('C:\ProgramData\wmanager\state\script-work', 'is a link')) }
+            [pscustomobject]@{ ExitCode = 0; Output = ''; Errors = '' }
+        }
+        Invoke-WmGroupScripts -Config $cfg
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter {
+            $Key -eq 'managed.script_not_run' -and $Arguments[0] -eq 'groups/all/scripts/10-first.ps1' -and $Level -eq 'error' }
+        (Read-WmTabState $script:WmScriptsFailed).ContainsKey('groups/all/scripts/10-first.ps1') | Should -BeTrue
+        (Read-WmTabState $script:WmScriptsState).ContainsKey('groups/all/scripts/20-second.ps1') | Should -BeTrue
     }
 
     It 'takes 75 as not now: neither done nor failed, tried again at the next run, no error' {
