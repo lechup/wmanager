@@ -19,7 +19,7 @@ func TestAddFile(t *testing.T) {
 		t.Fatalf("add-file before a state: %v", err)
 	}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
-	w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("1\n"+typedID(o3.ID)+"\nyes\n", "sign", "Acme")
 
 	local := filepath.Join(t.TempDir(), "x.cab")
 	os.WriteFile(local, []byte{0x4d, 0x5a, 0, 1, 2, 3}, 0o600)

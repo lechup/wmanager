@@ -152,7 +152,7 @@ func TestOnWindowsVM(t *testing.T) {
 	out := ssh(`Get-Content C:\wmtest\answers.txt | & C:\wmtest\wmanager-agent.exe enroll -lang en -server ` + srv.URL + `; Remove-Item C:\wmtest\answers.txt; "exit $LASTEXITCODE"`)
 	t.Log(out)
 	for _, want := range []string{"says the token is for the company Acme", "The fingerprint matches", "made in its TPM",
-		"Its id begins with", "The service wmanager is installed and running", "Provisioning with wmanager v0.9.0", "exit 0"} {
+		"The computer's fingerprint is", "The service wmanager is installed and running", "Provisioning with wmanager v0.9.0", "exit 0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("enrolling: no %q", want)
 		}

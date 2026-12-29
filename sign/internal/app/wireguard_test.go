@@ -62,7 +62,7 @@ func TestWireGuardPeers(t *testing.T) {
 		"groups/finance/scripts/50-vpn-wireguard-lab.ps1":   srv.File(w.anna.account, acme, lab)}))
 	input := "1\n"
 	for _, c := range computers {
-		input += c.ID[:8] + "\n"
+		input += typedID(c.ID) + "\n"
 	}
 	w.anna.must(input+"yes\n", "sign", "Acme")
 	stateAt := srv.NewestState(acme).SignedAt

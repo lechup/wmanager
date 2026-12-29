@@ -149,7 +149,9 @@ Files:
 - A secret whose value the server lacks (a state signed here may never have reached it) is typed again.
 - A change of wmanager's version or of the release certificate is shown with the new hashes; until stage 6
   `wmanager-sign` doesn't check them against the signed releases, and says so.
-- **A new computer** is added only with the first 8 characters of its id typed, as its installer showed them.
+- **A new computer** is added only with its fingerprint typed (the first 128 bits of its id, in 8 groups of 4), as
+  its installer showed it; case, dashes and spaces don't matter. The server can't name a key of its own whose id
+  merely starts like the computer's: the screen shows only the id's first 8 characters, which aren't enough.
 - **A person's new key** (a key the person didn't have in the state held) is taken only with its fingerprint typed,
   as the person's own `wmanager-sign` shows it (`wmanager-sign key list`): the server can't give a person a key of
   its own, whose single jobs would run as SYSTEM on that person's computers. A key not in the state held isn't shown by its

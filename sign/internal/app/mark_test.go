@@ -20,7 +20,7 @@ func withEnrolled(t *testing.T) (*world, verify.Computer, verify.Computer) {
 	o7 := verify.Computer{ID: id7, Name: "OFFICE-07", Groups: []string{"office", "finance"}}
 	w.srv.Draft(w.anna.account, w.company, "state", draft([]verify.Computer{o3, o7}, map[string]string{}, "wifi"))
 	w.anna.secrets = []string{"pw", "pw"}
-	w.anna.must("1\n"+o3.ID[:8]+"\n"+o7.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("1\n"+typedID(o3.ID)+"\n"+typedID(o7.ID)+"\nyes\n", "sign", "Acme")
 	return w, o3, o7
 }
 

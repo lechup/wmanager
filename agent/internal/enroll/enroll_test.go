@@ -84,8 +84,14 @@ func TestEnroll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if id.Name != "OFFICE-03" || !strings.Contains(out, "Its id begins with "+id.Computer[:8]) {
+	// The end shows the computer's whole fingerprint (128 bits of its id, as wmanager-sign asks for it), not 8 characters
+	if b, _ := hex.DecodeString(id.Computer); id.Name != "OFFICE-03" || len(b) != 32 ||
+		!strings.Contains(out, "The computer's fingerprint is "+verify.Fingerprint([32]byte(b))+":") {
 		t.Fatalf("the end: %+v\n%s", id, out)
+	}
+	if fp := fingerprint(id.Computer); len(fp) != 39 || !strings.HasPrefix(fp, strings.ToUpper(id.Computer[:4])+"-") ||
+		strings.Contains(out, "begins with "+id.Computer[:8]) || fingerprint("abc") != "?" {
+		t.Errorf("the fingerprint shown: %q of %s", fp, id.Computer)
 	}
 	for _, want := range []string{"That is not a server's address", "doesn't take this token", "The fingerprint doesn't match",
 		"says the token is for the company Acme", "Anna <U+0141>ukasik", "A computer's name has", "made in its TPM (TPM 2.0)"} {

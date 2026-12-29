@@ -13,7 +13,7 @@
  "enroll.aborted": "Rien n'a été inscrit.",
  "enroll.checked": "L'empreinte correspond. Les administrateurs de l'entreprise :",
  "enroll.company": "Le serveur %s indique que le jeton est pour l'entreprise %s.",
- "enroll.done": "Inscrit sous le nom %s. Son identifiant commence par %s : un administrateur ajoute l'ordinateur, par celui-ci et son nom, à l'état de l'entreprise.",
+ "enroll.done": "Inscrit sous le nom %s. L'empreinte de l'ordinateur est %s : un administrateur la saisit, telle qu'affichée ici, en ajoutant l'ordinateur à l'état de l'entreprise.",
  "enroll.intro": "wmanager-agent inscrit cet ordinateur auprès du serveur de son entreprise. Il vous faut l'adresse du serveur, un jeton d'inscription pris sur la page de l'entreprise dans le panneau, et l'empreinte de l'entreprise, notée lors de sa création.",
  "enroll.introtagged": "wmanager-agent inscrit cet ordinateur auprès du serveur de son entreprise, que nomme ce programme d'installation. Il vous faut l'empreinte de l'entreprise, notée lors de sa création.",
  "enroll.tagged": "Ce programme d'installation est destiné à l'entreprise %s sur le serveur %s, selon son marquage ; l'empreinte saisie ensuite vérifie les administrateurs de l'entreprise, et non ce nom ni ce serveur.",

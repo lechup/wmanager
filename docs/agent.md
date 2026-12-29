@@ -10,7 +10,8 @@
 The agent makes an ECDSA P-256 key on the computer, in the TPM when there is one (`internal/tpmkey`, NCrypt's
 Platform Crypto Provider; the software provider otherwise). It never leaves it. The computer's **id** is the SHA-256
 of the key's public key in its PKIX form (SubjectPublicKeyInfo, DER), in lower-case hex; the installer shows its
-first 8 characters, which an administrator types when the computer is added to a signed state.
+fingerprint (its first 128 bits in 8 groups of 4, as keys' fingerprints are shown), which an administrator types when
+the computer is added to a signed state.
 
 ## Enrolling
 
@@ -1726,9 +1727,9 @@ too: it may hold a backup. The computer then never asks the server again; enroll
 - **The conversation** (`agent/internal/enroll`): the server's address, the token, then the company the server says
   it is for, the fingerprint (checked against the company's admin chain; asked again up to three times), the
   company's administrators from the checked chain, the computer's name (its Windows name offered), where its key
-  is, and at the end the first 8 characters of its id. What comes from the server or a list is shown with every
-  character that isn't printable ASCII as its code (`<U+0141>`), as `wmanager-sign` shows it, so nothing can be
-  hidden or drawn over.
+  is, and at the end the computer's fingerprint (the first 128 bits of its id). What comes from the server or a list
+  is shown with every character that isn't printable ASCII as its code (`<U+0141>`), as `wmanager-sign` shows it, so
+  nothing can be hidden or drawn over.
 - **The key** is a machine key named `wmanager-agent`, made in the TPM (Microsoft's Platform Crypto Provider) or, on
   a computer with no TPM, or one that can't make an ECDSA P-256 key, in Windows' software key store, which the
   conversation says; any other failure of the TPM ends the enrollment rather than use software. Where the store

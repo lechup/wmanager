@@ -209,7 +209,7 @@ func TestAuditCut(t *testing.T) {
 	d := draft([]verify.Computer{office3}, map[string]string{})
 	d["audit_keep"] = 730
 	srv.Draft(w.anna.account, acme, "state", d)
-	w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme")
 	seen, _, _ := auditOf(t, w.anna.must("", ""))
 	srv.AuditEntries(acme, 5)
 	newest, _, _ := auditOf(t, w.anna.must("", ""))

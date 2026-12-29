@@ -13,7 +13,7 @@
  "enroll.aborted": "No se ha registrado nada.",
  "enroll.checked": "La huella coincide. Los administradores de la empresa:",
  "enroll.company": "El servidor %s indica que el token es para la empresa %s.",
- "enroll.done": "Registrado como %s. Su identificador empieza por %s: un administrador añade el equipo, por él y su nombre, al estado de la empresa.",
+ "enroll.done": "Registrado como %s. La huella del equipo es %s: un administrador la escribe, tal como se muestra aquí, al añadir el equipo al estado de la empresa.",
  "enroll.intro": "wmanager-agent registra este equipo en el servidor de su empresa. Necesita la dirección del servidor, un token de registro de la página de la empresa en el panel y la huella de la empresa, anotada cuando se creó.",
  "enroll.introtagged": "wmanager-agent registra este equipo en el servidor de su empresa, que indica este instalador. Necesita la huella de la empresa, anotada cuando se creó.",
  "enroll.tagged": "Este instalador es para la empresa %s en el servidor %s, según su marca; la huella que se escribe a continuación comprueba los administradores de la empresa, no ese nombre ni ese servidor.",

@@ -1229,8 +1229,9 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		return err
 	}
 
-	// A new computer is added only with the start of its id typed, as its installer showed it: the server can't
-	// swap two waiting computers.
+	// A new computer is added only with its fingerprint typed (the first 128 bits of its id, the hash of its key), as
+	// its installer showed it: the server can't swap two waiting computers, nor name a key of its own whose id
+	// merely starts alike (8 characters are 32 bits, which a server can match by trying keys).
 	known := map[string]bool{}
 	if held != nil {
 		for _, co := range held.Computers {
@@ -1245,7 +1246,8 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		if err != nil {
 			return err
 		}
-		if !strings.EqualFold(strings.TrimSpace(got), co.ID[:8]) {
+		id, _ := hex.DecodeString(co.ID) // checked: the SHA-256 of the computer's key, in hex (verify.ParseState)
+		if len(id) != 32 || !verify.MatchesFingerprint([32]byte(id), got) {
 			return a.fail("err.idmismatch", show.Visible(co.Name))
 		}
 	}
