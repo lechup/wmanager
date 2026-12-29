@@ -56,7 +56,10 @@ compares on every change (`tests/ci/check-release.sh`).
 
    The `release` workflow checks the tag is on `main`, builds the files and puts them, unsigned, in a **draft**
    release, with their sums in `unsigned.sha256`. A tag with a suffix, e.g. `v2.0.0-rc1`, becomes a pre-release,
-   which "latest" skips.
+   which "latest" skips. The build runs in a job that can only read the repository (its checkout keeps no token);
+   only the job that makes the draft can write, and it runs nothing of the tag's but the files built. The workflows'
+   actions are named by their commit, not by a tag that could be moved; Dependabot proposes their updates, and those
+   of the images and Go modules, as pull requests (`.github/dependabot.yml`).
 
 2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl):
 

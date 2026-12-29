@@ -1,0 +1,12 @@
+# Updates proposed as pull requests (decided 2026-12-29): the workflows' actions (named by their commit, the version
+# as a comment) and the Go modules. tests/ci/check-pins.sh checks the pins.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
