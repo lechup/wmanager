@@ -69,7 +69,10 @@ compares on every change (`tests/ci/check-release.sh`).
    ```
 
    It downloads the draft's files, builds them again from the tag here and compares them byte for byte (nothing is
-   signed when one differs: the build isn't reproducible, or CI built something else). Then it signs the programs
+   signed when one differs: the build isn't reproducible, or CI built something else). It builds only a tag on
+   origin's `main` (the workflow's own check is in the tagged commit's `release.yml`, which whoever pushes a tag
+   writes), takes `main` from origin only as a fast-forward of the one here, and says which commit it signs (its
+   hash, subject, author and date): compare it with the one you tagged. Then it signs the programs
    with Authenticode, writes `release-certificate.cer`, `SHA256SUMS` and `SHA256SUMS.sig`, and checks the result as
    the agent will (`tools/checkrelease`). It uploads every file of the release from here, the ZIPs and the Linux
    program too (the draft's could have been replaced since they were compared, by anyone with the repository's

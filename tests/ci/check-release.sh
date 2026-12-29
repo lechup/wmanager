@@ -170,9 +170,9 @@ draft() {   # a new draft, as CI makes one
     rm -rf "$work/gh" && mkdir -p "$work/gh/assets" && cp "$work/unsigned"/* "$work/gh/assets/"
     echo true > "$work/gh/draft" && echo "$tag" > "$work/gh/tag"
 }
-publish() {
+publish() {   # [tag]
     PATH="$work/bin:$PATH" FAKE_GH_DIR=$work/gh WMANAGER_RELEASE_REPO=ci/wmanager WMANAGER_RELEASE_TEST=1 \
-        "$signer/tools/sign-release.sh" "$tag"
+        "$signer/tools/sign-release.sh" "${1:-$tag}"
 }
 names() { (cd "$1" && ls -A | LC_ALL=C sort | tr '\n' ' '); }
 draft
@@ -201,6 +201,23 @@ if publish > nodraft.txt 2>&1; then
     fail "a release that isn't a draft signed: $(cat nodraft.txt)"
 elif grep -q "is not a draft release" nodraft.txt; then ok "only a draft is signed"
 else fail "a release that isn't a draft: $(cat nodraft.txt)"; fi
+# A tag on a commit that isn't on origin's main (pushed by whoever holds the repository's token, with a release.yml
+# of its own) stops before anything is built; the one on main says which commit it signs
+side_tag=v0.0.1-side
+git -C "$work/repo" tag "$side_tag" "$(git -C "$work/repo" -c user.name=ci -c user.email=ci@example.test commit-tree -p HEAD \
+    -m 'not on main' 'HEAD^{tree}')"
+git -C "$work/repo" push -q "$work/origin.git" "refs/tags/$side_tag"
+draft
+echo "$side_tag" > "$work/gh/tag"
+if publish "$side_tag" > side.txt 2>&1; then
+    fail "a tag that isn't on main signed: $(cat side.txt)"
+elif grep -q "is not on origin's main: nothing built or signed" side.txt && ! grep -q 'Built again here' side.txt; then
+    ok "a tag that isn't on origin's main is refused before anything is built"
+else
+    fail "a tag that isn't on main: $(cat side.txt)"
+fi
+grep -q "^Signing $tag = $(git -C "$work/repo" rev-parse "$tag^{commit}"): " publish.txt &&
+    ok "the commit signed is said" || fail "no commit said: $(cat publish.txt)"
 
 # Without a key: nothing signed
 WMANAGER_RELEASE_CERT= WMANAGER_RELEASE_KEY= "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$work/nokey" > nokey.txt 2>&1 &&

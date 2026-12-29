@@ -60,8 +60,16 @@ if [[ $# -eq 1 ]]; then
     echo "The draft's files, as CI built them ($repo):"
     gh release download "$tag" -R "$repo" -D "$in" -p 'wmanager-*' -p unsigned.sha256
     (cd "$in" && sha256sum -c --quiet unsigned.sha256) || die "the draft's files don't match its own unsigned.sha256"
+    # The tag as origin has it (one here that differs stops the fetch), and only a commit on origin's main, which went
+    # through a pull request (review, tests), is built and signed: the workflow's own check is the tag's, which
+    # whoever pushes a tag writes. A main rewritten on origin (not a fast-forward of the one here) stops the fetch too.
+    git -C "$root" fetch -q --tags origin refs/heads/main:refs/remotes/origin/main ||
+        die "couldn't fetch origin's tags and main (above): a tag that differs from the one here, or a main rewritten?"
+    commit=$(git -C "$root" rev-parse -q --verify "refs/tags/$tag^{commit}") || die "tag $tag not found"
+    git -C "$root" merge-base --is-ancestor "$commit" refs/remotes/origin/main ||
+        die "$tag ($commit) is not on origin's main: nothing built or signed"
+    echo "Signing $tag = $commit: $(git -C "$root" log -1 --format='%s (%an, %ad)' --date=short "$commit")"
     echo "Built again here, from the tag:"
-    git -C "$root" fetch -q --tags origin
     "$root/tools/build-release.sh" "$tag" "$work/local" | tail -1
     for f in "${files[@]}"; do
         cmp -s "$in/$f" "$work/local/$f" || die "$f isn't the same here as CI built it: not reproducible, nothing signed"
