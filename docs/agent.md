@@ -571,21 +571,22 @@ its subject's name and organization (`Dell Technologies Inc.` or `Dell Inc.`, `H
 package is unpacked by the extract command its descriptor gives (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), taken
 only when its first word is the file's name and the rest those switches, each once, with only Inno Setup's quieting ones
 besides (`/SILENT`, `/SUPPRESSMSGBOXES`, `/NORESTART`): Lenovo's list and descriptors are protected by HTTPS only, not a
-signature, so no other folder, log or settings file is taken, and the agent puts the folder (`unpacked\`) for
+signature, so no other folder, log or settings file is taken (nor a letter outside ASCII, which upper case may make
+another, `ſ` an `S`), the switches are given as written here, and the agent puts the folder (`unpacked\`) for
 `%PACKAGEPATH%`. An HP's SoftPaq is unpacked by its own switches (`/s /e /f <folder>`, ending with 1168 whenever it only
 extracts: taken as unpacked); a Dell's update runs as it is. The unpacking runs with a temporary folder of its own
 (`bios-update\temp`, not Windows' shared one) in a job object that ends whatever it started when it ends or its 10
 minutes are up. The program the catalog's silent install runs must then be in the package (a path inside it, an `.exe`,
-Lenovo's after `%PACKAGEPATH%\`), its arguments plain switches and values (a path only as `%PACKAGEPATH%\<file>`); the
-arguments it is run with leave out the maker's own restart (HP's and Lenovo's `-r`) and give a Dell's update its silent
-switch and log (`/s /l=<folder>\dup.log`; the makers' switches as their tools' help gives them, tried on each maker's
-computer in stage 8). What was fetched is kept in the record, `bios-update.json`: the maker, the computer's BIOS, the
-newer one's name, version, date, importance, file, the folder its install runs in, the catalog's silent install,
-`program` and `arguments`. Anything failing removes the folder and keeps the mark for the next window (exit 1, the error
-on standard error); none newer, or another maker, drops the mark. Each form of the command prints the record as JSON. It
-takes a lock of its own (the file `bios-update.lock` in its folder), as the service's install does. Nothing is
-installed before the restart's notice ends (a file installed would be flashed at a restart of any kind), and no BIOS
-password is involved in the fetch (the install's: below).
+Lenovo's after `%PACKAGEPATH%\`), its arguments plain switches and values in ASCII (but the en dash; a path only as
+`%PACKAGEPATH%\<file>`); the arguments it is run with leave out the maker's own restart (HP's and Lenovo's `-r`) and
+give a Dell's update its silent switch and log (`/s /l=<folder>\dup.log`; the makers' switches as their tools' help
+gives them, tried on each maker's computer in stage 8). What was fetched is kept in the record, `bios-update.json`:
+the maker, the computer's BIOS, the newer one's name, version, date, importance, file, the folder its install runs in,
+the catalog's silent install, `program` and `arguments`. Anything failing removes the folder and keeps the mark for
+the next window (exit 1, the error on standard error); none newer, or another maker, drops the mark. Each form of the
+command prints the record as JSON. It takes a lock of its own (the file `bios-update.lock` in its folder), as the
+service's install does. Nothing is installed before the restart's notice ends (a file installed would be flashed at a
+restart of any kind), and no BIOS password is involved in the fetch (the install's: below).
 
 ```mermaid
 flowchart TD

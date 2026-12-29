@@ -52,8 +52,9 @@ const packagePath = "%PACKAGEPATH%"
 
 // extractSwitches is what may follow the file's name in a Lenovo's extract command, each once, as its packages write it
 // (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), with Inno Setup's switches that only quiet it: compared without
-// quotes and case. Its list and descriptors are protected by HTTPS only, not a signature as Dell's and HP's cabinets:
-// no other switch (another folder, a log, settings read from a file) and no other folder is taken.
+// quotes and case, in ASCII only. Its list and descriptors are protected by HTTPS only, not a signature as Dell's and
+// HP's cabinets: no other switch (another folder, a log, settings read from a file) and no other folder is taken, and
+// the switches are given as written here (`/EXTRACT="YES"` quoted as Lenovo's), not as the descriptor wrote them.
 var extractSwitches = []string{"/VERYSILENT", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/EXTRACT=YES",
 	"/DIR=" + packagePath}
 
@@ -72,25 +73,33 @@ func UnpackArgs(maker string, u Update, file, dir string) (args string, ok bool,
 	case HP:
 		return "/s /e /f " + dir, true, nil
 	case Lenovo:
+		if !ascii(u.Extract) { // upper case would make another letter one of a switch's (ſ an S)
+			return "", false, ErrUnpack
+		}
 		words := strings.Fields(u.Extract)
 		if len(words) == 0 || !strings.EqualFold(strings.Trim(words[0], `"`), file) {
 			return "", false, ErrUnpack
 		}
 		seen := map[string]bool{}
-		for i, w := range words[1:] {
+		args := make([]string, 0, len(words)-1)
+		for _, w := range words[1:] {
 			s := strings.ToUpper(strings.ReplaceAll(w, `"`, ""))
 			if !slices.Contains(extractSwitches, s) || seen[s] {
 				return "", false, ErrUnpack
 			}
 			seen[s] = true
-			if s == "/DIR="+packagePath {
-				words[i+1] = "/DIR=" + dir
+			switch s {
+			case "/DIR=" + packagePath:
+				s = "/DIR=" + dir
+			case "/EXTRACT=YES":
+				s = `/EXTRACT="YES"`
 			}
+			args = append(args, s)
 		}
 		if !seen["/DIR="+packagePath] || !seen["/EXTRACT=YES"] {
 			return "", false, ErrUnpack
 		}
-		return strings.Join(words[1:], " "), true, nil
+		return strings.Join(args, " "), true, nil
 	}
 	return "", false, fmt.Errorf("firmware: no BIOS file of the maker %q", maker)
 }
@@ -105,12 +114,27 @@ func Unpacked(maker string, code int) bool {
 // installArgs is what an install's arguments may hold, its folder's places left out.
 var installArgs = regexp.MustCompile(`^[A-Za-z0-9 /=".,_\-\x{2013}]*$`)
 
+// ascii is whether s holds ASCII only, besides the en dash some makers' lines have, which has no other case: so that
+// upper case changes no length and no letter into another (ı into I, ſ into S).
+func ascii(s string) bool {
+	for _, r := range s {
+		if r >= 0x80 && r != '\u2013' {
+			return false
+		}
+	}
+	return true
+}
+
 // Install is the program an update's silent install runs, a file inside its unpacked package (its first word, quoted
 // or not, Lenovo's after %PACKAGEPATH%\: a relative path without "..", ending in .exe), and its arguments, Lenovo's
-// %PACKAGEPATH% the package's folder dir: switches and values of letters, digits and " /=.,_-–", a path only after
-// %PACKAGEPATH%\ (no "..", drive or other folder), nothing a shell or another variable would read.
+// %PACKAGEPATH% the package's folder dir: switches and values of letters, digits and " /=.,_-–" (ASCII but the en
+// dash), a path only after %PACKAGEPATH%\ (no "..", drive or other folder), nothing a shell or another variable would
+// read.
 func Install(install, dir string) (program, args string, err error) {
 	install = strings.TrimSpace(install)
+	if !ascii(install) {
+		return "", "", fmt.Errorf("firmware: the install %q gives its program more than switches", install)
+	}
 	if rest, ok := strings.CutPrefix(install, `"`); ok {
 		if program, args, ok = strings.Cut(rest, `"`); !ok {
 			program = ""
@@ -135,11 +159,19 @@ func Install(install, dir string) (program, args string, err error) {
 	if !installArgs.MatchString(strings.ReplaceAll(marked, "\x00", "")) || strings.Contains(marked, "..") {
 		return "", "", fmt.Errorf("firmware: the install %q gives its program more than switches", install)
 	}
-	args = strings.TrimSpace(args)
-	for i := strings.Index(strings.ToUpper(args), packagePath); i >= 0; i = strings.Index(strings.ToUpper(args), packagePath) {
-		args = args[:i] + dir + args[i+len(packagePath):]
+	var out strings.Builder // each place once, walking on past it: whatever the text, it ends
+	rest := strings.TrimSpace(args)
+	for {
+		i := strings.Index(strings.ToUpper(rest), packagePath)
+		if i < 0 {
+			break
+		}
+		out.WriteString(rest[:i])
+		out.WriteString(dir)
+		rest = rest[i+len(packagePath):]
 	}
-	return program, args, nil
+	out.WriteString(rest)
+	return program, out.String(), nil
 }
 
 // InstallArgs is what an update's install is run with (v1.4, part 33d-2): its catalog's arguments without the maker's
