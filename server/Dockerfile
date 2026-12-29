@@ -1,7 +1,7 @@
 # The image of wmanager-server (docs/server.md). Built from the repository's top:
 #   docker build -f server/Dockerfile -t wmanager-server .
 # The program runs as an unprivileged user in a distroless image (no shell, no package manager).
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
