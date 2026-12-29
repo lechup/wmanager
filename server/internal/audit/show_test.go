@@ -144,7 +144,8 @@ func TestShowByOutsiderSaysNothing(t *testing.T) {
 	}
 }
 
-// The export written as it is read is the one made of ReadUnchecked's entries.
+// The export written as it is read, a page at a time, is the one made of ReadUnchecked's entries, byte for byte; with
+// no transaction held while it writes, entries added meanwhile aren't in it, and a cut past what it read ends it.
 func TestExportStreamed(t *testing.T) {
 	s := storetest.New(t)
 	ctx := context.Background()
@@ -170,5 +171,45 @@ func TestExportStreamed(t *testing.T) {
 		if err := audit.Export(ctx, s, store.System, audit.ServerChain, asCSV, &got); err != nil || got.String() != want.String() {
 			t.Fatalf("CSV %v: %v\n%s\nwant\n%s", asCSV, err, got.String(), want.String())
 		}
+		for _, page := range []int{1, 2, 3} {
+			got.Reset()
+			if err := audit.ExportPaged(ctx, s, store.System, audit.ServerChain, asCSV, &got, page); err != nil || got.String() != want.String() {
+				t.Fatalf("CSV %v, pages of %d: %v\n%s\nwant\n%s", asCSV, page, err, got.String(), want.String())
+			}
+		}
 	}
+	// Written while entries are added (each write can, no transaction being held): the newest when it began, no more
+	var want bytes.Buffer
+	if err := audit.ExportJSON(&want, a, recs); err != nil {
+		t.Fatal(err)
+	}
+	adding := &during{do: func() { appendN(t, s, audit.ServerChain, "", 1) }}
+	if err := audit.ExportPaged(ctx, s, store.System, audit.ServerChain, false, adding, 1); err != nil || adding.b.String() != want.String() {
+		t.Fatalf("written while entries are added: %v\n%s\nwant\n%s", err, adding.b.String(), want.String())
+	}
+	// A cut past the entries read, while it writes: ended, not a file that looks whole
+	age(t, s, audit.ServerChain, 8, 800) // (every entry old enough to go: up to the one added above)
+	cutting := &during{do: func() {
+		if _, _, err := cut(s, audit.ServerChain, 730); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	if err := audit.ExportPaged(ctx, s, store.System, audit.ServerChain, false, cutting, 1); !errors.Is(err, audit.ErrChangedWhileRead) {
+		t.Fatalf("a cut while it writes: %v", err)
+	}
+}
+
+// during is a writer that does do at its first write.
+type during struct {
+	b    bytes.Buffer
+	do   func()
+	done bool
+}
+
+func (d *during) Write(p []byte) (int, error) {
+	if !d.done {
+		d.done = true
+		d.do()
+	}
+	return d.b.Write(p)
 }

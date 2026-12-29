@@ -819,47 +819,38 @@ func csvRow(cw *csv.Writer, r Record) error {
 		cell(r.Entry.Action), cell(details), hex.EncodeToString(r.Hash[:])})
 }
 
-// Export writes a chain as ReadUnchecked and ExportJSON (ExportCSV when asCSV) would, each entry as it is read:
-// none of the chain is held. who decides, through row-level security, which chains can be read.
+// ExportPage is how many entries Export reads in each of its transactions.
+const ExportPage = 1000
+
+// Export writes a chain as ReadUnchecked and ExportJSON (ExportCSV when asCSV) would, byte for byte, read as
+// EachUnchecked reads it: ExportPage entries at a time, each page in a transaction of its own and written after it,
+// so that a slow reader holds no pool connection nor snapshot while it writes; the entries up to the newest when it
+// began. A cut, or entries gone otherwise, before they are read ends it with ErrChangedWhileRead (what was written
+// is then a file cut short: the caller breaks the answer off).
 func Export(ctx context.Context, s *store.Store, who store.Who, chain string, asCSV bool, w io.Writer) error {
-	return s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
-		a, err := anchorOf(ctx, tx, chain)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT entry, hash FROM audit_log WHERE chain = $1 ORDER BY seq`, chain)
-		if err != nil {
-			return err
-		}
-		var cw *csv.Writer
+	return export(ctx, s, who, chain, asCSV, w, ExportPage)
+}
+
+// export is Export in pages of n entries.
+func export(ctx context.Context, s *store.Store, who store.Who, chain string, asCSV bool, w io.Writer, n int) error {
+	var cw *csv.Writer
+	err := EachUnchecked(ctx, s, who, chain, n, func(a *Anchor) error {
 		if asCSV {
 			cw = csv.NewWriter(w)
-			err = cw.Write(csvHeader)
-		} else {
-			err = anchorLine(w, a)
+			return cw.Write(csvHeader)
 		}
-		if err != nil {
-			rows.Close()
-			return err
-		}
-		var raw, stored []byte
-		if _, err := pgx.ForEachRow(rows, []any{&raw, &stored}, func() error {
-			r := Record{Raw: raw}
-			copy(r.Hash[:], stored)
-			if !asCSV {
-				return jsonLine(w, r)
-			}
-			json.Unmarshal(raw, &r.Entry) // best effort, as ReadUnchecked
+		return anchorLine(w, a)
+	}, func(r Record) error {
+		if asCSV {
 			return csvRow(cw, r)
-		}); err != nil {
-			return err
 		}
-		if cw != nil {
-			cw.Flush()
-			return cw.Error()
-		}
-		return nil
+		return jsonLine(w, r)
 	})
+	if err == nil && cw != nil {
+		cw.Flush()
+		err = cw.Error()
+	}
+	return err
 }
 
 // cell keeps a spreadsheet from reading a value as a formula: text that starts with = + - @ or a tab gets a quote

@@ -50,7 +50,9 @@ party id no web page can claim.
   at each view the entries added since, linked to where the check before ended, so a changed entry added since shows
   at once and an older one from the next whole check on (the page says when that was; `wmanager-server audit verify`
   checks whole at once). It has an export as JSON lines (to check the hashes; a log cut starts with a line of its
-  anchor) or CSV, written as the entries are read, and its administrators who sign, with the company's fingerprint.
+  anchor) or CSV, read 1000 entries at a time, each page in a transaction of its own and written after it (entries
+  gone while it is read, by a cut, break the download off), and its administrators who sign, with the company's
+  fingerprint.
 - **[wmanager-sign](sign.md)** connects with a code from the page "Account", made within 10 minutes of the second factor. It
   works once, for 5 minutes, and nobody else should ever see it. Wrong codes are limited per address and, together,
   to 1000 a minute for the whole server. The token lasts 12 hours and reaches only the sign API. "Disconnect
