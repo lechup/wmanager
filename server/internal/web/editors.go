@@ -312,8 +312,9 @@ func (s *Server) setComputer(w http.ResponseWriter, r *http.Request, ses auth.Se
 	if !ok {
 		return
 	}
-	// A computer is added as it enrolled, by its id and name (the start of its id is typed in wmanager-sign); read
-	// before the edit, which holds its own transaction
+	// A computer is added as it enrolled, by its id and name (wmanager-sign asks for its fingerprint, the first 128
+	// bits of its id that the installer showed, before it signs it in); read before the edit, which holds its own
+	// transaction
 	enrolled, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
 	if err != nil {
 		s.internal(w, r, err)
