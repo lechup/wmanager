@@ -136,7 +136,7 @@ func (c *Chain) Update(lists []Signed) error {
 
 func (c *Chain) company(what, company string) error {
 	if company != c.CompanyID() {
-		return bad("%s: of another company", what)
+		return fmt.Errorf("%w: %s: %w", ErrStatement, what, ErrOtherCompany)
 	}
 	return nil
 }
@@ -179,22 +179,27 @@ func PeopleApartOf(s *State, a *Admins) error { return peopleApart(s, a) }
 
 // CheckState checks a state signed under any admin list of the chain, as when a state held is checked again:
 // signed by a key of the list it names, of the chain's company. It says nothing of whether it is newer than
-// another; a state to take goes through VerifyState.
+// another; a state to take goes through VerifyState. Only the list it names is read before its signature is checked
+// with that list's keys: nothing else unsigned is read.
 func (c *Chain) CheckState(s Signed) (*State, error) {
+	admins := stateAdmins(s.Statement)
+	if admins < 1 || admins > int64(len(c.Lists)) {
+		return nil, bad("state: signed under no admin list held (%d of %d)", admins, len(c.Lists))
+	}
+	if _, err := checkSignedBy(s, c.Lists[admins-1].keys(), TypeState); err != nil {
+		return nil, fmt.Errorf("state: %w", err)
+	}
 	st, err := ParseState(s.Statement)
 	if err != nil {
 		return nil, err
 	}
+	if st.Admins != admins {
+		return nil, bad("state %d: its admin list read two ways", st.Serial)
+	}
 	if err := c.company("state", st.Company); err != nil {
 		return nil, err
 	}
-	if st.Admins > int64(len(c.Lists)) {
-		return nil, bad("state %d is signed under admin list %d, after the newest held, %d", st.Serial, st.Admins, len(c.Lists))
-	}
-	if _, err := checkSignedBy(s, c.Lists[st.Admins-1].keys(), TypeState); err != nil {
-		return nil, fmt.Errorf("state: %w", err)
-	}
-	if err := peopleApart(st, c.Lists[st.Admins-1]); err != nil {
+	if err := peopleApart(st, c.Lists[admins-1]); err != nil {
 		return nil, err
 	}
 	return st, nil

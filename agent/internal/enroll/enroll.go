@@ -1,12 +1,14 @@
 // Package enroll is the enrollment at the computer (docs/architecture.md, "Enrolling a computer"): the person types
 // the server's address and the token (a tagged installer will carry both, stage 3b), sees the company the server
 // says the token is for, types the company's fingerprint, which the agent checks the company's admin chain against
-// before anything is enrolled, then the computer's name. At the end it shows the first 8 characters of the
-// computer's id, which an administrator types when the computer is added to the company's state.
+// before anything is enrolled, then the computer's name. At the end it shows the computer's fingerprint (the first
+// 128 bits of its id, in 8 groups of 4, as keys' fingerprints are shown), which an administrator types when the
+// computer is added to the company's state.
 package enroll
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"net/http"
 
@@ -112,8 +114,19 @@ func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 		c.Say("err.enroll", show.Clip(err.Error(), 300))
 		return nil, err
 	}
-	c.Say("enroll.done", show.Visible(id.Name), id.Computer[:8])
+	c.Say("enroll.done", show.Visible(id.Name), fingerprint(id.Computer))
 	return id, nil
+}
+
+// fingerprint is a computer's id as the installer shows it at the end: its first 128 bits in 8 groups of 4
+// (verify.Fingerprint), all of which wmanager-sign asks for when the computer is added to a signed state, so a
+// server can't name a key of its own whose id merely starts alike. "?" for an id not as enrollment makes it.
+func fingerprint(id string) string {
+	b, err := hex.DecodeString(id)
+	if err != nil || len(b) != 32 {
+		return "?"
+	}
+	return verify.Fingerprint([32]byte(b))
 }
 
 // client is a client of the server given, or asked until it is an address.

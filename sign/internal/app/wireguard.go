@@ -84,6 +84,11 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 	for _, co := range st.Computers {
 		names[co.ID] = co.Name
 	}
+	for _, id := range slices.Sorted(maps.Keys(lost)) {
+		if f := unprovenFound(marks[id]); f != nil {
+			a.warn("wireguard.unproven", computerLabel(id, names), a.when(f.mark.SignedAt), show.Visible(f.signer))
+		}
+	}
 	// By computer, by the tunnel's name in lower case (a file's, on Windows): each key as checked, one that checks
 	// before one that doesn't
 	checked := map[string]map[string]*wgCheck{}

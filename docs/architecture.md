@@ -170,14 +170,16 @@ flowchart TB
   server --> verify
   agent --> verify
   sign --> verify
+  verify -- "serveraddr" --> shared
   server --> shared
   agent --> shared
   sign --> shared
   agent -- "runs" --> payload
 ```
 
-`verify` imports nothing of the repository's, so the server, the agent and `wmanager-sign` read a statement the same
-way; `internal/agentproto` imports only `verify` and `serveraddr`.
+`verify` imports nothing of the repository's but `internal/serveraddr` (a state's `server` is written as it writes a
+server's address), so the server, the agent and `wmanager-sign` read a statement the same way;
+`internal/agentproto` imports only `verify` and `serveraddr`.
 
 | Where | What |
 | --- | --- |
@@ -358,7 +360,8 @@ Show and sign (1-2), quit (q)?
   - The release certificate's SHA-256 is compiled into it, and is to be published outside the releases too (in the
     README and `docs/releases.md`, with the first release signed for good), so the first download can be checked by
     hand with a command given there.
-  - After that it checks its own updates against the release's signed `SHA256SUMS`.
+  - After that it checks its own updates against the release's signed `SHA256SUMS`, taken only under the tag it
+    names, and takes no release older than the newest installed (only with `update -older`).
   - A new release key reaches it in a release signed with the old key, which names the next one
     ([A new release key](releases.md#a-new-release-key)).
 - **It shows everything before it signs:** there is no signing without showing. A state is shown as the differences
@@ -374,9 +377,11 @@ Show and sign (1-2), quit (q)?
 - **Secrets are typed in `wmanager-sign`**, not in the panel. It makes a random 128-bit salt for the value and puts
   the SHA-256 of the company's id, the secret's name, the salt and the value into the next state. It sends the value
   and the salt to the server (see [The company's state](#the-companys-state)).
-- **New computers are added by their id.** The installer shows the computer's id at the end (its first 8
-  characters), and `wmanager-sign` asks for them when the computer is added to the state. So the server can't swap
-  two waiting computers.
+- **New computers are added by their id.** The installer shows the computer's fingerprint at the end: the first
+  128 bits of its id, in 8 groups of 4 as a key's fingerprint is shown. `wmanager-sign` asks for it when the computer
+  is added to the state and compares it with the draft's id. So the server can't swap two waiting computers, nor
+  name a key of its own in a computer's place: an id that merely starts alike (8 characters are 32 bits, which a
+  server can match by trying keys) isn't taken. Listings show the id's first 8 characters only.
 - **The company chain:** it keeps each company's fingerprint and the whole chain it has verified, and refuses a
   chain that doesn't start with it: a server showing an older chain, with a key removed since, can't make the next
   list it signs keep that key. It also refuses a serial far above the highest it knows, which a server's report
@@ -540,7 +545,7 @@ What remains:
    SHA-256 of the public key. It sends the public key with the token. From then on it signs in with that key, and
    the token is no longer needed. The installer holds a token, so treat it as a secret until it expires. The
    computer is in no group of its own until an administrator adds it, by its id and name, in a signed state.
-   The installer shows the first 8 characters of the id at the end, for that.
+   The installer shows the computer's fingerprint (the first 128 bits of the id) at the end, for that.
 5. **It provisions the computer.** It fetches the signed state, checks it, installs the service and the payload, and
    runs provisioning in the same console (with the passwords typed at the computer). Then it registers the scheduled
    tasks.

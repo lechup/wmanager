@@ -13,7 +13,7 @@
  "enroll.aborted": "Nada foi registado.",
  "enroll.checked": "A impressão digital corresponde. Os administradores da empresa:",
  "enroll.company": "O servidor %s diz que o token é para a empresa %s.",
- "enroll.done": "Registado como %s. O seu identificador começa por %s: um administrador adiciona o computador, por ele e pelo seu nome, ao estado da empresa.",
+ "enroll.done": "Registado como %s. A impressão digital do computador é %s: um administrador escreve-a, tal como mostrada aqui, ao adicionar o computador ao estado da empresa.",
  "enroll.intro": "O wmanager-agent regista este computador no servidor da sua empresa. Precisa do endereço do servidor, de um token de registo da página da empresa no painel e da impressão digital da empresa, anotada quando foi criada.",
  "enroll.introtagged": "O wmanager-agent regista este computador no servidor da sua empresa, que este instalador indica. Precisa da impressão digital da empresa, anotada quando foi criada.",
  "enroll.tagged": "Este instalador é para a empresa %s no servidor %s, como diz a sua marca; a impressão digital escrita a seguir verifica os administradores da empresa, não esse nome nem esse servidor.",

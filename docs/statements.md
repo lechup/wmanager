@@ -93,9 +93,13 @@ with the default settings (`verify.DefaultSettings`), the serverless version's e
   whatever its serial: a key removed from the list, perhaps stolen, can't keep the computers by signing a state
   with a serial no other can pass. Serials count within each list (the first state under a list is 1), so such a
   key's serials don't use up those of the next list either. A state the computer holds is checked again under the
-  list it names. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
+  list it names: only `admins` is read before its signature, to pick that list's keys (`Chain.CheckState`), as a
+  mark's `type` is. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
 - `server` is `https://host[:port]`, written in lower case, with no user, path, query or fragment: a server can't
-  move the computers.
+  move the computers. It is written exactly as `internal/serveraddr` writes a server's address, which the agents and
+  `wmanager-sign` keep and compare with it as text: no default port (`:443`), a host name whose last label starts
+  with a letter (not `10.1` or `0x7f.1`, which some resolvers read as addresses), an IPv4 address in its dotted form,
+  or an IPv6 one in its short form (`[::1]`, not `[0:0:0:0:0:0:0:1]`). Another spelling is refused.
 - A computer has at most 100 groups, each once. `default` is the groups of every computer listed, before its own;
   `default_new` is the groups of a computer not listed, and nothing else (`verify.State.ViewOf`, decided
   2026-11-29). A computer takes the version of the first of its own groups that has one in `version.groups`, then of
@@ -155,9 +159,9 @@ server, the one it is connected to; and each secret's hash, kept from the state 
 typed now (again when the server lacks the value). It shows every change from the newer of the state it verified
 and the one it signed, and from any other state some computers may have: each new or
 changed file fetched by its hash and checked (a file that isn't text can't be shown, so it comes only with
-`add-file`), each new hash of wmanager's version, and the release certificate's. It asks for the first 8
-characters of each new computer's id. Until stage 6 it doesn't check the release and the version against the signed
-releases, and says so.
+`add-file`), each new hash of wmanager's version, and the release certificate's. It asks for each new computer's
+fingerprint (the first 128 bits of its id), as its installer showed it. Until stage 6 it doesn't check the release
+and the version against the signed releases, and says so.
 
 ## job
 

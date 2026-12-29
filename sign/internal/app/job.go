@@ -90,10 +90,16 @@ func (a *App) signJob(ctx context.Context, s *session, c api.Company, h *home.Co
 		}
 		ids[id] = true
 	}
+	// A computer's groups are the default ones and its own, regardless of case, as everywhere a group counts
+	// (verify.State.ViewOf)
+	views := map[string][]string{}
+	for _, co := range held.Computers {
+		views[co.ID] = held.ViewOf(co.ID).Groups
+	}
 	for _, g := range dr.Groups {
 		n := 0
 		for _, co := range held.Computers {
-			if slices.Contains(co.Groups, g) {
+			if slices.ContainsFunc(views[co.ID], func(h string) bool { return strings.EqualFold(h, g) }) {
 				ids[co.ID] = true
 				n++
 			}

@@ -345,6 +345,29 @@ func TestState(t *testing.T) {
 	if _, err := ch2.CheckState(sign(t, newKey(t, verify.ES256), marshal(t, state(t, c, 3)))); !errors.Is(err, verify.ErrSignature) {
 		t.Fatalf("a state checked again, signed by a stranger: %v", err)
 	}
+	// Its signature is checked before the rest of it is read: a body ParseState refuses (an unknown member), signed
+	// by a stranger, is a wrong signature; signed by a key of its list, a wrong statement; one of another company,
+	// signed by a key of the list, says so
+	odd := strings.Replace(string(marshal(t, state(t, c, 3))), `{"format":1,`, `{"format":1,"zz":1,`, 1)
+	if !strings.Contains(odd, `"zz":1`) {
+		t.Fatal("the unknown member not put in")
+	}
+	if _, err := ch2.CheckState(sign(t, newKey(t, verify.ES256), []byte(odd))); !errors.Is(err, verify.ErrSignature) ||
+		errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a body that doesn't parse, signed by a stranger: %v", err)
+	}
+	if _, err := ch2.CheckState(sign(t, c.anna, []byte(odd))); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a body that doesn't parse, signed by a key of its list: %v", err)
+	}
+	foreign := state(t, c, 3)
+	foreign.Company = newCompany(t).id()
+	if _, err := ch2.CheckState(sign(t, c.anna, marshal(t, foreign))); !errors.Is(err, verify.ErrOtherCompany) ||
+		!errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a state of another company: %v", err)
+	}
+	if _, err := ch2.CheckState(verify.Signed{Statement: []byte(`{"admins":"2"}`)}); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("an admin list that isn't a number: %v", err)
+	}
 
 	// An admin list given where a state is expected.
 	if _, err := ch.VerifyState(c.lists[0], verify.Position{}); !errors.Is(err, verify.ErrStatement) {

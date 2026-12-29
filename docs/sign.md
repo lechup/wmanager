@@ -149,7 +149,9 @@ Files:
 - A secret whose value the server lacks (a state signed here may never have reached it) is typed again.
 - A change of wmanager's version or of the release certificate is shown with the new hashes; until stage 6
   `wmanager-sign` doesn't check them against the signed releases, and says so.
-- **A new computer** is added only with the first 8 characters of its id typed, as its installer showed them.
+- **A new computer** is added only with its fingerprint typed (the first 128 bits of its id, in 8 groups of 4), as
+  its installer showed it; case, dashes and spaces don't matter. The server can't name a key of its own whose id
+  merely starts like the computer's: the screen shows only the id's first 8 characters, which aren't enough.
 - **A person's new key** (a key the person didn't have in the state held) is taken only with its fingerprint typed,
   as the person's own `wmanager-sign` shows it (`wmanager-sign key list`): the server can't give a person a key of
   its own, whose single jobs would run as SYSTEM on that person's computers. A key not in the state held isn't shown by its
@@ -186,8 +188,20 @@ none. A version signed before, unchanged, isn't fetched again.
 `SHA256SUMS` is signed with the release certificate it trusts, the one compiled in (`ReleaseCert`, published in the
 README and [Releases](releases.md)) or one a release signed with it named next, and the program is the one
 `SHA256SUMS` names. It is put in place of the running one (on Windows the running one renamed aside first). A next
-release certificate a release names is kept in its folder (`release-certificate`) and trusted from then on. Until a
-release certificate is compiled in, it refuses: the first download is checked by hand.
+release certificate a release names is kept in its folder (`release-certificate`, written whole or not at all) and
+trusted from then on, once that release's program is in place or is the running one: an update that fails on the way
+(a download cut, a folder it can't write) leaves the old certificate trusted, so the same release is taken on the
+next try. Until a release certificate is compiled in, it refuses: the first download is checked by hand.
+
+It doesn't go back. The signature covers `SHA256SUMS` only, so the sums are taken as the tag's only when they name
+that tag's payload (`wmanager-<tag>.zip`, as every release's do): an older release's signed files uploaded under a
+newer tag are refused. The newest release it installed, or found running, is kept in its folder
+(`release-installed`), and a release older than that one (or than the program's own tag, when its build compiled
+one in: `app.Version`) is refused, naming both, with nothing installed. Whoever controls the GitHub repository's
+releases, but not the release key, can't make administrators run an older signed `wmanager-sign` again. Going back
+on purpose (the maintainer withdrew a release and said so) takes `wmanager-sign update -older`; the newest release
+kept stays, so the next plain `update` again takes only newer ones. Versions are ordered as semantic versioning
+orders them: major, minor and patch as numbers, `v2.1.0-rc1` before `v2.1.0`.
 
 ## Jobs and secrets
 
@@ -206,8 +220,10 @@ The script (2 lines):
        2 | Write-Output 'done'
 ```
 
-- Its groups become their computers when it is signed, from the state verified here; a computer or a secret that
-  state doesn't have is refused. Its id is made here, and it expires at most 7 days after signing.
+- Its groups become their computers when it is signed, from the state verified here, as everywhere a group counts
+  (`verify.State.ViewOf`): the default groups and each computer's own, regardless of case. A group no computer of
+  that state is in, a computer or a secret that state doesn't have is refused. Its id is made here, and it expires
+  at most 7 days after signing.
 - A **stop** names a signed job and some of its computers: it stops the job where it runs, and refuses it where it
   comes later. `wmanager-sign` fetches the job by its id, checks its signature against the company's chain (an
   administrator removed since may have signed it), and shows it whole before signing the stop.
@@ -289,6 +305,11 @@ Type the first 8 characters of the id of OFFICE-03, as the panel shows them:
   mark of each computer seen or signed here is kept: one the server no longer gives is shown as withheld. A server
   can still hide a mark this computer never saw. A mark not signed after the newest is refused (the server refuses it
   too), as is a message the computers wouldn't take (one line of plain text, at most 300 characters).
+- A found that ended and was first seen here after its signer's key was dropped (not the mark kept here for its
+  computer) is shown as such and ends no lost: whoever holds a dropped key can sign one dated at any time before the
+  list that dropped it, so it doesn't count when the computer's newest mark is picked (for `wireguard`, for signing
+  again, for what is kept here). A found that really ended unseen here leaves the computer lost here, the safe side:
+  sign a found again under the newest list. A lost seen so counts as any ended lost (it can only keep a computer lost).
 - What will happen is said: a lock (BitLocker's recovery at once; on Windows Home or without BitLocker, a shutdown
   at each start), a wipe (Windows reset, the server's copy of the recovery keys deleted at once; it can't be undone),
   or a found.
@@ -341,7 +362,8 @@ AllowedIPs = 10.8.0.2/32
   when two computers signed the same key (one's disk copied from the other's: which of them it lets in isn't known):
   a warning says which and why, on the error output. So does a copy whose settings don't read as the library writes
   them. A computer whose newest mark is a `lost` (an ended one too, until its `found`) is no peer: its key is a
-  comment, to be taken off the VPN server ([A lost computer](#a-lost-computer)).
+  comment, to be taken off the VPN server ([A lost computer](#a-lost-computer)). A found first seen here after its
+  signer's key was dropped doesn't count, and a warning says the computer stays lost because of it.
 - The section names the state it was taken from, its serial and when it was signed, and each peer when its computer
   signed its key: a hacked server can hide a newer state from you, or give a key the computer had before a new one,
   signed within the 7 days ([What a hacked server can and can't do](architecture.md#what-a-hacked-server-can-and-cant-do)).

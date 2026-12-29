@@ -13,7 +13,7 @@
  "enroll.aborted": "Er is niets geregistreerd.",
  "enroll.checked": "De vingerafdruk past. De beheerders van het bedrijf:",
  "enroll.company": "De server %s zegt dat het token voor het bedrijf %s is.",
- "enroll.done": "Geregistreerd als %s. Zijn id begint met %s: een beheerder voegt de computer daarmee en met zijn naam toe aan de status van het bedrijf.",
+ "enroll.done": "Geregistreerd als %s. De vingerafdruk van de computer is %s: een beheerder typt hem, zoals hier getoond, bij het toevoegen van de computer aan de status van het bedrijf.",
  "enroll.intro": "wmanager-agent registreert deze computer bij de server van zijn bedrijf. U hebt het adres van de server nodig, een registratietoken van de pagina van het bedrijf in het paneel, en de vingerafdruk van het bedrijf, genoteerd toen het werd aangemaakt.",
  "enroll.introtagged": "wmanager-agent registreert deze computer bij de server van zijn bedrijf die in dit installatieprogramma staat. U hebt de vingerafdruk van het bedrijf nodig, genoteerd toen het werd aangemaakt.",
  "enroll.tagged": "Dit installatieprogramma is voor het bedrijf %s op de server %s, zoals de markering zegt; de vingerafdruk die u hierna typt controleert de beheerders van het bedrijf, niet die naam of die server.",
