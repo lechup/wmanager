@@ -707,8 +707,14 @@ func settingChanges(old, next verify.Settings, whole bool) ([]string, bool) {
 		}
 		return show.Visible(string(v))
 	}
+	// Each setting the new one writes, and (not whole) one the old one wrote that the new one leaves out: a member
+	// written only when set (chocolatey_install_sha256) taken out is a change too
+	keys := maps.Clone(now)
+	if !whole {
+		maps.Copy(keys, was)
+	}
 	var out []string
-	for _, k := range slices.Sorted(maps.Keys(now)) {
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
 		w, v := was[k], now[k]
 		switch {
 		case whole:

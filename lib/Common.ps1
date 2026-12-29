@@ -216,6 +216,8 @@ function ConvertTo-WmStateConfig {
         UpdateDays           = [string[]]@($days | ForEach-Object { [string]$_ })
         UpdateTime           = $time
         ChocolateyInstallUrl = [string]$Settings.chocolatey_install_url
+        # (v2.0: left out of a state without it)
+        ChocolateyInstallSha256 = $(if ($Settings.PSObject.Properties['chocolatey_install_sha256']) { [string]$Settings.chocolatey_install_sha256 } else { '' })
         ChocolateySources    = $sources
         SkipRunningPackages  = [bool]$Settings.skip_running_packages
         RunningProcessMap    = $map

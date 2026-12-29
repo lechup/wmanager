@@ -108,7 +108,8 @@ with the default settings (`verify.DefaultSettings`), the serverless version's e
   device's name, no two the same regardless of case (they are one file on the computer), and no file where another
   path has a folder. Versions are release tags, `vX.Y.Z` with an optional `-suffix` .
 - `settings` are checked value by value as the payload takes them: `admin_account` as `Test-WmAccountName`; a
-  Chocolatey source an address, a folder or a share; the default browser's name with nothing XML would read as
+  Chocolatey source an address, a folder or a share; `chocolatey_install_sha256` (level 6, written only when set, so
+  not in the example above) 64 hexadecimal digits; the default browser's name with nothing XML would read as
   markup (it is written into Windows' default associations); the packages of `running_process_map` once regardless
   of case. A Chocolatey source's password is the name of one of the state's secrets (`password_secret`), never a
   value.

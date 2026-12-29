@@ -4,6 +4,10 @@ $script:WmChocoExe = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
 # Publishers whose signature vouches for a package's download when its checksum doesn't match, for packages without
 # !signer on their line: Google publishes every Chrome at the same address, so the package's checksum is often behind
 $script:WmKnownSigners = @{ 'googlechrome' = 'Google LLC' }
+# Chocolatey's own installer, and the publisher whose Authenticode signature it must have (decided 2026-12-29); one
+# from any other address (a company's mirror) must have the SHA-256 the settings give (chocolatey_install_sha256)
+$script:WmChocoInstallUrl = 'https://community.chocolatey.org/install.ps1'
+$script:WmChocoInstallSigner = 'Chocolatey Software, Inc.'
 # What the last choco command wrote (Invoke-WmChoco)
 $script:WmChocoOutput = @()
 
@@ -198,13 +202,40 @@ function Get-WmChocoVersion {
     return $null
 }
 
+# Throws unless the installer fetched to $Path may run: from Chocolatey's own address ($Own) validly signed by
+# Chocolatey Software, Inc.; with $Sha256 (a mirror's: there always) of that SHA-256. The file stays open, others may
+# only read it, from the checks to their end.
+function Assert-WmChocoInstaller {
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Url, [switch]$Own,
+          [string]$Sha256 = '')
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        if ($Own) {
+            $by = Get-WmFileSigner -Path $Path
+            if (-not $by.Valid -or $by.Name -ine $script:WmChocoInstallSigner) {
+                $why = if ($by.Name) { '{0}, {1}' -f $by.Why, $by.Name } else { $by.Why }
+                throw (New-WmError 'choco.install_bad_signature' @($Url, $script:WmChocoInstallSigner, $why))
+            }
+        }
+        if ($Sha256) {
+            $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+            if ($hash -ine $Sha256) { throw (New-WmError 'choco.install_bad_hash' @($Url, $hash.ToLowerInvariant())) }
+        }
+    } finally { $stream.Dispose() }
+}
+
 function Install-WmChocolatey {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     Write-WmLog -Key 'choco.section'
     if (Test-Path -LiteralPath $script:WmChocoExe) {
         Write-WmLog -Key 'choco.already_installed'
     } else {
-        $url = Get-WmSetting $Config 'ChocolateyInstallUrl' 'https://community.chocolatey.org/install.ps1'
+        $url = [string](Get-WmSetting $Config 'ChocolateyInstallUrl' $script:WmChocoInstallUrl)
+        $sha256 = ([string](Get-WmSetting $Config 'ChocolateyInstallSha256' '')).Trim()
+        # Chocolatey's own installer is checked by its signature (it changes with each of their releases); one from any
+        # other address only by the SHA-256 the company gives: without it, none is fetched or run
+        $own = $url -ieq $script:WmChocoInstallUrl
+        if (-not $own -and -not $sha256) { throw (New-WmError 'choco.install_no_hash' @($url)) }
         Write-WmLog -Key 'choco.installing' -Arguments @($url)
         # Fetched into and run from a new folder only SYSTEM and the administrators may write, not SYSTEM's TEMP (any
         # user may make a file there first, under the name it would be saved as, and change it before it runs). The
@@ -214,6 +245,7 @@ function Install-WmChocolatey {
         $savedTemp, $savedTmp = $env:TEMP, $env:TMP
         try {
             Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+            Assert-WmChocoInstaller -Path $installer -Url $url -Own:$own -Sha256 $sha256
             $env:TEMP = $dir
             $env:TMP = $dir
             $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
