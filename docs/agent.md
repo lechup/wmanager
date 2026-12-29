@@ -845,14 +845,17 @@ secrets doesn't run). They are fetched for 2 jobs at a time (the server gives a 
 again while the server is busy (429), down (5xx) or out of reach, a while later each time, until the job expires: a
 job's id is written down before it runs, so one failed for a passing reason would never run. A job whose start the
 clock went back before while it waited for its place waits for it. At most 4 jobs run at once. On Windows (`winagent.JobRunner`) a job run as SYSTEM is Windows
-PowerShell on the script (written to the agent's folder for the run, with its BOM), its secrets as
+PowerShell on the script (written to the agent's folder for the run, with its BOM), started in a working folder of
+the agent's own (`jobs\work` in its folder, SYSTEM's and the administrators' only: the working folder is where Windows
+looks first for a DLL loaded by name or a program `cmd.exe` starts by name, so not the system's temp folder, which
+users may write to on older Windows), its secrets as
 `WMANAGER_SECRET_<NAME>` in its environment (never on its command line), with `WMANAGER_JOB`; its output, standard
 and error as they come, read by lines in the console's code page, given the server at least every 2 seconds, whole
 lines with the secrets' values masked (`***`, the longest first, and as the console's code page writes them);
-at its time limit the script and what it started are ended
-(`taskkill /T`): "failed". A job run as the signed-in user (decided 2026-11-30) runs once, in the session of the person
-signed in at the computer (the console; on a computer without one, its only session signed in, e.g. a single RDP
-session), started with their token on their desktop (`winsta0\default`): its script in a folder of its own only they
+at its time limit the script and what it started are ended (`taskkill /T`, by its full path): "failed". A job run as
+the signed-in user (decided 2026-11-30) runs once, in the session of the person signed in at the computer (the
+console; on a computer without one, its only session signed in, e.g. a single RDP session), started with their
+token on their desktop (`winsta0\default`): its script in a folder of its own only they
 (with SYSTEM and the administrators) may read, its secrets in its environment (theirs to read, as a group script run
 as the user), the writing end of its output's pipe the only handle it inherits; its output says who it runs as; its working folder one of its own they may write to (not their %TEMP%, which they set: a path to another host
 would make the computer's account sign in there). A person signed in who is an administrator
