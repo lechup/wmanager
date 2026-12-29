@@ -76,7 +76,7 @@ func (a *Agent) prepareSelfUpdate(ctx context.Context) bool {
 	if u, err := ReadUpdate(a.Dir); err != nil || u != nil && u.To == want && u.State != UpdatePassed {
 		return false // one tried, failed (or under way): not again until the state names another
 	}
-	if !a.releaseAt.IsZero() && a.releaseFor == ver.Name+"/agent" && a.now().Before(a.releaseAt) {
+	if a.agentRetry.waits(ver.Name, a.now()) {
 		return false
 	}
 	if err := a.fetchReleaseFile(ctx, v.state, ver, AgentExe); err != nil {
@@ -85,9 +85,10 @@ func (a *Agent) prepareSelfUpdate(ctx context.Context) bool {
 			a.Log.Warn("the version's agent couldn't be fetched or checked; trying again later", "version", ver.Name,
 				"err", err, "in", wait.Round(time.Second))
 		}
-		a.releaseFor, a.releaseAt = ver.Name+"/agent", a.now().Add(wait)
+		a.agentRetry = retry{ver.Name, a.now().Add(wait)}
 		return false
 	}
+	a.agentRetry = retry{}
 	now := a.now()
 	u := &Update{From: a.SelfHash, To: want, Version: ver.Name, At: now.UTC(), Deadline: now.Add(CheckWithin).UTC(), State: UpdateTrying}
 	if err := WriteUpdate(a.Dir, u); err != nil {
