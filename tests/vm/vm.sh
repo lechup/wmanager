@@ -11,7 +11,7 @@
 #   tests/vm/vm.sh wait <vm>                           wait until SSH answers, the same way
 #   tests/vm/vm.sh restart <vm>                        restart Windows and wait until the new one answers
 #   tests/vm/vm.sh stop <vm>                           full Windows shutdown (not Fast Startup), then stop
-#   tests/vm/vm.sh status                              which machines run
+#   tests/vm/vm.sh status                              which machines run (and the folder they are in)
 #   tests/vm/vm.sh ssh <vm> [command]                  PowerShell over SSH as "tester" (administrator)
 #   tests/vm/vm.sh copy <vm> <local-path> <win-path>   copy files into the machine (scp -r)
 #   tests/vm/vm.sh copyout <vm> <win-path> <local-path>  copy a file out of the machine (scp)
@@ -48,7 +48,9 @@ set -euo pipefail
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 here=$(cd "$(dirname "$0")" && pwd)
-base=${WM_VM_DIR:-$HOME/vm/wmanager}
+# Absolute: QEMU's and swtpm's command lines name their pid files by it, and live_pid knows the machine's own
+# processes by those names (a relative WM_VM_DIR would leave the machine's QEMU taken for another's, and running)
+base=$(realpath -m -- "${WM_VM_DIR:-$HOME/vm/wmanager}")
 self=$here/$(basename "$0")
 repo=$(cd "$here/../.." && pwd)
 args=("$@")
@@ -456,6 +458,7 @@ stop_swtpm() {
 }
 
 cmd_status() {
+    echo "Machines in $base:"
     for n in pro home; do
         vm_conf "$n"
         if [[ ! -f $dir/disk.qcow2 ]]; then echo "$n: not created"
