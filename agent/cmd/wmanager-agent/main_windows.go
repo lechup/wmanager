@@ -403,11 +403,9 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 	// What is under wmanager's folder only once it is checked as wmanager's: none of it removed through a link
 	// somebody put in a folder that isn't
 	if claimed != nil {
-		// A run of the payload under way ended first: its lock is a file in the agent's folder, removed with it
-		if !winagent.WaitPayload(2 * time.Minute) {
-			errs = append(errs, errors.New("a run of wmanager's scripts didn't end within 2 minutes"))
-		}
-		errs = append(errs, winagent.RemoveFolder(dir))
+		// What holds a lock in the agent's folder ended first (a run of the payload, an event script, an item changing
+		// the BIOS): the locks are files in it, removed with it
+		errs = append(errs, winagent.RemoveAgentFolder(dir, 2*time.Minute))
 		if managed, err := winagent.ManagedFolder(); err != nil {
 			errs = append(errs, err)
 		} else { // the verified copy, one half made, those set aside

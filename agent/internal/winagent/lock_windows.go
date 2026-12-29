@@ -78,6 +78,63 @@ func BIOSUpdateLock(wait time.Duration) (func(), error) {
 	return fileLock(filepath.Join(dir, BIOSUpdateLockFile), wait, "the BIOS update's lock", ErrBIOSUpdateBusy)
 }
 
+// The payload's own locks, in the same folder (Enter-WmFileLock, lib/Common.ps1): its event scripts' and its items'
+// that change the BIOS.
+const (
+	EventsLockFile   = "events.lock"
+	BIOSItemLockFile = "bios-password-item.lock"
+)
+
+// lockFiles are all the locks in the agent's folder.
+var lockFiles = []string{RunLockFile, EventsLockFile, BIOSItemLockFile, BIOSLockFile, BIOSUpdateLockFile}
+
+// WaitLocks waits up to d until none of the locks in the agent's folder dir is held (a run of the payload, an event
+// script, an item changing the BIOS, a command of the agent's own); whether none is.
+func WaitLocks(dir string, d time.Duration) bool {
+	for end := time.Now().Add(d); ; time.Sleep(lockRetry) {
+		held := false
+		for _, f := range lockFiles {
+			if lockHeld(filepath.Join(dir, f)) {
+				held = true
+				break
+			}
+		}
+		if !held {
+			return true
+		}
+		if !time.Now().Before(end) {
+			return false
+		}
+	}
+}
+
+// How long a removal of the agent's folder is tried again while a file in it is still held: a lock taken again a
+// moment after the wait (a task that started just then), a process's files let go a moment after it ended.
+var (
+	removeTries = 10
+	removeRetry = 500 * time.Millisecond
+)
+
+// RemoveAgentFolder removes the agent's folder dir (wmanager-agent uninstall) once nothing holds a lock in it: what
+// does is waited for up to wait (an event script may run for long, its task stopped before), so that the folder isn't
+// left half removed around a lock file held; the removal is tried again a few seconds while a file in it is held.
+func RemoveAgentFolder(dir string, wait time.Duration) error {
+	free := WaitLocks(dir, wait)
+	var err error
+	for i := range removeTries {
+		if err = RemoveFolder(dir); err == nil {
+			return nil
+		}
+		if i < removeTries-1 {
+			time.Sleep(removeRetry)
+		}
+	}
+	if !free {
+		return fmt.Errorf("a lock in the agent's folder was still held after %v: %w", wait, err)
+	}
+	return err
+}
+
 // fileLock takes the lock file at path, made with lockSDDL when it isn't there, waiting at most wait while another
 // holds it (busy after), and returns its release. A link there is opened as itself, never followed.
 func fileLock(path string, wait time.Duration, what string, busy error) (func(), error) {

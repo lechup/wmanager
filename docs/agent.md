@@ -1741,7 +1741,8 @@ only. Then it removes, in this order:
   enrollment removes it);
 - the service and the program (put aside until the next restart while it runs, the program's folder after it);
 - the computer's key;
-- once a run of the payload under way has ended (up to 2 minutes; its lock is a file in the agent's folder), the
+- once nothing holds a lock in the agent's folder (a run of the payload, an event script, an item changing the BIOS;
+  up to 2 minutes, the locks being files in it, then tried again a few seconds while a file in it is held), the
   agent's folder and the verified copy;
 - what is in `C:\ProgramData\wmanager`: the scripts, their logs, the inventory, the undo journal and the computer's
   WireGuard keys.
