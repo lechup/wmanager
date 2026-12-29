@@ -1184,7 +1184,13 @@ read it (stopped by an administrator) isn't seen as such.
 
 At most 600 an hour are given, the rest counted by kind. A send is kept (`events.json`) before it is given: one the
 server didn't answer is given again as it was (its id, events, counts and stretches; the server counts it once), and
-the logs aren't read meanwhile; the bookmarks move once the server took it.
+the logs aren't read meanwhile; the bookmarks move once the server took it. Each time it is given its events are
+checked again by the clock then: one read while the clock was wrong, put right since, is counted by kind instead of
+given (the server would refuse the whole send for it). A send the server refuses for good (400, 413: one of its
+events or counts the server's own check refuses, a server older than the agent, a send too large) is dropped, so it
+doesn't hold every send after it: its events and counts are told as dropped, by kind, with the next send (not again
+when that one is refused too), the bookmarks move past it and the logs are read again; the stretches lost it told
+aren't told.
 
 The payload turns the audit of Logon's failures and Security Group Management's successes on again every hour
 (`lib\Audit.ps1`, by the subcategories' GUIDs, as their names are translated), where a policy turned it off;
