@@ -139,12 +139,12 @@ func TestUploadPlaces(t *testing.T) {
 	}
 }
 
-// An address whose uploads failed FailedUploads times this minute is refused before anything is read, a good
-// signature too; another address isn't.
+// An address whose uploads' signatures failed FailedUploads times this minute is refused before anything is read, a
+// good signature too; another address isn't. Bodies cut short (a slow link's) aren't counted.
 func TestFailedUploads(t *testing.T) {
 	s := storetest.New(t)
 	pcs := enrolled(t, s, 1)
-	_, srv := uploadAPI(t, s)
+	a, srv := uploadAPI(t, s)
 	path := Prefix + "inventory"
 	body := []byte(`{"version":1,"inventory":{"system":{}}}`)
 	for i := range FailedUploads {
@@ -160,5 +160,24 @@ func TestFailedUploads(t *testing.T) {
 	if code := post(t, srv, "inventory", "203.0.113.5", pcs[0].authorization(http.MethodPost, path, body, true), bytes.NewReader(body),
 		int64(len(body))); code != http.StatusOK {
 		t.Fatalf("from another address: %d, want 200", code)
+	}
+	for range FailedUploads + 1 {
+		post(t, srv, "inventory", "198.51.100.2", pcs[0].authorization(http.MethodPost, path, body, true), bytes.NewReader(body[:10]),
+			int64(len(body)))
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) { // (their handlers' ends)
+		a.mu.Lock()
+		held := a.reports
+		a.mu.Unlock()
+		if held == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d places held", held)
+		}
+	}
+	if code := post(t, srv, "inventory", "198.51.100.2", pcs[0].authorization(http.MethodPost, path, body, true), bytes.NewReader(body),
+		int64(len(body))); code != http.StatusOK {
+		t.Fatalf("after bodies cut short: %d, want 200", code)
 	}
 }

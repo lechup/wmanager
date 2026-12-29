@@ -103,8 +103,9 @@ gives (a header with that hash, so that the signature could be checked first, wa
 route's size. That is bounded: the uploads (logs, an inventory, security events, outages, a network's work, a state
 held, a part of an action's file) each take one of the server's few places for their kind while it is read and
 taken, and a computer's id takes at most one of them, as a computer has one upload of a kind under way at a time
-(another is answered 429); an address whose uploads failed 20 times in a minute (a body not read whole, a signature
-that doesn't check) gets 429 for them, before anything is read, until the minute ends.
+(another is answered 429); an address whose uploads' signatures didn't check 20 times in a minute (or that sent
+one already taken) gets 429 for them, before anything is read, until the minute ends. A body cut short (a slow link,
+a computer gone to sleep) isn't counted, so an office behind one address isn't held back by its own computers.
 
 ## Waiting for news
 
