@@ -1084,14 +1084,15 @@ function Send-WmLokiLog {
 # answering must not hold the console without a word (seen: the Volume Shadow Copy service behind
 # Checkpoint-Computer, for hours). On timeout the process is killed (Stop-Job would ask the pipeline to stop and
 # wait for a blocked WMI call just as long) and common.timed_out is thrown. Only the text of the block and its
-# arguments go along (as CLIXML files in a temporary folder). Its error is thrown here, its warnings are written
+# arguments go along, as CLIXML files with the script that reads them, in a new folder only SYSTEM and the
+# administrators may open (New-WmPrivateDir): not TEMP, whose folders SYSTEM's lets any user make files in (an
+# in.xml or run.ps1 of theirs there first would run as SYSTEM). Its error is thrown here, its warnings are written
 # as warnings (-WarningVariable catches them) and its output is returned.
 function Invoke-WmTimeLimited {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][scriptblock]$ScriptBlock, [object[]]$ArgumentList = @(),
           [Parameter(Mandatory = $true)][ValidateRange(1, 86400)][int]$TimeoutSeconds)
-    $dir = Join-Path ([IO.Path]::GetTempPath()) ('wmanager-run-' + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+    $dir = New-WmPrivateDir -Prefix 'time-limited'
     try {
         $in = Join-Path $dir 'in.xml'
         $out = Join-Path $dir 'out.xml'

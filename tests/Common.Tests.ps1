@@ -26,6 +26,17 @@ BeforeAll {
 }
 
 Describe 'Invoke-WmTimeLimited' {
+    BeforeEach {
+        # Its folder where New-WmPrivateDir makes it, without the ACL that keeps out the person running the tests
+        $script:runDirs = New-Object System.Collections.Generic.List[string]
+        Mock New-WmPrivateDir {
+            $d = Join-Path $TestDrive ('{0}-{1}' -f $Prefix, [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $d | Out-Null
+            $script:runDirs.Add($d)
+            $d
+        }
+    }
+
     It 'returns the output of the script block, with its arguments' {
         Invoke-WmTimeLimited -TimeoutSeconds 60 -ArgumentList @(2, 3) -ScriptBlock { param($a, $b) $a * $b } | Should -Be 6
     }
@@ -41,8 +52,16 @@ Describe 'Invoke-WmTimeLimited' {
         "$($w[0])" | Should -Be 'only one per day'
     }
 
-    It 'stops waiting after the time limit even in a call PowerShell cannot interrupt, and leaves nothing behind' {
+    It 'keeps its files in a private folder of the state, never in TEMP, and removes it' {
         $temp = @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'wmanager-run-*').Count
+        Invoke-WmTimeLimited -TimeoutSeconds 60 -ScriptBlock { 'done' } | Should -Be 'done'
+        Should -Invoke New-WmPrivateDir -Times 1 -Exactly -ParameterFilter { $Prefix -eq 'time-limited' }
+        $script:runDirs.Count | Should -Be 1
+        Test-Path -LiteralPath $script:runDirs[0] | Should -BeFalse
+        @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'wmanager-run-*').Count | Should -Be $temp
+    }
+
+    It 'stops waiting after the time limit even in a call PowerShell cannot interrupt, and leaves nothing behind' {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         $caught = $null
         # a blocking .NET call, like the WMI call to a stuck service: Stop-Job would wait for it
@@ -51,8 +70,10 @@ Describe 'Invoke-WmTimeLimited' {
         $caught | Should -Not -BeNullOrEmpty
         (Get-WmErrorText $caught).Key | Should -Be 'common.timed_out'
         Format-WmErrorText $caught -English | Should -Be 'no result after 3 s; stopped waiting'
-        @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'wmanager-run-*').Count | Should -Be $temp
-        @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*wmanager-run-*' }).Count | Should -Be 0
+        $script:runDirs.Count | Should -Be 1
+        Test-Path -LiteralPath $script:runDirs[0] | Should -BeFalse
+        $leaf = Split-Path $script:runDirs[0] -Leaf
+        @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*$leaf*" }).Count | Should -Be 0
     }
 
     It 'refuses a time limit that would not limit anything' {
