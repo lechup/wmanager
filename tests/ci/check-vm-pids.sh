@@ -3,8 +3,8 @@
 # another process of this user's (here a sleep), or none: the machine is stopped, `stop` returns at once and kills
 # nothing, the pid file is removed, nothing said about a missing /proc entry. A process whose command line names the
 # pid file (QEMU's -pidfile) is the machine, also when the folder is spelled another way (a symlink, a slash at its
-# end). A qemu whose command line doesn't name it is not the machine's, and its pid file is never removed. No virtual
-# machine starts: the machines' folder is a throwaway one (WM_VM_DIR).
+# end, a relative WM_VM_DIR). A qemu whose command line doesn't name it is not the machine's, and its pid file is
+# never removed. No virtual machine starts: the machines' folder is a throwaway one (WM_VM_DIR).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -55,6 +55,11 @@ fake_qemu "$dir/qemu.pid"
     ok "the machine's own QEMU is running" || fail "the machine's QEMU: $(vm status 2>&1)"
 [[ $(vmdir=$work/ pro) == "pro: running (SSH 2222)" && -e $dir/qemu.pid ]] &&
     ok "the same, with WM_VM_DIR ending in a slash" || fail "WM_VM_DIR with a slash: $(vmdir=$work/ vm status 2>&1)"
+# A relative WM_VM_DIR: made absolute (the folder QEMU and swtpm are started with, which status names), so the
+# machine's QEMU is still its own
+relative=$(cd "$(dirname "$work")" && WM_VM_DIR=$(basename "$work") timeout 60 "$root/tests/vm/vm.sh" status 2>&1)
+[[ $relative == "Machines in $(realpath -m -- "$work"):"$'\n'"pro: running (SSH 2222)"* && -e $dir/qemu.pid ]] &&
+    ok "the same, with a relative WM_VM_DIR (made absolute)" || fail "a relative WM_VM_DIR: $relative"
 kill "$qemu"
 ln -s "$work" "$work.link"
 fake_qemu "$work.link/pro/qemu.pid"
