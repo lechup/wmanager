@@ -40,6 +40,9 @@ func bad(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrStatement, fmt.Sprintf(format, args...))
 }
 
+// ErrOtherCompany is a statement of another company than the chain's: an ErrStatement too.
+var ErrOtherCompany = errors.New("of another company")
+
 // Signed is a statement as it travels: its exact bytes, the id of the key that signed them, and the FIDO2
 // assertion over their SHA-256. Nothing is put into a canonical form: the hash is of these bytes.
 type Signed struct {
@@ -825,6 +828,18 @@ func CheckMarkMessage(msg string) error {
 
 // markType is a statement's type when it is a lost or found mark, "" otherwise: read from its header only (a type
 // to pick the size limit and the members by), before its signature is checked.
+// stateAdmins is the admin list a state names, read alone before its signature is checked, as its keys are the ones
+// to check it with (as markType reads a mark's type); 0 for one that can't be read so. Nothing else of it is read.
+func stateAdmins(raw []byte) int64 {
+	var h struct {
+		Admins int64 `json:"admins"`
+	}
+	if len(raw) > MaxSize[TypeState] || json.Unmarshal(raw, &h) != nil {
+		return 0
+	}
+	return h.Admins
+}
+
 func markType(raw []byte) string {
 	var h struct {
 		Type string `json:"type"`

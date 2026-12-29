@@ -147,23 +147,21 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 		}
 		return cur, nil
 	}
-	got := parseState(srv)
-	if got == nil || got.Company != ch.CompanyID() {
+	// Checked under the admin list it names, its signature before the rest of it is read; one whose signer is no
+	// longer an administrator is kept aside
+	got, cerr := ch.CheckState(*srv)
+	switch {
+	case errors.Is(cerr, verify.ErrOtherCompany):
 		a.say("state.bad", name, a.t("state.notours"))
 		return cur, nil
+	case cerr != nil:
+		a.say("state.bad", name, cerr.Error())
+		return cur, nil
 	}
-	// Checked under the admin list it names; one whose signer is no longer an administrator is kept aside
-	_, cerr := ch.CheckState(*srv)
-	if _, current := ch.AdminKeys()[srv.Key]; cerr != nil || !current {
-		signer := ""
-		if cerr == nil {
-			signer = formerSigner(ch, *srv)
-		}
+	if _, current := ch.AdminKeys()[srv.Key]; !current {
+		signer := formerSigner(ch, *srv)
 		if signer == "" {
-			if cerr == nil {
-				cerr = errors.New("signed by a key not of its admin list")
-			}
-			a.say("state.bad", name, cerr.Error())
+			a.say("state.bad", name, "signed by a key not of its admin list")
 			return cur, nil
 		}
 		// Signed under an earlier list (its signer's key was in it): it takes no serial up under the newest. A

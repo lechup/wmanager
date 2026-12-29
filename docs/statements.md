@@ -93,7 +93,8 @@ with the default settings (`verify.DefaultSettings`), the serverless version's e
   whatever its serial: a key removed from the list, perhaps stolen, can't keep the computers by signing a state
   with a serial no other can pass. Serials count within each list (the first state under a list is 1), so such a
   key's serials don't use up those of the next list either. A state the computer holds is checked again under the
-  list it names. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
+  list it names: only `admins` is read before its signature, to pick that list's keys (`Chain.CheckState`), as a
+  mark's `type` is. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
 - `server` is `https://host[:port]`, written in lower case, with no user, path, query or fragment: a server can't
   move the computers. It is written exactly as `internal/serveraddr` writes a server's address, which the agents and
   `wmanager-sign` keep and compare with it as text: no default port (`:443`), a host name whose last label starts
