@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Oznaczenie: %s, podpisane %s przez: %s (widziane tu wcześniej; serwer już go nie podaje: zataja je)",
  "remark.ask": "Podpisać ponownie to samo oznaczenie komputera %s pod najnowszą listą administratorów? Tylko jeśli ma nadal obowiązywać: będzie obowiązywać od teraz, ponad każdym późniejszym oznaczeniem, którego serwer nie pokazuje. Wpisz tak:",
  "remark.head": "%s miał oznaczenie: %s, podpisane %s przez: %s, którego klucz usunęła późniejsza lista administratorów: oznaczenie wygasło.",
+ "remark.unproven": "%s ma po nim odnalezienie, podpisane %s przez: %s, widziane tutaj po raz pierwszy, gdy późniejsza lista administratorów usunęła już ten klucz, więc nie jest tu liczone: może jednak być prawdziwe. Jeśli komputer się odnalazł, odpowiedz nie i podpisz odnalezienie ponownie z panelu.",
  "remark.later": "Oznaczenie komputera %s nie zostanie podpisane ponownie: oznacz komputer w panelu, jeśli ma obowiązywać.",
  "remark.withheld": "%s: jego najnowszego oznaczenia widzianego tutaj (%s, podpisane %s przez: %s) nie ma wśród tych, które podaje serwer: zataja je, więc nic nie jest proponowane do ponownego podpisania.",
  "remark.foreign": "Wygasłe oznaczenia zgubienia nie są proponowane do ponownego podpisania: najnowszy stan firmy %s został podpisany przez: %s, którego klucza nie ma już na liście administratorów. Najpierw podpisz następny stan ze szkicu.",

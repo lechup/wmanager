@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Contrassegnato %s, firmato %s da %s (visto qui in precedenza; il server non lo dà più: lo trattiene)",
  "remark.ask": "Firmare di nuovo lo stesso contrassegno di %s con l'elenco degli amministratori più recente? Solo se deve valere ancora: varrà da adesso, sopra ogni contrassegno successivo che il server non mostra. Digita sì:",
  "remark.head": "%s era contrassegnato %s, firmato %s da %s, la cui chiave è stata tolta da un elenco degli amministratori successivo: il contrassegno è terminato.",
+ "remark.unproven": "%s ha dopo di esso un ritrovamento firmato %s da %s, visto qui per la prima volta dopo che un elenco degli amministratori successivo aveva tolto quella chiave, quindi qui non conta: può comunque essere autentico. Se il computer è stato ritrovato, rispondi no e firma di nuovo un ritrovamento dal pannello.",
  "remark.later": "Il contrassegno di %s non viene firmato di nuovo: contrassegna il computer dal pannello se deve valere.",
  "remark.withheld": "%s: il suo contrassegno più recente visto qui (%s, firmato %s da %s) non è tra quelli che dà il server: lo trattiene, quindi non si propone di firmare nulla di nuovo per esso.",
  "remark.foreign": "I contrassegni di smarrimento terminati non vengono proposti da firmare di nuovo: l'ultimo stato di %s è stato firmato da %s, la cui chiave non è più nell'elenco degli amministratori. Firma prima lo stato successivo da una bozza.",

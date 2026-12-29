@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Marked %s, signed %s by %s (seen here before; the server no longer gives it: it withholds it)",
  "remark.ask": "Sign the same mark of %s again under the newest admin list? Only if it should still stand: it then stands from now, over any later mark the server doesn't show. Type yes:",
  "remark.head": "%s was marked %s, signed %s by %s, whose key a later admin list dropped: the mark ended.",
+ "remark.unproven": "%s has a found after it, signed %s by %s, first seen here after a later admin list dropped that key, so it isn't counted here: it may still be genuine. If the computer was found, answer no and sign a found again from the panel.",
  "remark.later": "The mark of %s isn't signed again: mark the computer from the panel if it should stand.",
  "remark.withheld": "%s: its newest mark seen here (%s, signed %s by %s) isn't among those the server gives: it withholds it, so nothing is offered to sign again for it.",
  "remark.foreign": "The lost marks that ended aren't offered to sign again: the newest state of %s was signed by %s, whose key is no longer in the admin list. Sign the next state from a draft first.",

@@ -163,6 +163,7 @@
  "mark.hadwithheld": "Marqué %s, signé %s par %s (vu ici auparavant ; le serveur ne la donne plus : il la retient)",
  "remark.ask": "Signer de nouveau la même marque de %s sous la liste des administrateurs la plus récente ? Seulement si elle doit encore valoir : elle vaut alors dès maintenant, au-dessus de toute marque ultérieure que le serveur ne montre pas. Saisissez oui :",
  "remark.head": "%s était marqué %s, signé %s par %s, dont une liste des administrateurs ultérieure a retiré la clé : la marque a pris fin.",
+ "remark.unproven": "%s a ensuite une marque retrouvé signée %s par %s, vue ici pour la première fois après qu'une liste des administrateurs ultérieure a retiré cette clé, elle ne compte donc pas ici : elle peut pourtant être authentique. Si l'ordinateur est retrouvé, répondez non et signez de nouveau une marque retrouvé depuis le panneau.",
  "remark.later": "La marque de %s n'est pas signée de nouveau : marquez l'ordinateur depuis le panneau si elle doit tenir.",
  "remark.withheld": "%s : sa dernière marque vue ici (%s, signée %s par %s) n'est pas parmi celles que donne le serveur : il la retient, rien n'est donc proposé à signer de nouveau pour lui.",
  "remark.foreign": "Les marques de perte terminées ne sont pas proposées à signer de nouveau : le dernier état de %s a été signé par %s, dont la clé n'est plus dans la liste des administrateurs. Signez d'abord l'état suivant depuis un brouillon.",

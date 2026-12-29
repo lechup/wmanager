@@ -318,7 +318,10 @@ Type the first 8 characters of the id of OFFICE-03, as the panel shows them:
   earlier one), one by one, each shown with who signed it: the key may have been dropped because it was stolen, and
   its mark the thief's. A re-signed mark stands from then, over any later one the server hides, so nothing is offered
   for a computer whose newest mark seen here the server no longer gives, nor while the newest state is a removed
-  key's. A found that ended needs nothing.
+  key's. A found that ended needs nothing. Before a new list is signed, the marks as they stand are read and kept as
+  seen here, so a found it ends isn't first seen after it (it would end no lost, and the lost before it be offered);
+  a lost offered with a found after it that doesn't count here (one a hacked server hid until then) shows that found
+  first: if the computer was found, answer no and sign a found again from the panel.
 
 ## WireGuard keys
 

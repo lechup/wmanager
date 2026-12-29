@@ -281,9 +281,10 @@ func (a *App) markWhat(m *verify.Mark) string {
 
 // remark offers to sign again, under the newest admin list, each computer's mark that stood until a list dropped its
 // signer's key: a lost (a found ended changes nothing, as no mark stands). Each is shown and asked for on its own: a
-// key dropped may have been stolen, and its mark the thief's. Nothing is offered with a state of a removed key (its
-// names aren't taken), for a computer the state doesn't list, or for one whose newest mark seen here the server no
-// longer gives (a later found withheld would otherwise be overridden). b is the state as loaded (nil: loaded here).
+// key dropped may have been stolen, and its mark the thief's; a found after it not counted here (unproven) is shown
+// too, as it may be genuine (seen first after its key was dropped). Nothing is offered with a state of a removed key
+// (its names aren't taken), for a computer the state doesn't list, or for one whose newest mark seen here the server
+// no longer gives (a later found withheld would otherwise be overridden). b is the state as loaded (nil: loaded here).
 func (a *App) remark(ctx context.Context, s *session, c api.Company, h *home.Company, ch *verify.Chain, b *base) error {
 	if b == nil {
 		var err error
@@ -320,6 +321,10 @@ func (a *App) remark(ctx context.Context, s *session, c api.Company, h *home.Com
 		a.say("remark.head", show.Visible(name), a.markWhat(newest.mark), a.when(newest.mark.SignedAt), show.Visible(newest.signer))
 		if newest.mark.Message != "" {
 			a.say("mark.message", show.Visible(newest.mark.Message))
+		}
+		// A found after it that isn't counted (first seen after its key was dropped) may be genuine: said before asking
+		if f := unprovenFound(marks[id]); f != nil {
+			a.say("remark.unproven", show.Visible(name), a.when(f.mark.SignedAt), show.Visible(f.signer))
 		}
 		ok, err := a.confirm("remark.ask", show.Visible(name))
 		if err != nil {
