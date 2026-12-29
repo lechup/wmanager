@@ -112,6 +112,66 @@ Describe 'Format-WmChocoArgs' {
     }
 }
 
+Describe 'ConvertTo-WmNativeArgument' {
+    It 'escapes a double quote and the backslashes before it, and doubles the ones at the end of a value with a space' {
+        $v = $PSVersionTable.PSVersion
+        if ($v.Major -lt 7 -or ($v.Major -eq 7 -and $v.Minor -lt 3)) {
+            ConvertTo-WmNativeArgument 'ab"cd' | Should -BeExactly 'ab\"cd'
+            ConvertTo-WmNativeArgument 'p\"q' | Should -BeExactly 'p\\\"q'
+            ConvertTo-WmNativeArgument 'a"b c\' | Should -BeExactly 'a\"b c\\'
+            ConvertTo-WmNativeArgument 'dom\user' | Should -BeExactly 'dom\user'   # a backslash before no quote stays
+            ConvertTo-WmNativeArgument 'plain' | Should -BeExactly 'plain'
+        } else {
+            ConvertTo-WmNativeArgument 'a"b c\' | Should -BeExactly 'a"b c\'   # PowerShell escapes it itself
+        }
+    }
+}
+
+Describe 'Set-WmChocoSources' {
+    BeforeAll {
+        # A program in choco's place that writes each argument it got (as a .NET program reads its command line, as
+        # choco does) to args.txt next to it, a call's arguments ending with --
+        $dir = Join-Path $TestDrive 'echo'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $exe = Join-Path $dir 'echo-args.exe'
+        $class = 'EchoArgs' + [guid]::NewGuid().ToString('N')
+        Add-Type -OutputType ConsoleApplication -OutputAssembly $exe -TypeDefinition (@'
+using System;
+using System.IO;
+using System.Text;
+public static class CLASS
+{
+    public static int Main(string[] args)
+    {
+        StringBuilder text = new StringBuilder();
+        foreach (string a in args) text.Append('<').Append(a).Append(">\n");
+        text.Append("--\n");
+        File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "args.txt"), text.ToString(), new UTF8Encoding(false));
+        return 0;
+    }
+}
+'@ -replace 'CLASS', $class)
+        $script:savedChocoExe = $script:WmChocoExe
+        $script:WmChocoExe = $exe
+        $script:argsFile = Join-Path $dir 'args.txt'
+        Mock Write-WmLog { }
+    }
+    AfterAll { $script:WmChocoExe = $script:savedChocoExe }
+
+    It 'gives choco a source''s login and password as they are, double quotes, spaces and backslashes too' {
+        $cfg = @{ ChocolateySources = @(@{ Name = 'company'; Url = 'https://nuget.example.test/v2'; Priority = 1
+                                           User = 'dom\user'; Password = 'a"b c\' }) }
+        Set-WmChocoSources -Config $cfg
+        $calls = @(([IO.File]::ReadAllText($script:argsFile) -split "--`n") | Where-Object { $_ })
+        $calls.Count | Should -Be 2   # source add, source enable
+        $add = @($calls[0].TrimEnd("`n") -split "`n")
+        $add[0..1] | Should -Be @('<source>', '<add>')
+        $add[$add.IndexOf('<-u>') + 1] | Should -BeExactly '<dom\user>'
+        $add[$add.IndexOf('<-p>') + 1] | Should -BeExactly '<a"b c\>'
+        $add[-1] | Should -BeExactly '<a"b c\>'   # nothing of it read as more arguments
+    }
+}
+
 Describe 'Get-WmChecksumMismatch' {
     It 'finds the download choco refused, and the https address it came from' {
         # As choco 2.x wrote it on a Windows 11 test machine
