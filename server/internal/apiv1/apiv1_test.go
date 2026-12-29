@@ -543,3 +543,22 @@ func TestWrites(t *testing.T) {
 		t.Errorf("a record holding a BIOS password removed: %d", code)
 	}
 }
+
+// An action started on a computer the newest state lists but the server no longer has (removed since): 403, no run.
+func TestStartRemoved(t *testing.T) {
+	e := setup(t)
+	office := e.token(apitokens.Spec{Name: "office", Rights: []string{"actions"}, Groups: []string{"office"}, Actions: []string{"restart"}})
+	e.exec(`DELETE FROM computers WHERE id = $1`, e.pc1)
+	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil); code != http.StatusForbidden {
+		t.Fatalf("a removed computer: %d, want 403", code)
+	}
+	var runs int
+	if err := e.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `SELECT count(*) FROM action_runs WHERE computer_id = $1`, e.pc1).Scan(&runs)
+	}); err != nil || runs != 0 {
+		t.Fatalf("%d runs of the removed computer: %v", runs, err)
+	}
+	if en := e.lastEntry(); en.Action == "action.started" {
+		t.Fatalf("an action started on a removed computer in the audit log: %+v", en)
+	}
+}

@@ -36,6 +36,9 @@ var (
 	// ErrNotWakeTarget is a computer to wake the wake action may not wake, or not the starter's (v1.4): one the action
 	// isn't for, too
 	ErrNotWakeTarget = fmt.Errorf("%w: a computer to wake the wake action may not wake, or not the starter's", ErrNotForThem)
+	// ErrRemovedComputer is a computer the newest state lists but the server no longer has (removed since the state
+	// was signed): one the action isn't for, too
+	ErrRemovedComputer = fmt.Errorf("%w: a computer removed from the server since the state was signed", ErrNotForThem)
 )
 
 // ActionDelivery is an action's run handed to a computer: its place in the order (seq), its id, the action, its
@@ -147,11 +150,16 @@ func StartActionBy(ctx context.Context, s *store.Store, by Starter, companyID, a
 				may == nil || !may(c) {
 				return ErrNotForThem
 			}
-			// A computer marked lost runs isolation only (v1.2, requirement 30)
+			// A computer marked lost runs isolation only (v1.2, requirement 30); one removed since the state was signed
+			// none (no run would be made for it: not "started" on it in the audit log)
 			var lost bool
 			// (the computer's row locked: starts side by side count its runs this hour one after the other)
-			if err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE company_id = $1 AND id = $2 FOR UPDATE`, companyID, c).
-				Scan(&lost); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE company_id = $1 AND id = $2 FOR UPDATE`, companyID, c).
+				Scan(&lost)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrRemovedComputer
+			}
+			if err != nil {
 				return err
 			}
 			if lost && action != LostAction {
@@ -166,12 +174,16 @@ func StartActionBy(ctx context.Context, s *store.Store, by Starter, companyID, a
 			if n >= a.PerHour {
 				return ErrTooOften
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO action_runs (company_id, id, computer_id, action, params, requested_by,
-			                                                   requested_by_token, requested_at, expires)
-			                           SELECT $1, $2, id, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8 FROM computers
-			                           WHERE company_id = $1 AND id = $9`,
-				companyID, id, action, raw, by.Account, tokenID, now, now.Add(ActionWait), c); err != nil {
+			tag, err := tx.Exec(ctx, `INSERT INTO action_runs (company_id, id, computer_id, action, params, requested_by,
+			                                                  requested_by_token, requested_at, expires)
+			                          SELECT $1, $2, id, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8 FROM computers
+			                          WHERE company_id = $1 AND id = $9`,
+				companyID, id, action, raw, by.Account, tokenID, now, now.Add(ActionWait), c)
+			if err != nil {
 				return err
+			}
+			if tag.RowsAffected() != 1 { // (its row locked above: not met)
+				return fmt.Errorf("statements: no run made for computer %s", c)
 			}
 		}
 		actor, details := "account:"+by.Account, map[string]any{"action": action, "id": id, "computers": len(computers), "params": params}
