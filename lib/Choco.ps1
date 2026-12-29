@@ -304,7 +304,7 @@ function Set-WmChocoSources {
     foreach ($s in @(Get-WmSetting $Config 'ChocolateySources' @())) {
         if (-not $s.Name) { continue }
         if ($s.Enabled -eq $false) {
-            Invoke-WmChoco @('source', 'disable', '-n', $s.Name) | Out-Null
+            Invoke-WmChoco @('source', 'disable', '-n', $s.Name) -Exact | Out-Null   # its name as it is, as for add
             Write-WmLog -Key 'choco.source_disabled' -Arguments @($s.Name)
             continue
         }
@@ -312,7 +312,7 @@ function Set-WmChocoSources {
         $a = @('source', 'add', '-n', $s.Name, '-s', $s.Url, '--priority', [string][int]$s.Priority)
         if ($s.User) { $a += @('-u', [string]$s.User, '-p', [string]$s.Password) }
         $code = Invoke-WmChoco $a -Exact   # the login, the password and the address as they are
-        Invoke-WmChoco @('source', 'enable', '-n', $s.Name) | Out-Null
+        Invoke-WmChoco @('source', 'enable', '-n', $s.Name) -Exact | Out-Null   # the name it was added under
         if ($code -ne 0) { Write-WmLog -Key 'choco.source_failed' -Arguments @($s.Name, $code) -Level warn }
         else { Write-WmLog -Key 'choco.source_set' -Arguments @($s.Name, $s.Url, [int]$s.Priority) }
     }
