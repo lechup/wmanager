@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -810,11 +811,13 @@ func sendFor(size int64) time.Duration {
 	return 10*time.Minute + time.Duration(size/(64<<10))*time.Second
 }
 
-// paced is an answer whose write deadline is moved on after each write: SendIdle on, until at the latest.
+// paced is an answer whose write deadline is moved on after each write: SendIdle on, until at the latest. sent is
+// what was written of it.
 type paced struct {
 	w     io.Writer
 	rc    *http.ResponseController
 	until time.Time
+	sent  int64
 }
 
 // more moves the write deadline on.
@@ -828,10 +831,26 @@ func (p *paced) more() {
 
 func (p *paced) Write(b []byte) (int, error) {
 	n, err := p.w.Write(b)
+	p.sent += int64(n)
 	if err == nil {
 		p.more()
 	}
 	return n, err
+}
+
+// cutShort says why a file stopped being sent to a computer before its end (err: the write's, or the reading's of
+// what is sent), for the server's log.
+func cutShort(err error, until time.Time) string {
+	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded) && !time.Now().Before(until):
+		return "longer than a file of its size may take"
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return "the computer didn't take a part within " + SendIdle.String()
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return "the request ended: the computer went away, or the server is stopping"
+	default:
+		return "the connection failed, or reading the file did"
+	}
 }
 
 // A file goes to a computer for as long as it takes, at least SendPace bytes in each SendIdle: the server's write
@@ -911,6 +930,9 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			if _, werr := w.Write(buf[:n]); werr != nil {
 				if errors.Is(werr, http.ErrContentLength) { // longer on the disk than kept for it: damaged
 					a.Log.Error("agent api: a file isn't the size kept for it", "hash", want, "size", size)
+				} else {
+					a.Log.Warn("agent api: a file cut short", "hash", want, "computer", c.ID, "sent", sent, "size", size,
+						"why", cutShort(werr, until), "err", werr)
 				}
 				return
 			}

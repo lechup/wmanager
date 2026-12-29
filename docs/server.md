@@ -204,7 +204,8 @@ release certificate (decided 2026-11-30: no version reaches the computers withou
 An enrolled computer gets a kept release's files with a signed request (`GET /api/agent/v1/releases/<tag>/<name>`:
 the ZIP, the agent, `SHA256SUMS`, its signature, the certificate), as a file of the state: for as long as it keeps
 coming (at least 1 MB a minute), one of the 2 files a computer is sent at once and of the 64 the server sends (429
-past them).
+past them). A file of either kind cut short is a warning in the server's log saying why: the computer took no part
+within a minute, the file took longer than one of its size may, or the computer went away.
 
 ## People's rights in the panel
 
