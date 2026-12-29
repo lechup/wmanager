@@ -106,6 +106,10 @@ jobs:
       - name: Pinned actions and images
         run: tests/ci/check-pins.sh
 
+      # tests/vm/vm.sh's pid files checked against the process (one left by a crash names another's number)
+      - name: Test machines' pid files
+        run: tests/ci/check-vm-pids.sh
+
       - name: Tools
         run: |
           # pdftotext reads the compliance report's PDF back in its test (its letters, v1.2); 7-Zip opens the recovery
