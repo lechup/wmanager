@@ -43,6 +43,38 @@ type Update struct {
 	Why      string    `json:"why,omitempty"`
 }
 
+// RollbackLate is how long past an update's deadline the task that puts the old program back finds it only when the
+// computer was off or asleep over it (the task's time comes a minute after the deadline).
+const RollbackLate = 3 * time.Minute
+
+// Rollback is what the task that puts the old program back does with the record of the agent's update.
+type Rollback int
+
+const (
+	RollbackNone    Rollback = iota // the update is over (passed, failed, none): the task goes
+	RollbackLater                   // the deadline not reached (a start of the computer): the task's time comes
+	RollbackWait                    // the computer off or asleep over the deadline: the new program given its time again
+	RollbackPutBack                 // the new program didn't pass its check in its time: the old one put back
+)
+
+// RollbackStep is what the task does with the record u at now, the computer started at booted; waited says it gave
+// the new program its time again already. The deadline is counted from the swap, and the new program starts only a
+// minute after it (the service's restart): a computer shut down or asleep before it passed its check, back after the
+// deadline, would have it put back, and its version never tried again, for a check it didn't have the time to run. So
+// a deadline found past late (the computer started since the swap, or RollbackLate past it) gives it CheckWithin
+// again, from then, before the old program is put back.
+func RollbackStep(u *Update, now, booted time.Time, waited bool) Rollback {
+	switch {
+	case u == nil || u.State != UpdateTrying:
+		return RollbackNone
+	case now.Before(u.Deadline):
+		return RollbackLater
+	case !waited && (booted.After(u.At) || now.Sub(u.Deadline) > RollbackLate):
+		return RollbackWait
+	}
+	return RollbackPutBack
+}
+
 // ReadUpdate reads the record of the agent's update (nil: none).
 func ReadUpdate(dir string) (*Update, error) {
 	var u Update

@@ -403,6 +403,10 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 	// What is under wmanager's folder only once it is checked as wmanager's: none of it removed through a link
 	// somebody put in a folder that isn't
 	if claimed != nil {
+		// A run of the payload under way ended first: its lock is a file in the agent's folder, removed with it
+		if !winagent.WaitPayload(2 * time.Minute) {
+			errs = append(errs, errors.New("a run of wmanager's scripts didn't end within 2 minutes"))
+		}
 		errs = append(errs, winagent.RemoveFolder(dir))
 		if managed, err := winagent.ManagedFolder(); err != nil {
 			errs = append(errs, err)
@@ -412,9 +416,6 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 			for _, a := range aside {
 				errs = append(errs, winagent.RemoveFolder(a))
 			}
-		}
-		if !winagent.WaitPayload(2 * time.Minute) {
-			errs = append(errs, errors.New("a run of wmanager's scripts didn't end within 2 minutes"))
 		}
 		errs = append(errs, claimed.Empty())
 	}

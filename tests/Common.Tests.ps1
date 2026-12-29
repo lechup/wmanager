@@ -144,3 +144,105 @@ Describe 'Add-WmRunRecord' {
         }
     }
 }
+
+# The lock of the runs (the review of 2026-12-29): the file run.lock in the agent's folder, held open sharing nothing,
+# made the administrators', SYSTEM's and theirs only; held by another (the agent opens it so) it is waited for, then
+# not taken; let go, or its holder ended, it is taken; a named mutex of the old name, which anybody could hold, keeps
+# nothing out; without the agent's folder as the agent makes it there is no lock.
+Describe 'Enter-WmLock' {
+    BeforeEach {
+        $script:savedState = $script:WmStateDir
+        $script:WmStateDir = Join-Path $TestDrive ('state-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $script:WmStateDir | Out-Null
+        # The agent's folder as the agent makes it: the administrators', SYSTEM's and theirs only, nothing inherited
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+        $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+        $script:agentDir = Join-Path $script:WmStateDir 'agent'
+        [IO.Directory]::CreateDirectory($script:agentDir, $acl) | Out-Null
+        $script:lockFile = Join-Path $script:agentDir 'run.lock'
+    }
+
+    AfterEach {
+        $script:WmStateDir = $script:savedState
+    }
+
+    It 'takes the lock file in the agent''s folder, made the administrators'' and SYSTEM''s only, and lets it go' {
+        $lock = Enter-WmLock
+        $lock | Should -Not -BeNullOrEmpty
+        Exit-WmLock $lock
+        $acl = Get-Acl -LiteralPath $script:lockFile
+        $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+        $acl.AreAccessRulesProtected | Should -BeTrue
+        @(Get-WmUnexpectedAclSids -Path $script:lockFile).Count | Should -Be 0
+        $again = Enter-WmLock
+        $again | Should -Not -BeNullOrEmpty
+        Exit-WmLock $again
+    }
+
+    It 'is not taken while another holds the file as the agent does, and is once they let it go' {
+        $held = [IO.File]::Open($script:lockFile, 'OpenOrCreate', 'ReadWrite', 'None')
+        try {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            Enter-WmLock -WaitSeconds 2 | Should -BeNullOrEmpty
+            $watch.Elapsed.TotalSeconds | Should -BeGreaterOrEqual 1.5
+            Enter-WmLock | Should -BeNullOrEmpty
+        } finally {
+            $held.Dispose()
+        }
+        $lock = Enter-WmLock
+        $lock | Should -Not -BeNullOrEmpty
+        try {
+            # Held by a run: the agent's open (sharing nothing) is refused
+            { [IO.File]::Open($script:lockFile, 'Open', 'Read', 'None').Dispose() } | Should -Throw
+            Enter-WmLock -WaitSeconds 1 | Should -BeNullOrEmpty
+        } finally {
+            Exit-WmLock $lock
+        }
+    }
+
+    It 'waits for a run in another process, and is free once that process ended' {
+        $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        # (opened again until it opens: the look below holds it for a moment too)
+        $hold = "`$f = `$null; while (-not `$f) { try { `$f = [IO.File]::Open('$($script:lockFile)', 'OpenOrCreate', 'ReadWrite', 'None') } " +
+                "catch { Start-Sleep -Milliseconds 50 } }; Start-Sleep -Seconds 6"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hold))
+        $p = Start-Process -FilePath $ps -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) -WindowStyle Hidden -PassThru
+        try {
+            $deadline = (Get-Date).AddSeconds(60)
+            $holding = $false
+            while (-not $holding -and (Get-Date) -lt $deadline -and -not $p.HasExited) {
+                try { [IO.File]::Open($script:lockFile, 'Open', 'Read', 'None').Dispose() }
+                catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $holding = (($e.HResult -band 0xFFFF) -eq 32) }
+                if (-not $holding) { Start-Sleep -Milliseconds 100 }
+            }
+            $holding | Should -BeTrue
+            Enter-WmLock -WaitSeconds 1 | Should -BeNullOrEmpty
+            $lock = Enter-WmLock -WaitSeconds 60
+            $lock | Should -Not -BeNullOrEmpty
+            Exit-WmLock $lock
+            $p.WaitForExit(30000) | Should -BeTrue   # let go as it ended
+        } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+        }
+    }
+
+    It 'is not kept out by a named mutex of the old name somebody holds' {
+        $m = New-Object System.Threading.Mutex($true, 'Global\wmanager-run')
+        try {
+            $lock = Enter-WmLock
+            $lock | Should -Not -BeNullOrEmpty
+            Exit-WmLock $lock
+        } finally {
+            $m.ReleaseMutex()
+            $m.Dispose()
+        }
+    }
+
+    It 'takes no lock without the agent''s folder as the agent makes it' {
+        Remove-Item -LiteralPath $script:agentDir -Recurse -Force
+        Enter-WmLock | Should -BeNullOrEmpty
+        New-Item -ItemType Directory -Path $script:agentDir | Out-Null   # inheriting its parent's: not the agent's
+        Enter-WmLock | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $script:lockFile | Should -BeFalse
+    }
+}

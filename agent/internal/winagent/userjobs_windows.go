@@ -159,7 +159,7 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	select {
 	case <-ended:
 	case <-ctx.Done(): // its time limit, a stop, or the agent stopping: the script and what it started
-		exec.Command("taskkill.exe", "/PID", strconv.Itoa(int(pi.ProcessId)), "/T", "/F").Run()
+		exec.Command(taskkill(), "/PID", strconv.Itoa(int(pi.ProcessId)), "/T", "/F").Run()
 		select {
 		case <-ended:
 		case <-time.After(30 * time.Second):

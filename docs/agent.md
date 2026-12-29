@@ -485,8 +485,9 @@ there dropped. Neither the request's body nor a password is ever logged.
 The agent (`agent/internal/agent/biospassword.go`, part 33c-2b) keeps them in its folder as `bios-password.dat`, sealed
 with DPAPI for SYSTEM as the secrets' values: the current one (with `taken`), the pending one, whether the server holds
 it, whether the server was told of the current one, and earlier ones the BIOS may have still (below). The service and
-the command change it one at a time (the mutex `Global\wmanager-bios-password`, not the payload's, which the hourly job
-holds; the library's items change the BIOS one at a time with one of their own, `Global\wmanager-bios-password-item`).
+the command change it one at a time (the lock file `bios-password.lock` in its folder, not the payload's, which the
+hourly job holds; the library's items change the BIOS one at a time with one of their own,
+`Global\wmanager-bios-password-item`).
 `wmanager-agent bios-password`, which runs as SYSTEM only (the library's items), prints the current and the
 pending one, and the earlier ones, as JSON on its standard output (`{"current": {...}, "pending": {...}, "earlier":
 [...]}`), which the item keeps in a variable, trying them in turn: holding none, it first asks the server (a computer
@@ -565,27 +566,32 @@ mark; with it, it reads the computer and its maker's catalog again, as the daily
 inventory](#the-inventory)), but into a folder of its own, `bios-update\` in the agent's folder, made anew each time:
 the daily reading's copy isn't used, since the service may be changing it. When the catalog lists a BIOS newer than the
 computer's, it downloads its file from the maker's host (the address checked as the catalog was read, a redirect only on
-the same host, at most 512 MB, the size the catalog's), checks its hash against the catalog's (SHA-256; Dell's MD5, its
+the same host, at most 512 MB, the size the catalog's; not in the catalogs' 10 minutes, so that a slow link's file
+comes: as long as it keeps coming, a minute at most between two parts, 64 KB a second on average after 10 minutes,
+within the command's 30), checks its hash against the catalog's (SHA-256; Dell's MD5, its
 catalog having no other), and has Windows check its Authenticode signature, its signer's certificate naming the maker as
 its subject's name and organization (`Dell Technologies Inc.` or `Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's
 package is unpacked by the extract command its descriptor gives (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), taken
 only when its first word is the file's name and the rest those switches, each once, with only Inno Setup's quieting ones
 besides (`/SILENT`, `/SUPPRESSMSGBOXES`, `/NORESTART`): Lenovo's list and descriptors are protected by HTTPS only, not a
-signature, so no other folder, log or settings file is taken, and the agent puts the folder (`unpacked\`) for
+signature, so no other folder, log or settings file is taken (nor a letter outside ASCII, which upper case may make
+another, `ſ` an `S`), the switches are given as written here, and the agent puts the folder (`unpacked\`) for
 `%PACKAGEPATH%`. An HP's SoftPaq is unpacked by its own switches (`/s /e /f <folder>`, ending with 1168 whenever it only
 extracts: taken as unpacked); a Dell's update runs as it is. The unpacking runs with a temporary folder of its own
 (`bios-update\temp`, not Windows' shared one) in a job object that ends whatever it started when it ends or its 10
 minutes are up. The program the catalog's silent install runs must then be in the package (a path inside it, an `.exe`,
-Lenovo's after `%PACKAGEPATH%\`), its arguments plain switches and values (a path only as `%PACKAGEPATH%\<file>`); the
-arguments it is run with leave out the maker's own restart (HP's and Lenovo's `-r`) and give a Dell's update its silent
-switch and log (`/s /l=<folder>\dup.log`; the makers' switches as their tools' help gives them, tried on each maker's
-computer in stage 8). What was fetched is kept in the record, `bios-update.json`: the maker, the computer's BIOS, the
-newer one's name, version, date, importance, file, the folder its install runs in, the catalog's silent install,
-`program` and `arguments`. Anything failing removes the folder and keeps the mark for the next window (exit 1, the error
-on standard error); none newer, or another maker, drops the mark. Each form of the command prints the record as JSON. It
-takes a lock of its own (`Global\wmanager-bios-update`), as the service's install does. Nothing is installed before the
-restart's notice ends (a file installed would be flashed at a restart of any kind), and no BIOS password is involved in
-the fetch (the install's: below).
+Lenovo's after `%PACKAGEPATH%\`), its arguments plain switches and values in ASCII (but the en dash; a path only as
+`%PACKAGEPATH%\<file>`); the arguments it is run with leave out the maker's own restart (HP's and Lenovo's `-r`) and
+give a Dell's update its silent switch and log (`/s /l=<folder>\dup.log`; the makers' switches as their tools' help
+gives them, tried on each maker's computer in stage 8). What was fetched is kept in the record, `bios-update.json`:
+the maker, the computer's BIOS, the newer one's name, version, date, importance, file, the folder its install runs in,
+the catalog's silent install, `program` and `arguments` (the catalog's name and version clipped to 255 bytes, as the
+inventory's; an install or extract command longer than 1 KB refused). Anything failing removes the folder and keeps
+the mark for
+the next window (exit 1, the error on standard error); none newer, or another maker, drops the mark. Each form of the
+command prints the record as JSON. It takes a lock of its own (the file `bios-update.lock` in its folder), as the
+service's install does. Nothing is installed before the restart's notice ends (a file installed would be flashed at a
+restart of any kind), and no BIOS password is involved in the fetch (the install's: below).
 
 ```mermaid
 flowchart TD
@@ -841,18 +847,23 @@ POST /api/agent/v1/jobs/<id>/end         {"status": "done" | "failed" | "refused
 ```
 
 The script is checked against the job's hash, and each secret against the state held (a job without all its
-secrets doesn't run). They are fetched for 2 jobs at a time (the server gives a computer 2 files at once), and asked
+secrets doesn't run). A script is kept in memory, so one the server says is larger than 16 MiB (twice what the panel
+takes typed) is refused before it is read: "failed", its size named.
+They are fetched for 2 jobs at a time (the server gives a computer 2 files at once), and asked
 again while the server is busy (429), down (5xx) or out of reach, a while later each time, until the job expires: a
 job's id is written down before it runs, so one failed for a passing reason would never run. A job whose start the
 clock went back before while it waited for its place waits for it. At most 4 jobs run at once. On Windows (`winagent.JobRunner`) a job run as SYSTEM is Windows
-PowerShell on the script (written to the agent's folder for the run, with its BOM), its secrets as
+PowerShell on the script (written to the agent's folder for the run, with its BOM), started in a working folder of
+the agent's own (`jobs\work` in its folder, SYSTEM's and the administrators' only: the working folder is where Windows
+looks first for a DLL loaded by name or a program `cmd.exe` starts by name, so not the system's temp folder, which
+users may write to on older Windows), its secrets as
 `WMANAGER_SECRET_<NAME>` in its environment (never on its command line), with `WMANAGER_JOB`; its output, standard
 and error as they come, read by lines in the console's code page, given the server at least every 2 seconds, whole
 lines with the secrets' values masked (`***`, the longest first, and as the console's code page writes them);
-at its time limit the script and what it started are ended
-(`taskkill /T`): "failed". A job run as the signed-in user (decided 2026-11-30) runs once, in the session of the person
-signed in at the computer (the console; on a computer without one, its only session signed in, e.g. a single RDP
-session), started with their token on their desktop (`winsta0\default`): its script in a folder of its own only they
+at its time limit the script and what it started are ended (`taskkill /T`, by its full path): "failed". A job run as
+the signed-in user (decided 2026-11-30) runs once, in the session of the person signed in at the computer (the
+console; on a computer without one, its only session signed in, e.g. a single RDP session), started with their
+token on their desktop (`winsta0\default`): its script in a folder of its own only they
 (with SYSTEM and the administrators) may read, its secrets in its environment (theirs to read, as a group script run
 as the user), the writing end of its output's pipe the only handle it inherits; its output says who it runs as; its working folder one of its own they may write to (not their %TEMP%, which they set: a path to another host
 would make the computer's account sign in there). A person signed in who is an administrator
@@ -865,8 +876,9 @@ that failed). The server keeps 1 MB of a run's output, then answers 413 and the 
 lines or 2 MB) and the end go to Loki too, as a group job's lines (`job="signed-job"`, `task` the job's id). The
 agent stopping (the computer shutting down, the agent stopped or updated) ends the jobs running and waits 20 seconds
 for them to tell it ("failed", saying so); a job it couldn't tell of (a crash) is told when the agent starts again
-(the jobs started are in `jobs.json` until they end). What the computer tells is only shown; it is the signature that the
-agent checks.
+(the jobs started are in `jobs.json` until they end). Its own update waits until no job or action runs
+([Updates](#updates)), so that only one started meanwhile is ended so. What the computer tells is only shown; it is
+the signature that the agent checks.
 
 **A signed stop** (`wmanager-sign`'s stop of a job on some of its computers; the server keeps one only for a job it
 has): a run still waiting on the server is stopped there at once (not handed); each computer it names is handed it
@@ -1185,7 +1197,13 @@ read it (stopped by an administrator) isn't seen as such.
 
 At most 600 an hour are given, the rest counted by kind. A send is kept (`events.json`) before it is given: one the
 server didn't answer is given again as it was (its id, events, counts and stretches; the server counts it once), and
-the logs aren't read meanwhile; the bookmarks move once the server took it.
+the logs aren't read meanwhile; the bookmarks move once the server took it. Each time it is given its events are
+checked again by the clock then: one read while the clock was wrong, put right since, is counted by kind instead of
+given (the server would refuse the whole send for it). A send the server refuses for good (400, 413: one of its
+events or counts the server's own check refuses, a server older than the agent, a send too large) is dropped, so it
+doesn't hold every send after it: its events and counts are told as dropped, by kind, with the next send (not again
+when that one is refused too), the bookmarks move past it and the logs are read again; the stretches lost it told
+aren't told.
 
 The payload turns the audit of Logon's failures and Security Group Management's successes on again every hour
 (`lib\Audit.ps1`, by the subcategories' GUIDs, as their names are translated), where a policy turned it off;
@@ -1571,20 +1589,26 @@ One that doesn't check is tried again an hour later (the log says why). `wmanage
 one before (`lib\SelfUpdate.ps1`: unpacked, the new version's `Update-Packages.ps1 -SelfInstall` copies itself in),
 the version named in its logs.
 
-**The agent itself.** When the state names another agent than the one running (its SHA-256), the agent fetches it
-the same way and checks it the same three ways, then records the update (`update.json`: from, to, the version, a
+**The agent itself.** When the state names another agent than the one running (its SHA-256), and nothing the agent
+runs would be cut off by its end (no job or action running, no network's work being done, no BIOS update installing;
+jobs waiting for their time or a sign-in don't count), the agent fetches it the same way and checks it the same three
+ways, then records the update (`update.json`: from, to, the version, a
 deadline 10 minutes on, "trying") and puts it in place: on Windows the new program is copied beside the running one,
 the running one renamed aside (`wmanager-agent.old.exe`; Windows lets a running program's file be renamed, not
 overwritten), the new one renamed into its place, and a scheduled task made (`\wmanager\wmanager-agent-rollback`,
 SYSTEM, after the deadline and at a start of the computer) that runs the old program's `update-check`. Then the
-service ends and Windows starts it again a minute later (its recovery): the new program.
+service ends and Windows starts it again a minute later (its recovery): the new program. A job or an action started
+while the new agent was fetched (its time came) is ended first, and told "failed", as at a stop.
 
 The new program checks itself at its start, before anything else: it started (its key, its folder, its record), it
 verifies the state applied, and the payload reads the state through it (`Get-WmAgentView`, when the payload is
 there). Reaching the server is not part of it, so a server can't cause a rollback (docs/architecture.md). Passed,
 the update is done: the task and the old program go. Failed, it puts the old program back at once and ends, and
 Windows starts the old one. One that doesn't start or hangs is put back by the task after the deadline (the service
-stopped, the programs swapped back, the service started). Either way the record says "failed" and why, and that
+stopped, the programs swapped back, the service started). A task that finds the deadline past late, the computer off
+or asleep over it (started since the swap, or more than 3 minutes past the deadline), first starts the service and
+gives the new program 10 minutes more, reading the record, so that one shut down before it could check itself isn't
+put back for it. Either way the record says "failed" and why, and that
 version's agent isn't tried again until the state names another. `wmanager-agent uninstall` removes the task too.
 
 ## What the agent keeps
@@ -1635,16 +1659,26 @@ The state held is **applied** before each poll while it isn't yet ([On the compu
 every file its groups name (`verify.State.FilesOf`) is taken from the copy before when that has it unchanged
 (checked again against its hash), else fetched ([Fetching a state's files](#fetching-a-states-files)), and written to
 `C:\ProgramData\wmanager\state\managed.new` (SYSTEM's and the administrators' only, what is in it inheriting that),
-with `state.json`, the signed state as taken. Then, under the payload's lock (`Global\wmanager-run`, waited for 2
-minutes at most), it is put in the place of `managed`, whole: the one before set aside as `managed.old-<time>` and
-removed if it can be (a program started from it may still hold it; it is removed later), a swap cut short put back
-first. It is recorded in the agent's folder as `applied.json` (the statement's SHA-256 and position), where putting
+with `state.json`, the signed state as taken. Then, under the payload's lock (waited for 2 minutes at most), it is
+put in the place of `managed`, whole: the one before set aside as `managed.old-<time>` and removed if it can be (a
+program started from it may still hold it; it is removed later), a swap cut short put back first. It is recorded in
+the agent's folder as `applied.json` (the statement's SHA-256 and position), where putting
 an old copy back can't change the record; a copy removed, or not the one recorded (put in its place by hand,
 say), is written again. A file that can't be fetched (a server withholding it, a disk full) leaves the copy
 before as it was, and the files fetched before it in `managed.new` for the next attempt (each checked again as it
 is taken): a server withholding one file can't have the others fetched again and again. The next attempt comes
 after the poll under way, at the earliest 5 seconds later, twice as long each time up to 5 minutes, at once for a
 newer state. Applying comes before the poll: a large file delays the news while it comes.
+
+The payload's lock is the file `run.lock` in the agent's folder, held open sharing nothing by whoever holds it: the
+payload's runs (provisioning, the scheduled update, the hourly jobs, the restore; `Enter-WmLock`, all as SYSTEM or an
+administrator) and the agent's swap. Closing it lets it go, as does the end of the process holding it. Only SYSTEM and
+the administrators may open anything in that folder, so no user can hold the lock to keep a state from being applied,
+the payload from running or the computer from restarting in its window (as any user could a named mutex in
+`Global\`, the lock before 2026-12-29, by making it first). Without the agent's folder as the agent makes it the
+payload has no lock, and doesn't run; a lock file it makes is the administrators' (the agent's check of its folder
+refuses a file of the person who ran provisioning). The agent's own locks are files there too: `bios-password.lock`
+and `bios-update.lock`.
 
 `wmanager-agent verify`, which the payload runs as SYSTEM before it acts on the copy, checks the agent's folder and
 the copy's (neither a link, both SYSTEM's and the administrators' only), the agent's chain from its first list, the
@@ -1700,9 +1734,10 @@ only. Then it removes, in this order:
   enrollment removes it);
 - the service and the program (put aside until the next restart while it runs, the program's folder after it);
 - the computer's key;
-- the agent's folder and the verified copy;
-- once a run of the payload under way has ended (up to 2 minutes), what is in `C:\ProgramData\wmanager`: the
-  scripts, their logs, the inventory, the undo journal and the computer's WireGuard keys.
+- once a run of the payload under way has ended (up to 2 minutes; its lock is a file in the agent's folder), the
+  agent's folder and the verified copy;
+- what is in `C:\ProgramData\wmanager`: the scripts, their logs, the inventory, the undo journal and the computer's
+  WireGuard keys.
 
 The tasks and the profiles each have a time limit (10 and 15 minutes), so one that hangs doesn't hold the rest. The
 folder `C:\ProgramData\wmanager` itself stays, empty, its security as wmanager makes it (the administrators', written

@@ -647,6 +647,10 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 		}()
 	}
+	// The jobs, actions and networks' work the polls start run under a context of their own: ended at a stop, and when
+	// the agent's own update ends Run (the waits deferred above wait for them to end and tell it)
+	jctx, stopJobs := context.WithCancel(ctx)
+	defer stopJobs()
 	fails, applyFails := 0, 0
 	var applyAt time.Time
 	failedFor := "" // the state the waiting is for: a newer one is tried at once
@@ -678,14 +682,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
 		a.prepareRelease(ctx)
-		if a.biosFlash.TryLock() { // not while a BIOS update installs: its install would end with the program
-			if a.prepareSelfUpdate(ctx) {
-				return ErrUpdated // the platform starts the new program; no install starts before (the lock kept)
-			}
-			a.biosFlash.Unlock()
+		if a.updateSelf(ctx, stopJobs) {
+			return ErrUpdated // the platform starts the new program; no install starts before (the lock kept)
 		}
 		start := time.Now()
-		took, err := a.Step(ctx)
+		took, err := a.Step(jctx)
 		// The mark, after the poll: at the start, a newer one the server holds comes first
 		a.actOnMark(ctx)
 		a.notePoll(ctx, err)
@@ -725,6 +726,24 @@ func (a *Agent) Run(ctx context.Context) error {
 		sleep(ctx, jitter(wait))
 	}
 	return nil
+}
+
+// updateSelf hands the agent of the version the state names to the platform (prepareSelfUpdate) only while nothing
+// the agent runs would be cut off by its end: not while a BIOS update installs (its install would end with the
+// program), nor while a job or an action runs or a network's work is done (their processes would go on unwatched, past
+// their time limits, and be told "cut short" by the new agent). Jobs waiting for their time or for a sign-in don't
+// count. True when Run ends for it: one started meanwhile (a job whose time came while the agent was fetched) is ended
+// through stop and told, as at a stop; the BIOS update's lock is kept, so that no install starts before the end.
+func (a *Agent) updateSelf(ctx context.Context, stop context.CancelFunc) bool {
+	if a.JobsRunning() || a.workRunning() || !a.biosFlash.TryLock() {
+		return false
+	}
+	if !a.prepareSelfUpdate(ctx) {
+		a.biosFlash.Unlock()
+		return false
+	}
+	stop()
+	return true
 }
 
 // write writes a file of the folder whole or not at all (a power cut leaves the old one).

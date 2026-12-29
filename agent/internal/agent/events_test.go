@@ -283,6 +283,94 @@ func TestShipEvents(t *testing.T) {
 	}
 }
 
+// A send of the security events the server refuses for good (400, 413; the review of 2026-12-29): dropped, its
+// events and counts told as dropped with the next send (once: a send that carried them and is refused too carries
+// none), the bookmarks moved past it and the logs read again. A send's events are checked again by the clock as it is
+// given: one read while the clock was wrong (two years back) counted instead, the rest given, the send's id kept.
+func TestShipEventsRefused(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	now := srv.Now()
+	reads := 0
+	next := EventsRead{Bookmarks: map[string]int64{"Security": 100}}
+	a.ReadEvents = func(context.Context, map[string]int64, int) (EventsRead, error) {
+		reads++
+		return next, nil
+	}
+	ship := func() {
+		t.Helper()
+		a.eventsAt = time.Time{}
+		a.shipEvents(ctx)
+	}
+	kept := func() eventsKept {
+		t.Helper()
+		var k eventsKept
+		if err := read(a.Dir, EventsFile, &k); err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	pend := func(p eventsPending) {
+		t.Helper()
+		k := kept()
+		k.Pending = &p
+		if err := write(a.Dir, EventsFile, &k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := a.Client.Server
+	ev := func(rec int64, at time.Time) agentproto.SecurityEvent {
+		return agentproto.SecurityEvent{Kind: agentproto.EventSignInFailed, At: at, Log: "Security", ID: 4625, Record: rec,
+			Fields: map[string]string{"account": "anna", "logon_type": "2"}}
+	}
+	ship() // the first read: the bookmarks only
+
+	// Read while the clock was two years back, given once it is right: that event counted, the other given
+	id := strings.Repeat("a1", 16)
+	pend(eventsPending{Send: id, Events: []agentproto.SecurityEvent{ev(101, now.Add(-2*365*24*time.Hour)), ev(102, now.Add(-time.Minute))},
+		Bookmarks: map[string]int64{"Security": 102}})
+	a.Client.Server = "https://127.0.0.1:1" // not answered: kept, without it, its id the same
+	ship()
+	if p := kept().Pending; p == nil || p.Send != id || len(p.Events) != 1 || p.Events[0].Record != 102 || p.Dropped["signin_failed"] != 1 {
+		t.Fatalf("checked again: %+v", p)
+	}
+	a.Client.Server = server
+	ship()
+	evs, drops, _ := srv.SecurityEvents(pc)
+	if k := kept(); len(evs) != 1 || evs[102] == "" || drops["signin_failed"] != 1 || k.Pending != nil || k.Bookmarks["Security"] != 102 {
+		t.Fatalf("given: %v %v %+v", evs, drops, k)
+	}
+
+	// Refused for good (a count over what the server takes): dropped, its event and counts carried to the next send
+	pend(eventsPending{Send: strings.Repeat("b2", 16), Events: []agentproto.SecurityEvent{ev(103, now.Add(-time.Minute))},
+		Dropped: map[string]int{"usb": 2_000_000}, Bookmarks: map[string]int64{"Security": 103}})
+	r := reads
+	ship()
+	if k := kept(); k.Pending != nil || k.Bookmarks["Security"] != 103 || k.Carry["signin_failed"] != 1 || k.Carry["usb"] != maxDropped ||
+		reads != r {
+		t.Fatalf("refused for good: %+v, %d reads", k, reads-r)
+	}
+	// The next round reads the logs again, from the bookmarks moved, and tells what was dropped
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(104, now.Add(-time.Minute))}, Bookmarks: map[string]int64{"Security": 104}}
+	ship()
+	evs, drops, _ = srv.SecurityEvents(pc)
+	if k := kept(); reads != r+1 || evs[103] != "" || evs[104] == "" || drops["signin_failed"] != 2 || drops["usb"] != maxDropped ||
+		k.Pending != nil || k.Carry != nil || k.Bookmarks["Security"] != 104 {
+		t.Fatalf("after it: %d reads, %v %v %+v", reads-r, evs, drops, k)
+	}
+
+	// One that carried counts and is refused too: nothing carried again
+	pend(eventsPending{Send: strings.Repeat("c3", 16), Carried: true, Dropped: map[string]int{"usb": 2_000_000},
+		Bookmarks: map[string]int64{"Security": 104}})
+	ship()
+	if k := kept(); k.Pending != nil || k.Carry != nil {
+		t.Fatalf("a send that carried counts, refused: %+v", k)
+	}
+}
+
 // The agent's refusals of signed statements (v1.3): a state, an admin list or a job that doesn't check, kept once a
 // statement (the server offers a refused state at each poll; the state held offered again is none), given to the
 // server first with the events read, and forgotten once it took them.

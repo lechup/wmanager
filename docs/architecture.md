@@ -845,7 +845,8 @@ while the viewer and the device it runs on are sound.
     the state.
   - It installs the payload, then replaces itself and restarts the service.
   - The new agent must pass a check on the computer itself within 10 minutes: start, verify the current state, and
-    have the payload read it. Reaching the server is not part of it, so a server can't cause a rollback.
+    have the payload read it. Reaching the server is not part of it, so a server can't cause a rollback. A computer
+    off or asleep over those 10 minutes gives the new agent 10 more once it is back.
   - If the check fails, the old agent comes back and the version is marked failed. It is not tried again until the
     state names another version.
 - **The server** is updated with a new image. It updates its database when it starts, and serves every agent from
