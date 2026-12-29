@@ -491,6 +491,8 @@
  "lost.prepare": "Préparer la marque",
  "lost.markfound": "Il est retrouvé : préparer la fin de la marque",
  "lost.foundhow": "Signez d’abord le retrouvé, puis saisissez la clé de récupération sur l’ordinateur : l’agent remet le TPM et change cette clé.",
+ "lost.markfoundagain": "Confirmer de nouveau le retrouvé : préparer un retrouvé sous la liste des administrateurs la plus récente",
+ "lost.foundagainwhy": "Son retrouvé a pris fin : une liste des administrateurs ultérieure a retiré la clé du signataire. Un wmanager-sign qui a vu ce retrouvé pour la première fois après le retrait de la clé ne le compte pas (qui détient une clé retirée peut en signer un avec une heure antérieure), l’ordinateur y reste donc perdu et hors des pairs du VPN : un retrouvé signé de nouveau par un administrateur actuel compte partout.",
  "lost.addresses": "D’où il a contacté le serveur",
  "lost.address": "Adresse publique",
  "lost.first": "Première fois",

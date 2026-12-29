@@ -491,6 +491,8 @@
  "lost.prepare": "Markering voorbereiden",
  "lost.markfound": "Hij is gevonden: het einde van de markering voorbereiden",
  "lost.foundhow": "Onderteken eerst het gevonden, typ dan de herstelsleutel op de computer: de agent zet de TPM terug en wijzigt die sleutel.",
+ "lost.markfoundagain": "Het gevonden opnieuw bevestigen: een gevonden-markering onder de nieuwste beheerderslijst voorbereiden",
+ "lost.foundagainwhy": "Zijn gevonden-markering is beëindigd: een latere beheerderslijst heeft de sleutel van de ondertekenaar verwijderd. Een wmanager-sign die die markering pas zag nadat de sleutel was verwijderd, telt haar niet (wie een verwijderde sleutel heeft, kan er een met een eerdere tijd ondertekenen), dus blijft de computer daar verloren en buiten de peers van de VPN: een gevonden-markering die een huidige beheerder opnieuw ondertekent, telt overal.",
  "lost.addresses": "Vanwaar hij contact had met de server",
  "lost.address": "Openbaar adres",
  "lost.first": "Eerste keer",

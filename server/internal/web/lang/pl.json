@@ -491,6 +491,8 @@
  "lost.prepare": "Przygotuj oznaczenie",
  "lost.markfound": "Odnaleziony: przygotuj koniec oznaczenia",
  "lost.foundhow": "Najpierw podpisz odnalezienie, potem wpisz klucz odzyskiwania przy komputerze: agent przywróci TPM i zmieni ten klucz.",
+ "lost.markfoundagain": "Potwierdź odnalezienie ponownie: przygotuj odnalezienie pod najnowszą listą administratorów",
+ "lost.foundagainwhy": "Jego odnalezienie wygasło: późniejsza lista administratorów usunęła klucz podpisującego. wmanager-sign, który zobaczył to odnalezienie dopiero po usunięciu klucza, nie liczy go (posiadacz usuniętego klucza może podpisać je z wcześniejszą datą), więc komputer pozostaje tam zgubiony i poza peerami VPN: odnalezienie podpisane ponownie przez obecnego administratora liczy się wszędzie.",
  "lost.addresses": "Skąd łączył się z serwerem",
  "lost.address": "Adres publiczny",
  "lost.first": "Pierwszy raz",

@@ -491,6 +491,8 @@
  "lost.prepare": "Markierung vorbereiten",
  "lost.markfound": "Er ist gefunden: das Ende der Markierung vorbereiten",
  "lost.foundhow": "Signieren Sie zuerst das Wiederfinden, dann geben Sie am Computer den Wiederherstellungsschlüssel ein: Der Agent stellt das TPM wieder her und ändert diesen Schlüssel.",
+ "lost.markfoundagain": "Das Wiederfinden erneut bestätigen: ein Wiederfinden unter der neuesten Administratorenliste vorbereiten",
+ "lost.foundagainwhy": "Sein Wiederfinden ist beendet: Eine spätere Administratorenliste hat den Schlüssel des Signierenden entfernt. Ein wmanager-sign, das dieses Wiederfinden erst nach dem Entfernen des Schlüssels gesehen hat, zählt es nicht (wer einen entfernten Schlüssel hat, kann eines mit früherer Zeit signieren), der Computer bleibt dort also verloren und außerhalb der VPN-Gegenstellen: Ein von einem aktuellen Administrator erneut signiertes Wiederfinden zählt überall.",
  "lost.addresses": "Von wo er den Server kontaktiert hat",
  "lost.address": "Öffentliche Adresse",
  "lost.first": "Zuerst",

@@ -491,6 +491,8 @@
  "lost.prepare": "Preparar a marca",
  "lost.markfound": "Foi encontrado: preparar o fim da marca",
  "lost.foundhow": "Assine primeiro o encontrado, depois escreva a chave de recuperação no computador: o agente repõe o TPM e muda essa chave.",
+ "lost.markfoundagain": "Confirmar de novo o encontrado: preparar um encontrado com a lista de administradores mais recente",
+ "lost.foundagainwhy": "O seu encontrado terminou: uma lista de administradores posterior retirou a chave de quem o assinou. Um wmanager-sign que viu esse encontrado pela primeira vez depois de a chave ser retirada não o conta (quem tem uma chave retirada pode assinar um com uma hora anterior), por isso o computador continua aí perdido e fora dos pares da VPN: um encontrado assinado de novo por um administrador atual conta em todo o lado.",
  "lost.addresses": "De onde contactou o servidor",
  "lost.address": "Endereço público",
  "lost.first": "Primeira vez",

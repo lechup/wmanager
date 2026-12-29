@@ -309,7 +309,8 @@ Type the first 8 characters of the id of OFFICE-03, as the panel shows them:
   computer) is shown as such and ends no lost: whoever holds a dropped key can sign one dated at any time before the
   list that dropped it, so it doesn't count when the computer's newest mark is picked (for `wireguard`, for signing
   again, for what is kept here). A found that really ended unseen here leaves the computer lost here, the safe side:
-  sign a found again under the newest list. A lost seen so counts as any ended lost (it can only keep a computer lost).
+  the panel's computer page offers to confirm a found that ended again (a found over it, its draft signed here under
+  the newest list). A lost seen so counts as any ended lost (it can only keep a computer lost).
 - What will happen is said: a lock (BitLocker's recovery at once; on Windows Home or without BitLocker, a shutdown
   at each start), a wipe (Windows reset, the server's copy of the recovery keys deleted at once; it can't be undone),
   or a found.
@@ -366,7 +367,8 @@ AllowedIPs = 10.8.0.2/32
   a warning says which and why, on the error output. So does a copy whose settings don't read as the library writes
   them. A computer whose newest mark is a `lost` (an ended one too, until its `found`) is no peer: its key is a
   comment, to be taken off the VPN server ([A lost computer](#a-lost-computer)). A found first seen here after its
-  signer's key was dropped doesn't count, and a warning says the computer stays lost because of it.
+  signer's key was dropped doesn't count, and a warning says the computer stays lost because of it: confirm the found
+  again from the computer's page in the panel, and sign it here.
 - The section names the state it was taken from, its serial and when it was signed, and each peer when its computer
   signed its key: a hacked server can hide a newer state from you, or give a key the computer had before a new one,
   signed within the 7 days ([What a hacked server can and can't do](architecture.md#what-a-hacked-server-can-and-cant-do)).

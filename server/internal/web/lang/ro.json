@@ -491,6 +491,8 @@
  "lost.prepare": "Pregătiți marcajul",
  "lost.markfound": "A fost găsit: pregătiți încheierea marcajului",
  "lost.foundhow": "Semnați întâi găsirea, apoi tastați cheia de recuperare la calculator: agentul pune TPM-ul la loc și schimbă acea cheie.",
+ "lost.markfoundagain": "Confirmați din nou găsirea: pregătiți o găsire sub cea mai nouă listă a administratorilor",
+ "lost.foundagainwhy": "Găsirea sa s-a încheiat: o listă a administratorilor ulterioară a eliminat cheia semnatarului. Un wmanager-sign care a văzut această găsire prima dată după eliminarea cheii nu o ia în calcul (cine are o cheie eliminată poate semna una cu o oră anterioară), deci acolo calculatorul rămâne pierdut și în afara partenerilor VPN: o găsire semnată din nou de un administrator actual contează peste tot.",
  "lost.addresses": "De unde a contactat serverul",
  "lost.address": "Adresă publică",
  "lost.first": "Prima dată",

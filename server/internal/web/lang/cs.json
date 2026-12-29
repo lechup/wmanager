@@ -491,6 +491,8 @@
  "lost.prepare": "Připravit značku",
  "lost.markfound": "Je nalezen: připravit konec značky",
  "lost.foundhow": "Nejdřív podepište nalezení, pak u počítače zadejte klíč pro obnovení: agent vrátí TPM a tento klíč změní.",
+ "lost.markfoundagain": "Potvrdit nalezení znovu: připravit nalezení pod nejnovějším seznamem správců",
+ "lost.foundagainwhy": "Jeho nalezení skončilo: pozdější seznam správců odebral klíč podepisujícího. wmanager-sign, který toto nalezení poprvé viděl až po odebrání klíče, ho nepočítá (držitel odebraného klíče může podepsat nalezení s dřívějším časem), takže tam počítač zůstává ztracený a mimo protějšky VPN: nalezení znovu podepsané současným správcem platí všude.",
  "lost.addresses": "Odkud se připojoval k serveru",
  "lost.address": "Veřejná adresa",
  "lost.first": "Poprvé",

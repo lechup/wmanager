@@ -491,6 +491,8 @@
  "lost.prepare": "Prepare the mark",
  "lost.markfound": "It is found: prepare the end of the mark",
  "lost.foundhow": "Sign the found first, then type the recovery key at the computer: the agent puts the TPM back and changes that key.",
+ "lost.markfoundagain": "Confirm the found again: prepare a found under the newest admin list",
+ "lost.foundagainwhy": "Its found ended: a later admin list dropped its signer's key. A wmanager-sign that first saw that found after the key was dropped doesn't count it (whoever holds a dropped key can sign one with an earlier time), so the computer stays lost there and out of the VPN's peers: a found signed again by a current administrator counts everywhere.",
  "lost.addresses": "Where it contacted the server from",
  "lost.address": "Public address",
  "lost.first": "First",
