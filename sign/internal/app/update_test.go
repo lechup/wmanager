@@ -8,7 +8,9 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -117,7 +119,8 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
-// releaseServer is a test server standing for GitHub: the newest release's tag, and the files under each tag.
+// releaseServer is a test server standing for GitHub: the newest release's tag, and the files under each tag (one
+// that is nil fails, 500).
 func releaseServer(t *testing.T, p *person, latest *string, files map[string]map[string][]byte) {
 	t.Helper()
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -126,7 +129,10 @@ func releaseServer(t *testing.T, p *person, latest *string, files map[string]map
 			return
 		}
 		tag, name, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/releases/"), "/")
-		if b, ok := files[tag][name]; ok {
+		if b, ok := files[tag][name]; ok && b == nil {
+			http.Error(rw, "unavailable", http.StatusInternalServerError)
+			return
+		} else if ok {
 			rw.Write(b)
 			return
 		}
@@ -209,6 +215,61 @@ func TestUpdateNotBack(t *testing.T) {
 	latest = "v2.0.0"
 	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "is older than v2.3.1") {
 		t.Fatalf("older than the program's own tag: %v", err)
+	}
+}
+
+// A next release certificate is trusted only once the release naming it is installed (or is this program): an update
+// that fails on the way leaves the old one trusted, so the same release is taken on the next try. A trust file not as
+// written (64 characters that aren't hex) is ignored.
+func TestUpdateNextCertOnceInstalled(t *testing.T) {
+	if ownProgram() == "" {
+		t.Skip("no wmanager-sign for this computer in a release")
+	}
+	w := setup(t)
+	p := w.anna
+	old, rotated := newReleaseKey(t), newReleaseKey(t)
+	p.trustedRelease = sha(old.cert)
+	latest := "v2.1.0"
+	files := map[string]map[string][]byte{"v2.1.0": old.release("v2.1.0", []byte("program v2.1.0"), rotated.cert)}
+	releaseServer(t, p, &latest, files)
+	p.exe = filepath.Join(t.TempDir(), ownProgram())
+	os.WriteFile(p.exe, []byte("the program before"), 0o755)
+	program := func() string { b, _ := os.ReadFile(p.exe); return string(b) }
+	trust := filepath.Join(p.home.Dir, "release-certificate")
+
+	good := files["v2.1.0"][ownProgram()]
+	files["v2.1.0"][ownProgram()] = nil // its download fails
+	if out, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "isn't updated") ||
+		strings.Contains(out, "names the next release certificate") || program() != "the program before" {
+		t.Fatalf("a failed download: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(trust); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the next certificate trusted before its release was installed: %v", err)
+	}
+	files["v2.1.0"][ownProgram()] = good
+	if out := p.must("", "update"); !strings.Contains(out, "updated to release v2.1.0") ||
+		!strings.Contains(out, "names the next release certificate") || program() != "program v2.1.0" {
+		t.Fatalf("the next try: %q\n%s", program(), out)
+	}
+	if h, err := p.home.TrustedRelease(); err != nil || h != sha(rotated.cert) {
+		t.Fatalf("trusted after the install: %q %v", h, err)
+	}
+
+	// Not hex: ignored, the compiled-in certificate trusted again; the program already at the release naming the next
+	// one switches too
+	os.WriteFile(trust, []byte(strings.Repeat("z", 64)+"\n"), 0o600)
+	if h, err := p.home.TrustedRelease(); err != nil || h != "" {
+		t.Fatalf("a trust file not hex: %q %v", h, err)
+	}
+	if out := p.must("", "update"); !strings.Contains(out, "the newest release's already (v2.1.0)") ||
+		!strings.Contains(out, "names the next release certificate") {
+		t.Fatalf("current, naming the next: %s", out)
+	}
+	if h, _ := p.home.TrustedRelease(); h != sha(rotated.cert) {
+		t.Fatalf("trusted after current: %q", h)
+	}
+	if p.home.SetTrustedRelease(strings.Repeat("Z", 64)) == nil {
+		t.Fatal("a hash not in lower-case hex kept")
 	}
 }
 

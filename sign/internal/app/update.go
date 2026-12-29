@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -135,21 +134,16 @@ func (a *App) keepInstalled(tag string) error {
 	return a.Home.SetInstalledRelease(tag)
 }
 
-// trustFile keeps the release certificate trusted after one named it next.
-const trustFile = "release-certificate"
-
-// trustedRelease is the release certificate trusted now (its SHA-256): the one a release named next, or the one
-// compiled in.
-func (a *App) trustedRelease() string {
-	if b, err := os.ReadFile(filepath.Join(a.Home.Dir, trustFile)); err == nil {
-		if h := strings.TrimSpace(string(b)); len(h) == 64 {
-			return h
-		}
+// trustedRelease is the release certificate trusted now (its SHA-256): the one an installed release named next
+// (Home.TrustedRelease), or the one compiled in.
+func (a *App) trustedRelease() (string, error) {
+	if h, err := a.Home.TrustedRelease(); err != nil || h != "" {
+		return h, err
 	}
 	if a.TrustedRelease != "" {
-		return a.TrustedRelease
+		return a.TrustedRelease, nil
 	}
-	return ReleaseCert
+	return ReleaseCert, nil
 }
 
 // ownProgram is wmanager-sign's own program in a release, for this computer; "" for one a release has none of.
@@ -186,10 +180,13 @@ func (a *App) getRelease(ctx context.Context, u string, max int64) ([]byte, erro
 
 // update is `wmanager-sign update`: the newest release's wmanager-sign, when it isn't this one, checked against its
 // SHA256SUMS signed with the release certificate trusted, put in place of this program; a next release certificate
-// it names is trusted from then on. A release older than the newest installed here is refused unless older is set
-// (`update -older`, for a release withdrawn).
+// it names is trusted from then on, once its program is in place (or is this one). A release older than the newest
+// installed here is refused unless older is set (`update -older`, for a release withdrawn).
 func (a *App) update(ctx context.Context, older bool) error {
-	trusted := a.trustedRelease()
+	trusted, err := a.trustedRelease()
+	if err != nil {
+		return err
+	}
 	if trusted == "" {
 		return a.fail("err.notrust")
 	}
@@ -230,21 +227,20 @@ func (a *App) update(ctx context.Context, older bool) error {
 	if _, ok := sums["wmanager-"+latest.Tag+".zip"]; !ok {
 		return a.fail("err.update", "its SHA256SUMS is not that of release "+latest.Tag)
 	}
-	installed, err := a.installedRelease()
+	newest, err := a.installedRelease()
 	if err != nil {
 		return err
 	}
-	// A new release key, named by this one
+	// A new release key, named by this one: trusted only once this release is the one here, so an update that fails
+	// on the way leaves the old certificate, which this release is signed with, trusted for the next try
+	nextCert := ""
 	if want, ok := sums[NextCert]; ok {
 		next, err := a.getRelease(ctx, base+NextCert, verify.MaxSums)
 		if err != nil || verify.CertHash(next) != want {
 			return a.fail("err.update", "the next release certificate it names isn't as its SHA256SUMS names it")
 		}
 		if want != trusted {
-			if err := os.WriteFile(filepath.Join(a.Home.Dir, trustFile), []byte(want+"\n"), 0o600); err != nil {
-				return err
-			}
-			a.say("update.nextcert", latest.Tag, want)
+			nextCert = want
 		}
 	}
 	want, ok := sums[program]
@@ -260,11 +256,11 @@ func (a *App) update(ctx context.Context, older bool) error {
 	if have, err := os.ReadFile(exe); err == nil {
 		if h := sha256.Sum256(have); hex.EncodeToString(h[:]) == want {
 			a.say("update.current", latest.Tag)
-			return a.keepInstalled(latest.Tag)
+			return a.installed(latest.Tag, nextCert)
 		}
 	}
-	if compareTags(latest.Tag, installed) < 0 && !older {
-		return a.fail("err.updateolder", latest.Tag, installed)
+	if compareTags(latest.Tag, newest) < 0 && !older {
+		return a.fail("err.updateolder", latest.Tag, newest)
 	}
 	prog, err := a.getRelease(ctx, base+program, 128<<20)
 	if err != nil {
@@ -291,5 +287,21 @@ func (a *App) update(ctx context.Context, older bool) error {
 		return err
 	}
 	a.say("update.done", latest.Tag)
-	return a.keepInstalled(latest.Tag)
+	return a.installed(latest.Tag, nextCert)
+}
+
+// installed keeps what a release installed (or found to be this program) says: it as the newest installed when it
+// is newer, and the next release certificate it names ("" for none) as the one trusted from now on.
+func (a *App) installed(tag, nextCert string) error {
+	if err := a.keepInstalled(tag); err != nil {
+		return err
+	}
+	if nextCert == "" {
+		return nil
+	}
+	if err := a.Home.SetTrustedRelease(nextCert); err != nil {
+		return err
+	}
+	a.say("update.nextcert", tag, nextCert)
+	return nil
 }

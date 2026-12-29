@@ -146,10 +146,11 @@ signatures valid.
 When the release key has to change (it expires, or is lost or leaked), the last release signed with the old key
 names the new certificate: `WMANAGER_NEXT_RELEASE_CERT=<new cert.pem> tools/sign-release.sh <tag>` adds
 `next-release-certificate.cer`, in `SHA256SUMS` signed with the old key. `wmanager-sign update` trusts the new one
-from then on (and the old one's releases no more); the README and this page name the new SHA-256. The computers
-follow when their administrators set the new certificate on the version's page and sign the next state (the panel's
-releases are those signed with the certificate a state names). A leaked key can name a next one too: then the new
-certificate is published here and in the README, and `wmanager-sign` is downloaded again by hand and checked.
+once it has installed that release (and the old one's releases no more); the README and this page name the new
+SHA-256. The computers follow when their administrators set the new certificate on the version's page and sign the
+next state (the panel's releases are those signed with the certificate a state names). A leaked key can name a next
+one too: then the new certificate is published here and in the README, and `wmanager-sign` is downloaded again by
+hand and checked.
 
 The logs show the version (`wmanager v2.0.0 provisioning: ...`, also in Loki); a copy run from a git checkout has no
 `VERSION` file and logs just `wmanager`.

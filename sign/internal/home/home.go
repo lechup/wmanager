@@ -3,6 +3,7 @@
 //
 //	server                         the server it was set up with last
 //	release-installed              the newest release whose wmanager-sign `update` installed or found running here
+//	release-certificate            the release certificate trusted (its SHA-256) since an installed release named it
 //	servers/<host[_port]>/
 //	    token.json                 the sign API's token and when it ends
 //	    keys.json                  the signing keys made here: their ids, public keys and credential ids
@@ -139,6 +140,30 @@ func (h *Home) InstalledRelease() (string, error) {
 // SetInstalledRelease keeps the newest release installed, whole or not at all.
 func (h *Home) SetInstalledRelease(tag string) error {
 	return write(filepath.Join(h.Dir, "release-installed"), []byte(tag+"\n"))
+}
+
+// TrustedRelease is the release certificate trusted since an installed release named it next (its SHA-256, in
+// lower-case hex), "" for none or for a file not as SetTrustedRelease writes it.
+func (h *Home) TrustedRelease() (string, error) {
+	b, err := os.ReadFile(filepath.Join(h.Dir, "release-certificate"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if s := strings.TrimSpace(string(b)); hex64.MatchString(s) {
+		return s, nil
+	}
+	return "", nil
+}
+
+// SetTrustedRelease keeps the release certificate trusted from now on, whole or not at all.
+func (h *Home) SetTrustedRelease(hash string) error {
+	if !hex64.MatchString(hash) {
+		return fmt.Errorf("not a SHA-256 in hex: %q", hash)
+	}
+	return write(filepath.Join(h.Dir, "release-certificate"), []byte(hash+"\n"))
 }
 
 // Server is what wmanager-sign keeps of one server.

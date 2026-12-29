@@ -188,8 +188,10 @@ none. A version signed before, unchanged, isn't fetched again.
 `SHA256SUMS` is signed with the release certificate it trusts, the one compiled in (`ReleaseCert`, published in the
 README and [Releases](releases.md)) or one a release signed with it named next, and the program is the one
 `SHA256SUMS` names. It is put in place of the running one (on Windows the running one renamed aside first). A next
-release certificate a release names is kept in its folder (`release-certificate`) and trusted from then on. Until a
-release certificate is compiled in, it refuses: the first download is checked by hand.
+release certificate a release names is kept in its folder (`release-certificate`, written whole or not at all) and
+trusted from then on, once that release's program is in place or is the running one: an update that fails on the way
+(a download cut, a folder it can't write) leaves the old certificate trusted, so the same release is taken on the
+next try. Until a release certificate is compiled in, it refuses: the first download is checked by hand.
 
 It doesn't go back. The signature covers `SHA256SUMS` only, so the sums are taken as the tag's only when they name
 that tag's payload (`wmanager-<tag>.zip`, as every release's do): an older release's signed files uploaded under a
