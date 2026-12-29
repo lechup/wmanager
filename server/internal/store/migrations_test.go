@@ -418,3 +418,48 @@ func TestRecordsEveryComputer(t *testing.T) {
 		t.Fatalf("records: %v", got)
 	}
 }
+
+// The groups' edits (79, server-core/03) in place of 78's renames: up from 78, down to it (its renames again), and up
+// from 78 as it was briefly written in place (group_edits already, no renames).
+func TestGroupEditsUp(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	owner, err := pgx.Connect(ctx, d.OwnerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(ctx)
+	columns := func() string {
+		t.Helper()
+		var cols string
+		if err := owner.QueryRow(ctx, `SELECT coalesce(string_agg(table_name || '.' || column_name, ',' ORDER BY table_name, column_name), '')
+		                               FROM information_schema.columns WHERE table_schema = current_schema()
+		                               AND table_name IN ('next_states', 'drafts') AND column_name IN ('renames', 'group_edits')`).Scan(&cols); err != nil {
+			t.Fatal(err)
+		}
+		return cols
+	}
+	const edits, renames = "drafts.group_edits,next_states.group_edits", "drafts.renames,next_states.renames"
+	if got := columns(); got != edits {
+		t.Fatalf("up: %s", got)
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 78); err != nil {
+		t.Fatalf("down to 78: %v", err)
+	}
+	if got := columns(); got != renames {
+		t.Fatalf("down to 78: %s", got)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil || columns() != edits {
+		t.Fatalf("up again: %s %v", columns(), err)
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 78); err != nil {
+		t.Fatalf("down to 78 again: %v", err)
+	}
+	if _, err := owner.Exec(ctx, `ALTER TABLE next_states DROP COLUMN renames, ADD COLUMN group_edits jsonb NOT NULL DEFAULT '[]';
+		ALTER TABLE drafts DROP COLUMN renames, ADD COLUMN group_edits jsonb NOT NULL DEFAULT '[]'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil || columns() != edits {
+		t.Fatalf("up from 78 as briefly written: %s %v", columns(), err)
+	}
+}

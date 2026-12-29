@@ -267,9 +267,28 @@ func TestMarkStepsBounded(t *testing.T) {
 	if err := limit.Report(ctx, e.s, e.company, pc, h, "locked", "again", at.Add(200*time.Second)); err != nil {
 		t.Fatalf("the same step again past the limit: %v", err)
 	}
-	// An hour on: taken again
-	if err := limit.Report(ctx, e.s, e.company, pc, h, "locking", "", at.Add(time.Hour+time.Second)); err != nil || entries() != MaxMarkStepsHour+1 {
-		t.Fatalf("an hour on: %v, %d entries", err, entries())
+	// An hour from the first, the limit's over: the same step again (within MarkStepAgain of the last, not logged) is
+	// logged, an entry and an event; again after it, neither
+	events := func() int {
+		t.Helper()
+		var n int
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM company_events WHERE company_id = $1 AND kind = 'lost_step'`, e.company).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := events(); n != MaxMarkStepsHour {
+		t.Fatalf("%d lost_step events past the limit, want %d", n, MaxMarkStepsHour)
+	}
+	if err := limit.Report(ctx, e.s, e.company, pc, h, "locked", "", at.Add(time.Hour+time.Second)); err != nil ||
+		entries() != MaxMarkStepsHour+1 || events() != MaxMarkStepsHour+1 {
+		t.Fatalf("an hour on: %v, %d entries, %d events", err, entries(), events())
+	}
+	if err := limit.Report(ctx, e.s, e.company, pc, h, "locked", "", at.Add(time.Hour+2*time.Second)); err != nil ||
+		entries() != MaxMarkStepsHour+1 || events() != MaxMarkStepsHour+1 {
+		t.Fatalf("an hour on, again: %v, %d entries, %d events", err, entries(), events())
 	}
 	if len(limit.of) != 1 {
 		t.Fatalf("%d windows kept", len(limit.of))

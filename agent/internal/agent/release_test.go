@@ -47,14 +47,14 @@ func TestPrepareRelease(t *testing.T) {
 		if _, err := a.Apply(ctx); err != nil {
 			t.Fatal(err)
 		}
-		a.releaseFor, a.releaseAt = "", time.Time{}
+		a.zipRetry = retry{}
 	}
 	kept := releasePath(a.Dir, "v1.3.0")
 
 	// Another release certificate than the one that signs it: not kept, tried again in an hour
 	state(strings.Repeat("ab", 32), files["wmanager-v1.3.0.zip"])
 	a.prepareRelease(ctx)
-	if _, err := os.Stat(kept); err == nil || a.releaseFor != "v1.3.0" {
+	if _, err := os.Stat(kept); err == nil || a.zipRetry.version != "v1.3.0" {
 		t.Fatal("another certificate's release kept")
 	}
 	// A ZIP the state doesn't name

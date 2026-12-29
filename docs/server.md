@@ -251,7 +251,8 @@ done yet are done to the rights' names, one after another:
 
 - a group renamed takes its rights to its new name (`rights.group_renamed` in the audit log, with the people, tokens
   and connections whose rights moved), merged with those a name given ahead already had there;
-- a group removed takes its rights with it (`rights.group_removed`, the same);
+- a group removed takes its rights with it (`rights.group_removed`, the same); an SSO rule for a person left with no
+  units goes too (a person's rule needs one), named in the entry (`sso_rules_dropped`: its connection and group);
 - so a name used again after its group was renamed or removed gets none of that group's rights;
 - nothing else changes them: a name no state has (a group planned) or no longer has (its computers moved to other
   groups in the editor, or a state signed outside the panel) keeps its rights, given ahead, and they count once a
@@ -259,7 +260,10 @@ done yet are done to the rights' names, one after another:
   the form again keeps it), and the company's SSO page says which of a rule's units the state doesn't have.
 
 Each draft sent has the renames and removals waiting then; a draft kept does only those still waiting, so another
-draft sent from the next state and kept after it doesn't do them again.
+draft sent from the next state and kept after it doesn't do them again. So an older draft kept after a newer one (its
+state undoing the newer one's changes) leaves the rights on the newer names, which its state may not have: like
+names given ahead, they count once a state has them again, and the page of a person's rights, the company's SSO
+page and the page "API tokens" mark them "not in the state".
 
 ## API tokens
 

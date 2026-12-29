@@ -223,3 +223,72 @@ func TestRollbackStep(t *testing.T) {
 		}
 	}
 }
+
+// The version's ZIP and its agent, both failing in one round, wait each its own time: neither is fetched again in
+// the next rounds before it, the other's success notwithstanding.
+func TestReleaseRetriesApart(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Managed = filepath.Join(t.TempDir(), "managed")
+	newAgent := []byte("MZ the new agent")
+	files, certHash := srv.ReleaseOf("v2.0.0", newAgent, []byte("PK the payload"))
+	hash := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	serial := int64(0)
+	state := func(release string) {
+		t.Helper()
+		serial++
+		raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+			Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: serial, Server: srv.URL, Release: release,
+			Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+			Files: map[string]string{}, Secrets: map[string]string{}, Actions: []verify.Action{},
+			Version: verify.Version{Name: "v2.0.0", Files: map[string]string{"wmanager-v2.0.0.zip": hash(files["wmanager-v2.0.0.zip"]),
+				AgentExe: hash(newAgent)}}})
+		st, _ := acme.key.SignStatement(raw, softkey.Options{})
+		srv.SubmitState(acme.admin, acme.id, st)
+		if _, err := a.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Apply(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handed := false
+	a.SelfHash = hash([]byte("MZ the old agent"))
+	a.SelfUpdate = func(string, *Update) error { handed = true; return nil }
+	kept := releasePath(a.Dir, "v2.0.0")
+
+	// Another certificate than the release's: both fail in one round, each waiting
+	state(strings.Repeat("ab", 32))
+	a.prepareRelease(ctx)
+	if a.prepareSelfUpdate(ctx) || handed {
+		t.Fatal("an agent of another certificate's release handed over")
+	}
+	if !a.zipRetry.waits("v2.0.0", a.now()) || !a.agentRetry.waits("v2.0.0", a.now()) {
+		t.Fatalf("their waits: %+v %+v", a.zipRetry, a.agentRetry)
+	}
+	// The release's certificate: neither fetched before its wait is over
+	state(certHash)
+	a.prepareRelease(ctx)
+	if _, err := os.Stat(kept); err == nil {
+		t.Fatal("the ZIP fetched again before its wait")
+	}
+	if a.prepareSelfUpdate(ctx) || handed {
+		t.Fatal("the agent fetched again before its wait")
+	}
+	// The ZIP's wait over: it is kept, the agent's still waits
+	a.zipRetry = retry{}
+	a.prepareRelease(ctx)
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("the ZIP once its wait is over: %v", err)
+	}
+	if a.prepareSelfUpdate(ctx) || handed || !a.agentRetry.waits("v2.0.0", a.now()) {
+		t.Fatal("the agent's wait ended by the ZIP's success")
+	}
+	// The agent's over: handed over
+	a.agentRetry = retry{}
+	if !a.prepareSelfUpdate(ctx) || !handed {
+		t.Fatal("the agent once its wait is over")
+	}
+}

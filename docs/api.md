@@ -48,10 +48,12 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
 
 - **At most 600 requests a minute** for each token (each server of several counts its own), refused before the token
   is even looked up once it is past them; past that, 429 with `Retry-After`. Each request it makes is counted on the
-  page "API tokens". A client address (an IPv6 address's /64) that gives 30 tokens the server doesn't take in a minute
-  (one it doesn't know, one ended, one from an address it may not come from, one of a closed company) gets 429 for
-  every request until the minute ends, before the database is asked; a string without a token's form (`wmapi_` and 43
-  characters) is answered 401 at once.
+  page "API tokens". A client address (an IPv6 address's /64) that gives 30 tokens the server doesn't know in a minute
+  gets 429 for every request until the minute ends, before the database is asked. A token the server knows but
+  doesn't take is counted as its own, not as the address's, so a stale client behind a NAT holds back no other token
+  there: one ended or of a closed company gets 429 from anywhere after 30 requests in a minute, one from an address it
+  may not come from gets 429 from that address (its client at the right one goes on). A string without a token's form
+  (`wmapi_` and 43 characters) is answered 401 at once.
 - **Lists** come in pages, oldest first (computers, records, employees and sites by their id): `{"items": [...],
   "next": "..."}`. `?limit=` takes 1 to 1000 (100 by default); `?cursor=` takes a page's `next` for the page after; no
   `next` is the last page. The runs, alerts and events take `?computer=<id>` too.

@@ -351,20 +351,24 @@ func reportMarkStep(ctx context.Context, s *store.Store, companyID, computerID s
 			return err
 		}
 		// The computer's row locked: its reports one at a time. The same step of the same mark within MarkStepAgain
-		// changes the row only: a computer shut down at each start, or a key taken from one, doesn't fill the audit log
+		// of one logged changes the row only: a computer shut down at each start, or a key taken from one, doesn't
+		// fill the audit log
 		var lastStep *string
 		var lastMark []byte
 		var lastAt *time.Time
-		if err := tx.QueryRow(ctx, `SELECT mark_step, mark_step_mark, mark_step_at FROM computers WHERE id = $1 FOR NO KEY UPDATE`,
-			computerID).Scan(&lastStep, &lastMark, &lastAt); err != nil {
+		var lastLogged bool
+		if err := tx.QueryRow(ctx, `SELECT mark_step, mark_step_mark, mark_step_at, mark_step_logged FROM computers
+		                            WHERE id = $1 FOR NO KEY UPDATE`, computerID).Scan(&lastStep, &lastMark, &lastAt, &lastLogged); err != nil {
 			return err
 		}
-		again := lastStep != nil && *lastStep == step && bytes.Equal(lastMark, mark[:]) && lastAt != nil && now.Sub(*lastAt) < MarkStepAgain
+		again := lastStep != nil && *lastStep == step && bytes.Equal(lastMark, mark[:]) && lastLogged && lastAt != nil &&
+			now.Sub(*lastAt) < MarkStepAgain
 		// Another step, or another mark's, is an entry, within the limit (steps taken in turn would add one each);
-		// past it the row only, so that the panel shows the newest
+		// past it the row only, so that the panel shows the newest, marked not logged: its repeat is logged once the
+		// limit allows. (The receivers' event, the trigger wm_event_computer's, goes by the same: migration 79.)
 		logged := !again && (mayLog == nil || mayLog())
-		if _, err := tx.Exec(ctx, `UPDATE computers SET mark_step = $2, mark_step_mark = $3, mark_step_at = $4, mark_step_detail = $5
-		                           WHERE id = $1`, computerID, step, mark[:], now, detail); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE computers SET mark_step = $2, mark_step_mark = $3, mark_step_at = $4, mark_step_detail = $5,
+		                           mark_step_logged = $6 WHERE id = $1`, computerID, step, mark[:], now, detail, again || logged); err != nil {
 			return err
 		}
 		if !logged {

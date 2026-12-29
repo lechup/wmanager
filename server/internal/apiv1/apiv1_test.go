@@ -393,9 +393,10 @@ func TestSweepOnce(t *testing.T) {
 	}
 }
 
-// A token the server doesn't take (ended, from an address it may not come from, of a closed company) counts as the
-// address's, as one not known does: past FailsPerMinute of them a minute, 429 before the database is asked, the
-// token's own requests (its client's, at the right address) not used up.
+// A token the server knows but doesn't take (ended, from an address it may not come from, of a closed company) counts
+// as the token's, not as the address's: past FailsPerMinute of them a minute, 429 before the database is asked, from
+// any address (from an address it may not come from: that one only); another token from the same address is taken,
+// and the token's own requests (its client's, at the right address) aren't used up.
 func TestTokensNotTaken(t *testing.T) {
 	e := setup(t)
 	spec := func(name string) apitokens.Spec {
@@ -406,45 +407,72 @@ func TestTokensNotTaken(t *testing.T) {
 	fenced := spec("fenced")
 	fenced.Addresses = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
 	ended, elsewhere, closed := e.token(ending), e.token(fenced), e.token(spec("closed"))
+	good := e.token(spec("good"))
 	minute := time.Now().Truncate(time.Minute).Add(30 * time.Second) // (all of a case's requests in one window)
 	for _, c := range []struct {
 		name, secret string
 		clock        time.Time
 		code         int
 		before       func()
+		// another address: past the limit there too (429), or not (the token's own answer there)
+		other     string
+		otherCode int
 	}{
-		{"ended", ended, minute.Add(2 * time.Hour), http.StatusUnauthorized, nil},
-		{"from an address it may not come from", elsewhere, minute, http.StatusForbidden, nil},
+		{"ended", ended, minute.Add(2 * time.Hour), http.StatusUnauthorized, nil, "203.0.113.9", http.StatusTooManyRequests},
+		{"from an address it may not come from", elsewhere, minute, http.StatusForbidden, nil, "192.0.2.5", http.StatusOK},
 		{"of a closed company", closed, minute, http.StatusForbidden, func() {
 			e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, e.acme)
 			e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
-		}},
+		}, "203.0.113.9", http.StatusTooManyRequests},
 	} {
 		if c.before != nil {
 			c.before()
 		}
-		a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return "198.51.100.7" },
+		addr := "198.51.100.7"
+		a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return addr },
 			Now: func() time.Time { return c.clock }}
 		h := a.Handler()
-		get := func() int {
+		get := func(secret string) int {
 			t.Helper()
 			req := httptest.NewRequest(http.MethodGet, Prefix+"token", nil)
-			req.Header.Set("Authorization", "Bearer "+c.secret)
+			req.Header.Set("Authorization", "Bearer "+secret)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			return rec.Code
 		}
 		for i := range FailsPerMinute {
-			if code := get(); code != c.code {
+			if code := get(c.secret); code != c.code {
 				t.Fatalf("%s, request %d: %d, want %d", c.name, i+1, code, c.code)
 			}
 		}
+		if len(a.windows) != 0 || len(a.fails) != 0 || len(a.refused) != 1 {
+			t.Fatalf("%s: %d tokens' windows, %d addresses', %d refused", c.name, len(a.windows), len(a.fails), len(a.refused))
+		}
+		db := a.Store
 		a.Store = nil // past the limit: refused without the database (none to ask)
-		if code := get(); code != http.StatusTooManyRequests {
+		if code := get(c.secret); code != http.StatusTooManyRequests {
 			t.Fatalf("%s, past the limit: %d, want 429", c.name, code)
 		}
-		if len(a.windows) != 0 || len(a.fails) != 1 {
-			t.Fatalf("%s: %d tokens' windows, %d addresses'", c.name, len(a.windows), len(a.fails))
+		if c.otherCode == http.StatusTooManyRequests {
+			addr = c.other
+			if code := get(c.secret); code != http.StatusTooManyRequests {
+				t.Fatalf("%s, past the limit, from another address: %d, want 429", c.name, code)
+			}
+			addr = "198.51.100.7"
+		}
+		a.Store = db
+		if c.otherCode == http.StatusOK {
+			addr = c.other
+			if code := get(c.secret); code != http.StatusOK {
+				t.Fatalf("%s, from its own address: %d", c.name, code)
+			}
+			addr = "198.51.100.7"
+		}
+		// Another token from the same address: taken (the company closed, none of its tokens is)
+		if c.before == nil {
+			if code := get(good); code != http.StatusOK {
+				t.Fatalf("%s, another token from the same address: %d", c.name, code)
+			}
 		}
 	}
 }

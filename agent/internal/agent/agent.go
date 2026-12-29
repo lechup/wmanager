@@ -277,9 +277,9 @@ type Agent struct {
 	// resetAt is when a run of the library's reset started (Unix nanoseconds, zero: none since the agent started):
 	// the keys aren't given for ResetKeysFor after it (v1.3, requirement 31)
 	resetAt atomic.Int64
-	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
-	releaseFor string
-	releaseAt  time.Time
+	// zipRetry and agentRetry: the version's ZIP, and its agent, that couldn't be fetched, and when each is tried
+	// again (apart: in one round both may fail, each waiting its own time)
+	zipRetry, agentRetry retry
 	// wireguard is the keys of the computer's WireGuard tunnels, by tunnel, in the newest report (nil: none read since
 	// the agent started), wireguardRead that report's time; wireguardGiven those given the server signed (nil: none
 	// yet), at wireguardAt
