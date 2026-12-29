@@ -140,8 +140,11 @@ party id no web page can claim.
 Networks keep them apart: only Caddy reaches the server (`front`), only the server and the migrations reach
 PostgreSQL (`data`), Grafana reaches PostgreSQL alone (`monitor`), the server reaches Loki for the logs and the
 heads (`heads`), and Caddy reaches Grafana, and Grafana Loki, on `logs`. `data`, `monitor` and `heads` have no way out. Caddy replaces any `X-Forwarded-For` a browser sends, and the server believes it from
-Caddy's address only. Clients that reach Docker over IPv6 come in through Docker's proxy, all from one address, and
-share the limits per address: use an A record only, or give Docker's networks IPv6.
+Caddy's address only. Docker keeps each container's output (the server's has a line for each request) in files of
+20 MB, 5 at most (`x-logging` of the compose file), so it can't fill the disk PostgreSQL and Loki write to: it is
+for a look at what happened lately (`docker compose logs`), not a record, which the audit log is. Clients that
+reach Docker over IPv6 come in through Docker's proxy, all from one address, and share the limits per address: use
+an A record only, or give Docker's networks IPv6.
 
 The database has these roles, the first two made at PostgreSQL's first start (`postgres/init.sh`):
 

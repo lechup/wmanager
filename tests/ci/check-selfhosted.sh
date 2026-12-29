@@ -63,6 +63,12 @@ grafana() { curl -sk --resolve "grafana.localhost:$https_port:127.0.0.1" "$@"; }
 inside() { docker compose -p "$project" exec -T grafana wget -qO- "$@"; }   # from Grafana's container, as the server
 for _ in $(seq 1 120); do [[ $(inside http://loki:3100/ready 2>/dev/null) == ready ]] && break; sleep 1; done
 for _ in $(seq 1 120); do grafana -f "https://grafana.localhost:$https_port/api/health" >/dev/null 2>&1 && break; sleep 1; done
+# Each container's output kept by Docker within a limit (json-file, 20 MB, 5 files), the ones that ended too
+logcfg=$(for c in $(docker compose -p "$project" ps -aq); do
+    docker inspect -f '{{.Name}} {{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}} {{index .HostConfig.LogConfig.Config "max-file"}}' "$c"
+done)
+[[ $(grep -c ' json-file 20m 5$' <<< "$logcfg") == "$(docker compose -p "$project" config --services | wc -l)" ]] &&
+    ok "every container's output kept within a limit" || fail "the containers' logs: $logcfg"
 
 push() {   # <tenant> <host label>: one line, as wmanager-server passes a computer's to the tenant of its company's id
     local ns

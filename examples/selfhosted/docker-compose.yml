@@ -17,8 +17,17 @@
 # Grafana Loki, on "logs".
 # The migrations run once at each start, as the owner of the tables, in a container of their own: the server never
 # holds that password.
+# Each container's output (the server's: a line a request) is kept by Docker in files of 20 MB, 5 at most: without a
+# limit it would grow until the disk, PostgreSQL's and Loki's too, is full. It is for a look (docker compose logs);
+# the record is the audit log.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
 services:
   caddy:
+    logging: *logging
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     ports:
@@ -37,6 +46,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
   loki:
+    logging: *logging
     image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     restart: unless-stopped
     networks: [logs, heads]
@@ -50,6 +60,7 @@ services:
       - ./loki-overrides.yaml:/etc/loki/overrides.yaml:ro
       - loki-data:/loki
   grafana:
+    logging: *logging
     image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     restart: unless-stopped
     # monitor: its own role on wmanager-server's database, to read the computers' last contact
@@ -71,6 +82,7 @@ services:
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
   postgres:
+    logging: *logging
     image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     restart: unless-stopped
     networks: [data, monitor]
@@ -89,6 +101,7 @@ services:
       retries: 30
   # The roles a newer kit needs (Grafana's, to read the computers' last contact), made at every start, then it ends.
   roles:
+    logging: *logging
     image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     networks: [data]
     cap_drop: [ALL]
@@ -105,6 +118,7 @@ services:
       - ./postgres/roles.sh:/roles.sh:ro
   # The migrations, as the owner of the tables, then it ends; the server starts after it.
   migrate:
+    logging: *logging
     build: &build
       context: ../..
       dockerfile: server/Dockerfile
@@ -124,6 +138,7 @@ services:
       WMANAGER_MIGRATE_DATABASE_URL_FILE: /run/secrets/migrate-database-url
     secrets: [database-url, migrate-database-url]
   wmanager:
+    logging: *logging
     # Built from this repository until releases publish the image (docs/implementation.md, stage 6)
     build: *build
     image: ${WMANAGER_IMAGE:-wmanager-server:local}
