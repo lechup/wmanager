@@ -97,6 +97,33 @@ Describe 'Restore-WmJournalEntry' {
         } finally { $k.Close() }
     }
 
+    It 'puts a negative DWord and QWord back whatever minus sign the computer''s culture has' {
+        $p = "Registry::$script:key"
+        New-ItemProperty -LiteralPath $p -Name 'D' -Value -1 -PropertyType DWord | Out-Null   # 0xFFFFFFFF
+        New-ItemProperty -LiteralPath $p -Name 'Q' -Value ([long]-5) -PropertyType QWord | Out-Null
+        $entries = @('D', 'Q') | ForEach-Object { Get-TestEntry -Path $script:key -Name $_ }
+        $entries[0].Value | Should -Be '-1'
+        Set-ItemProperty -LiteralPath $p -Name 'D' -Value 0
+        Set-ItemProperty -LiteralPath $p -Name 'Q' -Value ([long]0)
+        # A culture whose minus sign isn't - (Swedish, Norwegian, Finnish have U+2212 on Windows 10 and later; ~ here, so
+        # it doesn't hang on whether this .NET takes - for U+2212)
+        $saved = [Threading.Thread]::CurrentThread.CurrentCulture
+        $culture = New-Object Globalization.CultureInfo('sv-SE')
+        $culture.NumberFormat.NegativeSign = '~'
+        try {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $culture
+            foreach ($e in $entries) { Restore-WmJournalEntry -Entry $e | Should -BeTrue -Because $e.Name }
+        } finally {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $saved
+        }
+        $script:warnings | Should -BeNullOrEmpty
+        $k = Open-WmRegKey -Path $script:key
+        try {
+            $k.GetValue('D') | Should -Be -1
+            $k.GetValue('Q') | Should -Be ([long]-5)
+        } finally { $k.Close() }
+    }
+
     It 'removes a value that did not exist before' {
         $entry = Get-TestEntry -Path $script:key -Name 'Added'
         New-ItemProperty -LiteralPath "Registry::$script:key" -Name 'Added' -Value 1 -PropertyType DWord | Out-Null

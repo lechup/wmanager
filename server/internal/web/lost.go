@@ -26,6 +26,9 @@ type LostPart struct {
 	Marks []statements.Mark // the newest first
 	// Lost: its newest mark is a lost (an ended one too, as the server's cut-off goes); Wipe: one that wipes
 	Lost, Wipe bool
+	// FoundEnded: its newest mark is a found that ended (a later admin list dropped its signer's key), which a found
+	// signed again confirms: a wmanager-sign that first saw it after the key was dropped doesn't count it
+	FoundEnded bool
 	// AgentOld: marked lost while its agent doesn't ask for marks (older than v1.2): it acts once it updates
 	AgentOld bool
 	// Home: Windows Home by its inventory (no BitLocker lock: a shutdown at each start); NoBitLocker: its system
@@ -60,6 +63,7 @@ func (s *Server) lostPart(r *http.Request, ses auth.Session, companyID string, p
 		p.Lost, p.Wipe = true, p.Marks[0].Action == verify.MarkWipe
 		p.AgentOld = !pc.TakesMarks
 	}
+	p.FoundEnded = len(p.Marks) > 0 && p.Marks[0].Type == verify.TypeFound && p.Marks[0].Ended
 	if report != nil {
 		sys, _ := report.Inventory["system"].(map[string]any)
 		edition, _ := sys["edition"].(string)
@@ -100,8 +104,9 @@ var markErrors = map[string]string{"notinstate": "lost.notinstate", "message": "
 
 // markLost makes the draft of a lost mark (lock or wipe, with the recovery screen's message), and markFound of a
 // found, for one of the company's administrators: for a computer of the newest state, which wmanager-sign shows it by,
-// still enrolled; a lost not over a wipe (only a found ends that), a found over a lost. wmanager-sign is the gate: this
-// only spares an administrator a draft it would refuse, or one that changes nothing.
+// still enrolled; a lost not over a wipe (only a found ends that), a found over a lost or over a found that ended (to
+// confirm it again, LostPart.FoundEnded). wmanager-sign is the gate: this only spares an administrator a draft it would
+// refuse, or one that changes nothing.
 func (s *Server) markLost(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	s.markDraft(w, r, ses, verify.TypeLost)
 }
@@ -151,11 +156,12 @@ func (s *Server) markDraft(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return
 	}
 	lost := len(marks) > 0 && marks[0].Type == verify.TypeLost
+	foundEnded := len(marks) > 0 && marks[0].Type == verify.TypeFound && marks[0].Ended
 	switch {
 	case typ == verify.TypeLost && lost && marks[0].Action == verify.MarkWipe:
 		refuse("wiping")
 		return
-	case typ == verify.TypeFound && !lost:
+	case typ == verify.TypeFound && !lost && !foundEnded:
 		refuse("notlost")
 		return
 	}

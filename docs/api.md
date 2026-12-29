@@ -12,7 +12,8 @@ An administrator makes a token with:
 - **its rights**: `data`, `actions`, `records` (below);
 - **its units**: all of the company's computers, or groups and single computers, as a person's
   ([People's rights in the panel](server.md#peoples-rights-in-the-panel)): a group's computers are those the
-  company's newest state puts in it, its default groups too, so they follow the state;
+  company's newest state puts in it, its default groups too, so they follow the state, and a group renamed or
+  removed in the panel's editor takes the token's unit with it once the state signed from it is kept;
 - **the actions** approved in advance it may start (with the right `actions`; never `isolate` or `release`, which
   only people start);
 - **an end**, at most a year away;
@@ -45,8 +46,14 @@ all units, where the table above says so); the server keeps it to its units' com
 curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api/v1/computers
 ```
 
-- **At most 600 requests a minute** for each token (each server of several counts its own), before the token is even
-  looked up; past that, 429 with `Retry-After`. Each request it makes is counted on the page "API tokens".
+- **At most 600 requests a minute** for each token (each server of several counts its own), refused before the token
+  is even looked up once it is past them; past that, 429 with `Retry-After`. Each request it makes is counted on the
+  page "API tokens". A client address (an IPv6 address's /64) that gives 30 tokens the server doesn't know in a minute
+  gets 429 for every request until the minute ends, before the database is asked. A token the server knows but
+  doesn't take is counted as its own, not as the address's, so a stale client behind a NAT holds back no other token
+  there: one ended or of a closed company gets 429 from anywhere after 30 requests in a minute, one from an address it
+  may not come from gets 429 from that address (its client at the right one goes on). A string without a token's form
+  (`wmapi_` and 43 characters) is answered 401 at once.
 - **Lists** come in pages, oldest first (computers, records, employees and sites by their id): `{"items": [...],
   "next": "..."}`. `?limit=` takes 1 to 1000 (100 by default); `?cursor=` takes a page's `next` for the page after; no
   `next` is the last page. The runs, alerts and events take `?computer=<id>` too.
@@ -55,10 +62,11 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
   isn't passed by unseen. A row listed may change after (a run's status and output, an alert's end): a page read again
   from an earlier cursor shows them as they are now.
 - **Errors** are `{"error": "..."}`: 400 a bad page, body or value, 401 no token or not a working one, 403 a right the
-  token hasn't (or not with all units), an action it doesn't name, a computer outside its units, an address it may
-  not come from, or a token of a company closed ([Removing a company](server.md#removing-a-company)), 404 a call that isn't one, or an item outside its units, 409 a name taken, an item in use, or an
-  action on a computer marked lost (which runs isolation only), 429 too many requests (or an action's runs this hour
-  on a computer).
+  token hasn't (or not with all units), an action it doesn't name, a computer outside its units (or one removed from the
+  server since the newest state was signed), an address it may not come from, or a token of a company closed ([Removing
+  a company](server.md#removing-a-company)), 404 a call that isn't one, or an item outside its units, 409 a name taken,
+  an item in use, or an action on a computer marked lost (which runs isolation only), 429 too many requests (or an
+  action's runs this hour on a computer).
 - **Bodies** are JSON objects with exactly the members a call takes; dates are `YYYY-MM-DD` (or "" for none); an
   `employee` or `site` named is one of the company's (400 otherwise). A `PUT` sets every member (one left out is
   emptied), but a record's `computer`, which it keeps while that computer is enrolled.

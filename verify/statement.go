@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/lechup/wmanager/internal/serveraddr"
 )
 
 // Format is the version of the statements' format this code reads.
@@ -39,6 +39,9 @@ var ErrStatement = errors.New("statement refused")
 func bad(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrStatement, fmt.Sprintf(format, args...))
 }
+
+// ErrOtherCompany is a statement of another company than the chain's: an ErrStatement too.
+var ErrOtherCompany = errors.New("of another company")
 
 // Signed is a statement as it travels: its exact bytes, the id of the key that signed them, and the FIDO2
 // assertion over their SHA-256. Nothing is put into a canonical form: the hash is of these bytes.
@@ -825,6 +828,18 @@ func CheckMarkMessage(msg string) error {
 
 // markType is a statement's type when it is a lost or found mark, "" otherwise: read from its header only (a type
 // to pick the size limit and the members by), before its signature is checked.
+// stateAdmins is the admin list a state names, read alone before its signature is checked, as its keys are the ones
+// to check it with (as markType reads a mark's type); 0 for one that can't be read so. Nothing else of it is read.
+func stateAdmins(raw []byte) int64 {
+	var h struct {
+		Admins int64 `json:"admins"`
+	}
+	if len(raw) > MaxSize[TypeState] || json.Unmarshal(raw, &h) != nil {
+		return 0
+	}
+	return h.Admins
+}
+
 func markType(raw []byte) string {
 	var h struct {
 		Type string `json:"type"`
@@ -898,26 +913,12 @@ func exact(typ string, raw []byte, v any) error {
 	return nil
 }
 
-// checkServer allows exactly https://host[:port], the host in lower case, the port without leading zeros, and
-// nothing after it: one address has one spelling.
+// checkServer allows exactly the address as serveraddr.Normalize writes it, the one form the agents and wmanager-sign
+// keep and compare as text: https://host[:port], the host in lower case, no default port, nothing after it. One
+// address has one spelling.
 func checkServer(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" {
-		return bad("state: server is not https://host[:port]")
-	}
-	want := "https://" + strings.ToLower(u.Hostname())
-	if strings.Contains(u.Hostname(), ":") {
-		want = "https://[" + strings.ToLower(u.Hostname()) + "]"
-	}
-	if p := u.Port(); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			return bad("state: server has a bad port")
-		}
-		want += ":" + strconv.Itoa(n)
-	}
-	if raw != want {
-		return bad("state: server %q is not written as %q", clip(raw), want)
+	if n, err := serveraddr.Normalize(raw); err != nil || n != raw {
+		return bad("state: server %q is not written as https://host[:port] (lower case, no default port)", clip(raw))
 	}
 	return nil
 }

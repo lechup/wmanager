@@ -238,6 +238,12 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 	// The audit log past the period its newest signed state says (26b), never its newest entry, in a transaction of
 	// its own: a failure keeps the deleting above, and is tried again the next day
 	cutErr := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// The company's row first, as a state's keeping takes it (statements.SubmitState): a state kept meanwhile is
+		// kept before the period is read here, and seen, or after the cut, and newer than it, so that the cut is judged
+		// by the period it was made with (CutKeep, by the states' times)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
+			return err
+		}
 		keep, err := AuditKeep(ctx, tx, companyID)
 		if err != nil || keep == 0 {
 			return err

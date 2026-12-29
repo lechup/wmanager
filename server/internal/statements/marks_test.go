@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -209,5 +210,87 @@ func TestMarkSteps(t *testing.T) {
 	}
 	if strings.Join(steps, " ") != "locking locked" {
 		t.Fatalf("the audit log: %v", steps)
+	}
+}
+
+// A computer's step reports within the limit: steps taken in turn (each an audit entry) stop adding entries at
+// MaxMarkStepsHour an hour, each later one still shown as the last step; the same step again (no entry) is taken past
+// it; an hour on, the computer adds entries again.
+func TestMarkStepsBounded(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	pc := strings.Repeat("a1", 32)
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'PC-01')`, pc, e.company)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lost := e.mark(e.key, "lost", "lock", pc, time.Now())
+	if err := SubmitMark(ctx, e.s, e.admin, e.company, lost, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h := lost.Hash()
+	entries := func() int {
+		t.Helper()
+		recs, _, err := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.company))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, r := range recs {
+			if r.Entry.Action == "lost.step" {
+				n++
+			}
+		}
+		return n
+	}
+	var limit MarkStepLimit
+	at := time.Now()
+	steps := []string{"locking", "locked"}
+	for i := range 100 {
+		// Steps in turn: each an entry, up to the limit; past it, each still the computer's last step, with none
+		if err := limit.Report(ctx, e.s, e.company, pc, h, steps[i%2], strings.Repeat("x", MaxMarkDetail-1)+strconv.Itoa(i%10),
+			at.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatalf("step %d: %v", i+1, err)
+		}
+	}
+	if n := entries(); n != MaxMarkStepsHour {
+		t.Fatalf("%d lost.step entries, want %d", n, MaxMarkStepsHour)
+	}
+	// The newest is shown, past the limit too
+	if st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc); err != nil || st == nil || st.Step != steps[99%2] ||
+		!strings.HasSuffix(st.Detail, "9") || st.At.Sub(at.Add(99*time.Second)).Abs() > time.Millisecond {
+		t.Fatalf("the last step: %+v %v", st, err)
+	}
+	// The same step again: no entry, taken
+	if err := limit.Report(ctx, e.s, e.company, pc, h, "locked", "again", at.Add(200*time.Second)); err != nil {
+		t.Fatalf("the same step again past the limit: %v", err)
+	}
+	// An hour from the first, the limit's over: the same step again (within MarkStepAgain of the last, not logged) is
+	// logged, an entry and an event; again after it, neither
+	events := func() int {
+		t.Helper()
+		var n int
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM company_events WHERE company_id = $1 AND kind = 'lost_step'`, e.company).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := events(); n != MaxMarkStepsHour {
+		t.Fatalf("%d lost_step events past the limit, want %d", n, MaxMarkStepsHour)
+	}
+	if err := limit.Report(ctx, e.s, e.company, pc, h, "locked", "", at.Add(time.Hour+time.Second)); err != nil ||
+		entries() != MaxMarkStepsHour+1 || events() != MaxMarkStepsHour+1 {
+		t.Fatalf("an hour on: %v, %d entries, %d events", err, entries(), events())
+	}
+	if err := limit.Report(ctx, e.s, e.company, pc, h, "locked", "", at.Add(time.Hour+2*time.Second)); err != nil ||
+		entries() != MaxMarkStepsHour+1 || events() != MaxMarkStepsHour+1 {
+		t.Fatalf("an hour on, again: %v, %d entries, %d events", err, entries(), events())
+	}
+	if len(limit.of) != 1 {
+		t.Fatalf("%d windows kept", len(limit.of))
 	}
 }

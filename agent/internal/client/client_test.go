@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -81,6 +82,16 @@ func TestFile(t *testing.T) {
 	}
 	if len(asked) != 4 {
 		t.Fatalf("a bad hash was asked for: %v", asked)
+	}
+	// Up to a size of its use (a job's script; the review of 2026-12-29): one the server says is larger refused before
+	// any of it is written, one as large taken
+	b.Reset()
+	if n, err := c.FileUpTo(ctx, hex.EncodeToString(gh[:]), int64(len(good))-1, &b); !errors.Is(err, ErrFileTooLarge) || n != 0 ||
+		b.Len() != 0 || !strings.Contains(err.Error(), fmt.Sprint(len(good))) {
+		t.Fatalf("a file larger than its use takes: %d %v, %d written", n, err, b.Len())
+	}
+	if n, err := c.FileUpTo(ctx, hex.EncodeToString(gh[:]), int64(len(good)), &b); err != nil || !bytes.Equal(b.Bytes(), good) {
+		t.Fatalf("a file as large as its use takes: %d %v", n, err)
 	}
 }
 

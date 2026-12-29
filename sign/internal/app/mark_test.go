@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func withEnrolled(t *testing.T) (*world, verify.Computer, verify.Computer) {
 	o7 := verify.Computer{ID: id7, Name: "OFFICE-07", Groups: []string{"office", "finance"}}
 	w.srv.Draft(w.anna.account, w.company, "state", draft([]verify.Computer{o3, o7}, map[string]string{}, "wifi"))
 	w.anna.secrets = []string{"pw", "pw"}
-	w.anna.must("1\n"+o3.ID[:8]+"\n"+o7.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("1\n"+typedID(o3.ID)+"\n"+typedID(o7.ID)+"\nyes\n", "sign", "Acme")
 	return w, o3, o7
 }
 
@@ -188,6 +189,109 @@ func TestMarksTheServerHides(t *testing.T) {
 }
 
 func hexOf(h [32]byte) string { return hex.EncodeToString(h[:]) }
+
+// forgedFound is a found of the computer signed with a person's key under admin list 2, dated at: what the holder of
+// that key can sign after a later list dropped it.
+func forgedFound(t *testing.T, w *world, by *person, computer string, at time.Time) verify.Signed {
+	t.Helper()
+	raw, err := verify.Marshal(verify.Mark{Format: verify.Format, Type: verify.TypeFound, SignedAt: at.UTC().Truncate(time.Second),
+		Company: hexOf(w.srv.Lists(w.company)[0].Hash()), Computer: computer, Admins: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := by.dev.Key(verify.KeyID(mustCOSE(t, by))).SignStatement(raw, softkey.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed
+}
+
+// A found signed with a key a later admin list dropped, after that list (whoever holds the key dates it as they like,
+// before the list), and so first seen here after it, ends no lost: the lost it would hide is still offered to sign
+// again when its own signer's key is dropped, and stays the computer's newest kept here.
+func TestEndedFoundUnseenEndsNoLost(t *testing.T) {
+	w, o3, _ := withEnrolled(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	srv.Draft(w.bob.account, acme, "lost", map[string]any{"computer": o3.ID, "action": "lock", "message": "Call Bob"})
+	w.bob.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	lost := srv.Marks(w.anna.account, acme, o3.ID)[0]
+	forged := forgedFound(t, w, w.bob, o3.ID, lost.SignedAt.Add(time.Second))
+	// Signed once admin list 3 dropped Bob's key: the server can give it only from then (the marks read before list 3
+	// is signed don't have it)
+	w.anna.rewriteMarks = func(ms []verify.Signed) []verify.Signed {
+		if len(srv.Lists(acme)) < 3 {
+			return ms
+		}
+		return append(ms, forged)
+	}
+	srv.Advance(time.Minute)
+	out := w.anna.must("2\nyes\nno\nyes\n", "admins", "remove", "Acme")
+	if !strings.Contains(out, "OFFICE-03 was marked lost, to be locked, signed ") || !strings.Contains(out, "The mark of OFFICE-03 (Acme) is signed") ||
+		!strings.Contains(out, "OFFICE-03 has a found after it, signed ") {
+		t.Fatalf("the lost not offered under a found first seen after its key was dropped:\n%s", out)
+	}
+	co, _, err := w.anna.home.Company(hexOf(srv.Lists(acme)[0].Hash()))
+	if err != nil || co == nil {
+		t.Fatalf("the company held: %v", err)
+	}
+	if m, err := verify.ParseMark(co.Marks[o3.ID].Statement); err != nil || m.Type != verify.TypeLost {
+		t.Fatalf("kept as the newest: %+v %v", m, err)
+	}
+	srv.Draft(w.anna.account, acme, "found", map[string]any{"computer": o3.ID})
+	srv.Advance(time.Minute)
+	if out := w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "(first seen here after a later admin list dropped that key") {
+		t.Fatalf("the found first seen after its key was dropped not said:\n%s", out)
+	}
+}
+
+// The marks standing before an admin list are kept as seen by the administrator who signs it, even ones their home
+// never saw: a found its signer signed before the list dropped their key isn't taken for one first seen after it, and
+// the wipe before it isn't offered to sign again (a yes would wipe a computer found). One the server hid then and shows
+// later is said when the lost is offered.
+func TestFoundSeenBeforeItsKeyIsDropped(t *testing.T) {
+	w, o3, o7 := withEnrolled(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	for _, pc := range []verify.Computer{o3, o7} {
+		srv.Draft(w.bob.account, acme, "lost", map[string]any{"computer": pc.ID, "action": "wipe", "message": ""})
+		w.bob.must("1\n"+pc.ID[:8]+"\nyes\n", "sign", "Acme")
+		srv.Advance(time.Minute)
+		srv.Draft(w.bob.account, acme, "found", map[string]any{"computer": pc.ID})
+		w.bob.must("1\n"+pc.ID[:8]+"\nyes\n", "sign", "Acme")
+		srv.Advance(time.Minute)
+	}
+	found7 := srv.Marks(w.anna.account, acme, o7.ID)[0].Signed
+	w.anna.rewriteMarks = func(ms []verify.Signed) []verify.Signed {
+		return slices.DeleteFunc(ms, func(m verify.Signed) bool { return m.Hash() == found7.Hash() })
+	}
+	out := w.anna.must("2\nyes\nno\nno\n", "admins", "remove", "Acme")
+	if strings.Contains(out, "OFFICE-03 was marked lost") || !strings.Contains(out, "OFFICE-07 was marked lost, to be wiped") {
+		t.Fatalf("a wipe offered over a found seen before its key was dropped:\n%s", out)
+	}
+	co, _, err := w.anna.home.Company(hexOf(srv.Lists(acme)[0].Hash()))
+	if err != nil || co == nil {
+		t.Fatalf("the company held: %v", err)
+	}
+	if m, err := verify.ParseMark(co.Marks[o3.ID].Statement); err != nil || m.Type != verify.TypeFound {
+		t.Fatalf("kept as the newest: %+v %v", m, err)
+	}
+
+	// The hidden found shown: not counted (first seen after its key was dropped), and said before the wipe is offered
+	w.anna.rewriteMarks = nil
+	out = w.anna.must("no\nno\n", "restate", "Acme")
+	unproven := strings.Index(out, "OFFICE-07 has a found after it, signed ")
+	if unproven < 0 || !strings.Contains(out[unproven:], " by Bob, first seen here after a later admin list dropped that key") ||
+		unproven > strings.Index(out, "Sign the same mark of OFFICE-07 again") || strings.Contains(out, "OFFICE-03 was marked lost") ||
+		!strings.Contains(out, "The mark of OFFICE-07 isn't signed again") {
+		t.Fatalf("the found not said before the wipe is offered:\n%s", out)
+	}
+	if ms := srv.Marks(w.anna.account, acme, ""); len(ms) != 4 {
+		t.Fatalf("a mark signed: %+v", ms)
+	}
+}
 
 // No mark is signed with a state of a key removed since (its names are as it liked), nor offered to sign again.
 func TestMarksNotWithAForeignState(t *testing.T) {

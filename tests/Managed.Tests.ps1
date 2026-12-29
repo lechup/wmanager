@@ -111,6 +111,213 @@ Describe 'Add-WmScriptSecrets' {
     }
 }
 
+Describe 'Invoke-WmScriptProcess' {
+    BeforeAll {
+        $script:WmWorkDir = Join-Path $TestDrive 'script-work'
+        $script:marker = Join-Path $TestDrive 'ran.txt'
+        $where = Join-Path $TestDrive 'where.ps1'
+        [IO.File]::WriteAllText($where, "Set-Content -LiteralPath '$($script:marker)' -Value 1`r`n(Get-Location).Path`r`n[IO.Directory]::GetCurrentDirectory()`r`nexit 4`r`n")
+    }
+    BeforeEach {
+        Remove-Item -LiteralPath $script:marker -ErrorAction SilentlyContinue
+        # Its working folder where Initialize-WmWorkDir makes it, without the ACL that keeps out the person running
+        # the tests (tests\Common.Tests.ps1 checks that one)
+        Mock Initialize-WmWorkDir { New-Item -ItemType Directory -Force -Path $Path | Out-Null; $Path }
+    }
+
+    It 'runs the script in wmanager''s own working folder, not in the system TEMP' {
+        $r = Invoke-WmScriptProcess -File $where -TimeoutMinutes 2
+        $r.ExitCode | Should -Be 4
+        $lines = @($r.Output -split "\r?\n" | Where-Object { $_ })
+        $lines | Should -Be @($script:WmWorkDir, $script:WmWorkDir)
+        $lines[0] | Should -Not -Be ([IO.Path]::GetTempPath().TrimEnd('\'))
+        Should -Invoke Initialize-WmWorkDir -Times 1 -Exactly -ParameterFilter { $Path -eq $script:WmWorkDir }
+    }
+
+    It 'compiles only its output reader, not the code for a person''s session' {
+        Mock Initialize-WmUserSession { }
+        $r = Invoke-WmScriptProcess -File $where -TimeoutMinutes 2
+        $r.ExitCode | Should -Be 4
+        Should -Invoke Initialize-WmUserSession -Times 0
+        'Wmanager.Output.OutputReader' -as [type] | Should -Not -BeNullOrEmpty
+    }
+
+    It 'reads the output to its end, as before, when the output reader can''t be compiled' {
+        Mock Initialize-WmOutputReader { $null }
+        $r = Invoke-WmScriptProcess -File $where -TimeoutMinutes 2
+        $r.ExitCode | Should -Be 4
+        @($r.Output -split "\r?\n" | Where-Object { $_ }) | Should -Be @($script:WmWorkDir, $script:WmWorkDir)
+    }
+
+    It 'runs nothing when its working folder can''t be made' {
+        Mock Initialize-WmWorkDir { throw 'Access is denied' }
+        { Invoke-WmScriptProcess -File $where -TimeoutMinutes 2 } | Should -Throw '*Access is denied*'
+        Test-Path -LiteralPath $script:marker | Should -BeFalse
+    }
+
+    It 'keeps what a script wrote when it leaves a program running that holds its output open, without waiting for it' {
+        $left = Join-Path $TestDrive 'left.pid'
+        $leaves = Join-Path $TestDrive 'leaves.ps1'
+        # Started without a window of its own, the program gets the script's output and error pipes (as an installer's
+        # tray program or an updater does)
+        [IO.File]::WriteAllText($leaves, @(
+            "'before'"
+            "`$p = Start-Process -FilePath (Join-Path `$env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 60' -NoNewWindow -PassThru"
+            "Set-Content -LiteralPath '$left' -Value `$p.Id"
+            "'after'"
+            "[Console]::Error.WriteLine('on stderr')"
+            'exit 3') -join "`r`n")
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            $r = Invoke-WmScriptProcess -File $leaves -TimeoutMinutes 2
+            $watch.Stop()
+            $r.ExitCode | Should -Be 3
+            $r.Output | Should -Match 'before'
+            $r.Output | Should -Match 'after'
+            $r.Errors | Should -Match 'on stderr'
+            $watch.Elapsed.TotalSeconds | Should -BeLessThan 15
+        } finally {
+            if (Test-Path -LiteralPath $left) { Stop-Process -Id ([int](Get-Content -LiteralPath $left)) -Force -ErrorAction SilentlyContinue }
+        }
+    }
+}
+
+Describe 'Wmanager.Output.OutputReader' {
+    BeforeAll {
+        $script:readerType = Initialize-WmOutputReader
+        Initialize-WmUserSession   # its own copy, of the same code, for the user runs
+    }
+
+    It 'is compiled alone, and in the user runs'' code too' {
+        $script:readerType.FullName | Should -Be 'Wmanager.Output.OutputReader'
+        'Wmanager.OutputReader' -as [type] | Should -Not -BeNullOrEmpty
+    }
+
+    It 'gives what came while the pipe is still open, and all of it at its end' {
+        $server = New-Object System.IO.Pipes.AnonymousPipeServerStream([System.IO.Pipes.PipeDirection]::Out)
+        $client = New-Object System.IO.Pipes.AnonymousPipeClientStream([System.IO.Pipes.PipeDirection]::In, $server.ClientSafePipeHandle)
+        try {
+            $reader = New-Object Wmanager.Output.OutputReader((New-Object System.IO.StreamReader($client)))
+            $bytes = [Text.Encoding]::UTF8.GetBytes("first line`r`n")
+            $server.Write($bytes, 0, $bytes.Length)
+            $server.Flush()
+            [Wmanager.Output.OutputReader]::WaitAll([Wmanager.Output.OutputReader[]]@($reader), 500) | Should -BeFalse   # still open
+            $deadline = (Get-Date).AddSeconds(10)
+            while ($reader.Take() -ne "first line`r`n" -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 50 }
+            $reader.Take() | Should -Be "first line`r`n"
+            $bytes = [Text.Encoding]::UTF8.GetBytes('last')
+            $server.Write($bytes, 0, $bytes.Length)
+            $server.Dispose()   # its end
+            [Wmanager.Output.OutputReader]::WaitAll([Wmanager.Output.OutputReader[]]@($reader), 10000) | Should -BeTrue
+            $reader.Take() | Should -Be "first line`r`nlast"
+        } finally {
+            $server.Dispose()
+        }
+    }
+
+    It 'gives no type when it can''t be compiled, said once, not compiled again' {
+        $saved = $script:WmOutputReaderNamespace, $script:WmOutputReaderCode, $script:WmOutputReaderFailed
+        $script:WmOutputReaderNamespace, $script:WmOutputReaderCode, $script:WmOutputReaderFailed = 'Wmanager.OutputNone', 'not C# {', $false
+        try {
+            Mock Write-WmLog { }
+            Initialize-WmOutputReader | Should -BeNullOrEmpty
+            Initialize-WmOutputReader | Should -BeNullOrEmpty
+            Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.output_reader_failed' -and $Level -eq 'warn' }
+        } finally {
+            $script:WmOutputReaderNamespace, $script:WmOutputReaderCode, $script:WmOutputReaderFailed = $saved
+        }
+    }
+}
+
+Describe 'Invoke-WmUserScript' {
+    BeforeAll {
+        $script:WmUserWorkDir = Join-Path $TestDrive 'user-work'
+        $script:anna = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+    }
+    BeforeEach {
+        # lib\UserSession.ps1's Windows API (SYSTEM, a person's session) stands in; the folders are made without the ACL
+        # that keeps out the person running the tests (tests\Common.Tests.ps1 checks that one)
+        Mock Initialize-WmUserSession { }
+        Mock Get-WmSessionSid { $script:anna }
+        Mock Initialize-WmWorkDir { New-Item -ItemType Directory -Force -Path $Path | Out-Null; $Path }
+        Mock Invoke-WmUserProcess { [pscustomobject]@{ TimedOut = $false; ExitCode = 3; Output = 'out'; Errors = 'err' } }
+    }
+
+    It 'runs the script in a folder of wmanager''s own for that person, which they may change, never in their TEMP' {
+        $file = 'C:\ProgramData\wmanager\state\logon\all+logon+10-drive.ps1'
+        $r = Invoke-WmUserScript -SessionId 2 -File $file -Environment @{ WMANAGER_GROUP = 'all' } -TimeoutMinutes 5
+        $r.ExitCode | Should -Be 3
+        $r.Output | Should -Be 'out'
+        $r.Errors | Should -Be 'err'
+        $work = Join-Path $script:WmUserWorkDir $script:anna
+        Should -Invoke Invoke-WmUserProcess -Times 1 -Exactly -ParameterFilter {
+            $SessionId -eq 2 -and $Sid -eq $script:anna -and $Directory -eq $work -and $TimeoutMs -eq 300000 -and
+            $Environment['WMANAGER_GROUP'] -eq 'all' -and
+            $CommandLine -like "*\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$file`"" }
+        # The folder of the people's folders SYSTEM's and the administrators' only; the person's own theirs to change
+        Should -Invoke Initialize-WmWorkDir -Times 1 -Exactly -ParameterFilter { $Path -eq $script:WmUserWorkDir -and -not $Modify }
+        Should -Invoke Initialize-WmWorkDir -Times 1 -Exactly -ParameterFilter { $Path -eq $work -and ($Modify -join ',') -eq $script:anna }
+        Should -Invoke Invoke-WmUserProcess -Times 0 -ParameterFilter { $Directory -eq $env:TEMP -or -not $Directory }
+    }
+
+    It 'starts nothing when the person''s folder can''t be made, or the session has no user''s SID' {
+        Mock Initialize-WmWorkDir { throw 'Access is denied' }
+        { Invoke-WmUserScript -SessionId 2 -File 'C:\x.ps1' } | Should -Throw '*Access is denied*'
+        Mock Initialize-WmWorkDir { New-Item -ItemType Directory -Force -Path $Path | Out-Null; $Path }
+        Mock Get-WmSessionSid { '..\..\elsewhere' }
+        { Invoke-WmUserScript -SessionId 2 -File 'C:\x.ps1' } | Should -Throw "*has no user's SID*"
+        Should -Invoke Invoke-WmUserProcess -Times 0
+    }
+
+    It 'gives a run that reached its time limit no exit code' {
+        Mock Invoke-WmUserProcess { [pscustomobject]@{ TimedOut = $true; ExitCode = 0; Output = 'half'; Errors = '' } }
+        $r = Invoke-WmUserScript -SessionId 2 -File 'C:\x.ps1' -TimeoutMinutes 1
+        $r.ExitCode | Should -BeNullOrEmpty
+        $r.Output | Should -Be 'half'
+    }
+}
+
+Describe 'Copy-WmCheckedScripts' {
+    BeforeAll {
+        $script:WmManagedDir = Join-Path $TestDrive 'managed'
+        $script:WmContentDir = $null   # the files straight in WmManagedDir
+        # A script in the verified copy, as the content lists it
+        function New-TestScript {
+            param([string]$Rel, [string]$Text)
+            $file = Join-Path $script:WmManagedDir ($Rel -replace '/', '\')
+            New-Item -ItemType Directory -Force -Path (Split-Path $file -Parent) | Out-Null
+            [IO.File]::WriteAllText($file, $Text)
+            return [pscustomobject]@{ Path = $Rel; Hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash }
+        }
+    }
+    BeforeEach { $dir = Join-Path $TestDrive ('copies-' + [guid]::NewGuid().ToString('N')) }
+
+    It 'gives two scripts whose paths differ only in where a - is two copies, each with its own bytes' {
+        # With / as -, both were office-logon-logon-drive.ps1: one ran twice, the other never
+        $a = New-TestScript 'groups/office/logon/logon-drive.ps1' "'first'`r`n"
+        $b = New-TestScript 'groups/office-logon/logon/drive.ps1' "'second'`r`n"
+        $r = Copy-WmCheckedScripts -Scripts @($a, $b) -Dir $dir
+        $r.Errors.Count | Should -Be 0
+        $r.Copies[$a.Path] | Should -Not -Be $r.Copies[$b.Path]
+        [IO.File]::ReadAllText($r.Copies[$a.Path]) | Should -Be "'first'`r`n"
+        [IO.File]::ReadAllText($r.Copies[$b.Path]) | Should -Be "'second'`r`n"
+        Split-Path $r.Copies[$a.Path] -Leaf | Should -Be 'office+logon+logon-drive.ps1'
+        Split-Path $r.Copies[$b.Path] -Leaf | Should -Be 'office-logon+logon+drive.ps1'
+    }
+
+    It 'removes the copies under the names before, also where it keeps the copies of other scripts' {
+        $a = New-TestScript 'groups/all/scripts/10-profile.ps1' "exit 0`r`n"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dir 'all-scripts-10-profile.ps1'), "exit 1`r`n")   # named as before
+        [IO.File]::WriteAllText((Join-Path $dir 'all+jobs+daily+inbox.ps1'), "exit 0`r`n")     # another script's
+        $r = Copy-WmCheckedScripts -Scripts @($a) -Dir $dir -Keep
+        @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object Name | Sort-Object) |
+            Should -Be @('all+jobs+daily+inbox.ps1', 'all+scripts+10-profile.ps1')
+        $r = Copy-WmCheckedScripts -Scripts @($a) -Dir $dir
+        @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object Name) | Should -Be @('all+scripts+10-profile.ps1')
+    }
+}
+
 Describe 'Invoke-WmLogonScripts' {
     BeforeAll {
         # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a
@@ -152,14 +359,14 @@ Describe 'Invoke-WmLogonScripts' {
         Invoke-WmLogonScripts -Config $cfg
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
         Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter {
-            $SessionId -eq 1 -and $File -like '*all-logon-10-drive.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
+            $SessionId -eq 1 -and $File -like '*all+logon+10-drive.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
             $Environment['WMANAGER_SECRET_SHAREUSER'] -eq 'office' -and $Environment['WMANAGER_GROUP'] -eq 'all' -and $TimeoutMinutes -eq 5 }
-        Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter { $File -like '*all-logon-20-hello.ps1' -and $Environment.Count -eq 2 }
+        Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter { $File -like '*all+logon+20-hello.ps1' -and $Environment.Count -eq 2 }
         Should -Invoke Write-WmLog -Times 2 -Exactly -ParameterFilter { $Message -match 'mapped as \*\*\* with \*\*\*' }
         Should -Invoke Write-WmLog -Times 0 -ParameterFilter { "$Message" -match 'p4ss|office' }
         Should -Invoke Write-WmLog -Times 2 -Exactly -ParameterFilter { $Key -eq 'logon.script_done' }
         # What the users' processes read: the verified file, in the folder only administrators change
-        [IO.File]::ReadAllText((Join-Path $script:WmLogonDir 'all-logon-20-hello.ps1')) | Should -Be "exit 0`r`n"
+        [IO.File]::ReadAllText((Join-Path $script:WmLogonDir 'all+logon+20-hello.ps1')) | Should -Be "exit 0`r`n"
 
         # The same sign-in again: nothing more
         Invoke-WmLogonScripts -Config $cfg
@@ -203,7 +410,7 @@ Describe 'Invoke-WmLogonScripts' {
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'logon.script_not_run' -and $Arguments[0] -eq 'all/40-changed' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'logon.script_exit_code' -and $Arguments[1] -eq 3 -and $Level -eq 'error' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'logon.script_timeout' -and $Arguments[0] -eq 'all/60-hangs' }
-        Test-Path -LiteralPath (Join-Path $script:WmLogonDir 'all-logon-40-changed.ps1') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $script:WmLogonDir 'all+logon+40-changed.ps1') | Should -BeFalse
     }
 
     It 'starts wmanager-Jobs after a sign-in when scripts or jobs run as the user, also without sign-in scripts' {
@@ -291,11 +498,11 @@ Describe 'Invoke-WmStartupScripts' {
         $script:order = New-Object System.Collections.Generic.List[string]
         Mock Invoke-WmScriptProcess { [void]$script:order.Add((Split-Path $File -Leaf)); [pscustomobject]@{ ExitCode = 0; Output = 'mapped as office with p4ss-W0rd'; Errors = '' } }
         Invoke-WmStartupScripts -Config $cfg
-        $script:order | Should -Be @('all-startup-10-first.ps1', 'all-startup-20-clean.ps1', 'office-startup-10-share.ps1')
+        $script:order | Should -Be @('all+startup+10-first.ps1', 'all+startup+20-clean.ps1', 'office+startup+10-share.ps1')
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter {
-            $File -like '*office-startup-10-share.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
+            $File -like '*office+startup+10-share.ps1' -and $Environment['WMANAGER_SECRET_SHAREPASSWORD'] -eq 'p4ss-W0rd' -and
             $Environment['WMANAGER_GROUP'] -eq 'office' -and $Environment['WMANAGER_COMPUTER'] -eq 'PC-1' -and $TimeoutMinutes -eq 7 }
-        Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*all-startup-20-clean.ps1' -and $Environment.Count -eq 2 }
+        Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*all+startup+20-clean.ps1' -and $Environment.Count -eq 2 }
         Should -Invoke Write-WmLog -Times 0 -ParameterFilter { "$Message" -match 'p4ss|office with' }
         Should -Invoke Write-WmLog -Times 3 -Exactly -ParameterFilter { $Key -eq 'startup.script_done' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'startup.scripts' -and $Arguments[0] -eq 3 }
@@ -330,7 +537,7 @@ Describe 'Invoke-WmStartupScripts' {
         Set-StartupFiles @{ 'groups/all/startup/10-first.ps1' = "exit 0`r`n" }
         Mock Get-WmVerifiedGroups { [pscustomobject]@{ Files = $script:startupFiles; Groups = @('all'); Settings = $cfg.Management } }
         Invoke-WmStartupScripts -Config $cfg
-        Test-Path -LiteralPath (Join-Path $script:WmStartupDir 'all-startup-10-first.ps1') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $script:WmStartupDir 'all+startup+10-first.ps1') | Should -BeTrue
         $script:startupFiles = @{}
         Invoke-WmStartupScripts -Config $cfg
         @(Get-ChildItem -LiteralPath $script:WmStartupDir -File).Count | Should -Be 0
@@ -429,7 +636,7 @@ Describe 'scripts and jobs that run as the user' {
         Invoke-WmGroupScripts -Config $cfg
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
         Should -Invoke Invoke-WmUserScript -Times 1 -Exactly -ParameterFilter {
-            $SessionId -eq 2 -and $File -like '*user-run*all-scripts-10-profile.ps1' -and $Environment['WMANAGER_SECRET_PW'] -eq 's3cret-Value' -and
+            $SessionId -eq 2 -and $File -like '*user-run*all+scripts+10-profile.ps1' -and $Environment['WMANAGER_SECRET_PW'] -eq 's3cret-Value' -and
             -not $Environment.ContainsKey('WMANAGER_GROUP_DIR') -and $Environment['WMANAGER_GROUP'] -eq 'all' }
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*20-machine.ps1' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.script_done' -and $Arguments[0] -eq 'groups/all/scripts/10-profile.ps1 (user2)' }
@@ -470,6 +677,21 @@ Describe 'scripts and jobs that run as the user' {
         $script:WmRunSessions = $null
         Invoke-WmGroupScripts -Config $cfg -RetryFailedAfterHours 20
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
+    }
+
+    It 'doesn''t run a SYSTEM script whose working folder can''t be made: failed, tried again, the next ones run' {
+        $first = Add-Item 'groups/all/scripts/10-first.ps1' "exit 0`r`n"
+        $second = Add-Item 'groups/all/scripts/20-second.ps1' "exit 0`r`n"
+        Mock Get-WmManagedContent { [pscustomobject]@{ Scripts = @($first, $second) } }
+        Mock Invoke-WmScriptProcess {
+            if ($File -like '*10-first.ps1') { throw (New-WmError 'common.secure_failed' @('C:\ProgramData\wmanager\state\script-work', 'is a link')) }
+            [pscustomobject]@{ ExitCode = 0; Output = ''; Errors = '' }
+        }
+        Invoke-WmGroupScripts -Config $cfg
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter {
+            $Key -eq 'managed.script_not_run' -and $Arguments[0] -eq 'groups/all/scripts/10-first.ps1' -and $Level -eq 'error' }
+        (Read-WmTabState $script:WmScriptsFailed).ContainsKey('groups/all/scripts/10-first.ps1') | Should -BeTrue
+        (Read-WmTabState $script:WmScriptsState).ContainsKey('groups/all/scripts/20-second.ps1') | Should -BeTrue
     }
 
     It 'takes 75 as not now: neither done nor failed, tried again at the next run, no error' {
@@ -563,7 +785,7 @@ Describe 'scripts and jobs that run as the user' {
         Mock Invoke-WmUserScript { [pscustomobject]@{ ExitCode = 0; Output = '{"kind":"inbox"}'; Errors = '' } }
         Invoke-WmGroupJobs -Config $cfg -Content $content
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
-        Should -Invoke Invoke-WmUserScript -Times 2 -Exactly -ParameterFilter { $Environment['WMANAGER_JOB'] -eq 'all/inbox' -and $File -like '*all-jobs-daily-inbox.ps1' }
+        Should -Invoke Invoke-WmUserScript -Times 2 -Exactly -ParameterFilter { $Environment['WMANAGER_JOB'] -eq 'all/inbox' -and $File -like '*all+jobs+daily+inbox.ps1' }
         Should -Invoke Write-WmLog -Times 2 -Exactly -ParameterFilter { $Message -eq '{"kind":"inbox"}' -and $Task -eq 'all/inbox' }
         # Not due again today; a person who signs in later gets it
         $script:WmRunSessions = $null
@@ -743,7 +965,14 @@ Describe 'Event scripts' {
         $script:WmManagedDir = Join-Path $TestDrive 'managed-events'
         $script:WmEventsDir = Join-Path $TestDrive 'events'
         $script:WmEventsState = Join-Path $TestDrive 'events-state.txt'
-        $script:WmEventsMutex = 'wmanager-test-events-' + [guid]::NewGuid().ToString('N')
+        # The agent's folder as the agent makes it (the administrators', SYSTEM's and theirs only): the event scripts'
+        # lock is a file in it
+        $script:savedStateDir = $script:WmStateDir
+        $script:WmStateDir = Join-Path $TestDrive 'state-events'
+        New-Item -ItemType Directory -Force -Path $script:WmStateDir | Out-Null
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+        $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+        [IO.Directory]::CreateDirectory((Join-Path $script:WmStateDir 'agent'), $acl) | Out-Null
         $script:WmHostName = 'PC-1'
         $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid; ScriptTimeoutMinutes = 7 }
                   Secrets = @{ ShareUser = 'office'; SharePassword = 'p4ss-W0rd' } }
@@ -763,6 +992,9 @@ Describe 'Event scripts' {
             param([string]$Path, [datetime]$When)
             Save-WmTabState -Path $script:WmEventsState -Map @{ $Path = $When.ToUniversalTime().ToString('o') }
         }
+    }
+    AfterAll {
+        $script:WmStateDir = $script:savedStateDir
     }
     BeforeEach {
         Remove-Item -LiteralPath $script:WmEventsDir, $script:WmManagedDir, $script:WmEventsState -Recurse -Force -ErrorAction SilentlyContinue
@@ -796,7 +1028,7 @@ Describe 'Event scripts' {
         }
         Invoke-WmEventScript -Config $cfg -Name 'office/drives' -Key (Get-WmEventKey 'System 7040 Service Control Manager') -Record '123' -Log 'System'
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter {
-            $File -like '*office-events-drives.ps1' -and $Environment['WMANAGER_EVENT'] -eq 'System 7040 Service Control Manager' -and
+            $File -like '*office+events+drives.ps1' -and $Environment['WMANAGER_EVENT'] -eq 'System 7040 Service Control Manager' -and
             $Environment['WMANAGER_EVENT_RECORD'] -eq '123' -and $Environment['WMANAGER_EVENT_LOG'] -eq 'System' -and
             $Environment['WMANAGER_SECRET_SHAREUSER'] -eq 'office' -and -not $Environment.ContainsKey('WMANAGER_SECRET_SHAREPASSWORD') -and
             $Environment['WMANAGER_GROUP'] -eq 'office' -and $Environment['WMANAGER_COMPUTER'] -eq 'PC-1' -and $TimeoutMinutes -eq 7 }
@@ -862,19 +1094,49 @@ Describe 'Event scripts' {
         Mock Get-WmVerifiedGroups { $null }
         Invoke-WmEventScript -Config $cfg -Name 'all/net' -CopyWaitSeconds 0
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'events.no_copy' -and $Level -eq 'warn' }
-        # Another one holds the lock of the event scripts (in its own thread)
-        $other = [powershell]::Create().AddScript("`$m = New-Object System.Threading.Mutex(`$false, '$($script:WmEventsMutex)'); `$null = `$m.WaitOne(); Start-Sleep -Seconds 4; `$m.ReleaseMutex()")
-        $busy = $other.BeginInvoke()
+        # Another one holds the lock of the event scripts (its file in the agent's folder, held open sharing nothing)
+        $held = Enter-WmFileLock -Name 'events.lock'
+        $held | Should -Not -BeNullOrEmpty
         try {
-            Start-Sleep -Milliseconds 1500
             Invoke-WmEventScript -Config $cfg -Name 'all/net' -WaitMinutes 0 -Session
             Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'events.busy' -and $Arguments[0] -eq 'all/net' }
             Should -Invoke Get-WmVerifiedGroups -Times 1 -Exactly
             # The person at the screen is read before waiting
             Should -Invoke Get-WmConsoleSession -Times 1 -Exactly
         } finally {
-            $null = $other.EndInvoke($busy)
-            $other.Dispose()
+            Exit-WmLock $held
+        }
+    }
+
+    It 'is not kept out by a named mutex of the old name somebody holds, nor by the runs'' lock' {
+        Set-EventFiles @{ 'groups/all/events/net.ps1' = "# wmanager-event: network`r`nexit 0`r`n" }
+        $m = New-Object System.Threading.Mutex($true, 'Global\wmanager-events')
+        $run = Enter-WmLock
+        try {
+            Invoke-WmEventScript -Config $cfg -Name 'all/net' -Key (Get-WmEventKey 'network') -WaitMinutes 0
+            Should -Invoke Write-WmLog -Times 0 -Exactly -ParameterFilter { $Key -eq 'events.busy' }
+            Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly
+        } finally {
+            Exit-WmLock $run
+            $m.ReleaseMutex()
+            $m.Dispose()
+        }
+        # The lock let go after the run: the next one takes it
+        $after = Enter-WmFileLock -Name 'events.lock'
+        $after | Should -Not -BeNullOrEmpty
+        Exit-WmLock $after
+    }
+
+    It 'runs no event script without the agent''s folder as the agent makes it (no lock)' {
+        Set-EventFiles @{ 'groups/all/events/net.ps1' = "# wmanager-event: network`r`nexit 0`r`n" }
+        $agentDir = Join-Path $script:WmStateDir 'agent'
+        Rename-Item -LiteralPath $agentDir -NewName 'agent-aside'
+        try {
+            Invoke-WmEventScript -Config $cfg -Name 'all/net' -Key (Get-WmEventKey 'network') -WaitMinutes 0
+            Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'events.busy' }
+            Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
+        } finally {
+            Rename-Item -LiteralPath (Join-Path $script:WmStateDir 'agent-aside') -NewName 'agent'
         }
     }
 }
@@ -1043,6 +1305,13 @@ Describe 'The state wmanager-agent applied' {
         $kept = @{}
         Use-WmAgentConfig $kept
         $kept.UpdateTime | Should -Be '22:00'
+    }
+
+    It 'gives the installer of a company''s Chocolatey mirror its SHA-256 from the state, none when the state leaves it out' {
+        $settings = (New-View $script:stateFiles | ConvertFrom-Json).settings
+        (ConvertTo-WmStateConfig -Settings $settings).ChocolateyInstallSha256 | Should -BeExactly ''
+        $settings | Add-Member -NotePropertyName chocolatey_install_sha256 -NotePropertyValue ('ab' * 32)
+        (ConvertTo-WmStateConfig -Settings $settings).ChocolateyInstallSha256 | Should -BeExactly ('ab' * 32)
     }
 
     It 'gives the configuration the state''s settings, in its keys and shapes, its source''s password from the secret it names' {

@@ -147,23 +147,21 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 		}
 		return cur, nil
 	}
-	got := parseState(srv)
-	if got == nil || got.Company != ch.CompanyID() {
+	// Checked under the admin list it names, its signature before the rest of it is read; one whose signer is no
+	// longer an administrator is kept aside
+	got, cerr := ch.CheckState(*srv)
+	switch {
+	case errors.Is(cerr, verify.ErrOtherCompany):
 		a.say("state.bad", name, a.t("state.notours"))
 		return cur, nil
+	case cerr != nil:
+		a.say("state.bad", name, cerr.Error())
+		return cur, nil
 	}
-	// Checked under the admin list it names; one whose signer is no longer an administrator is kept aside
-	_, cerr := ch.CheckState(*srv)
-	if _, current := ch.AdminKeys()[srv.Key]; cerr != nil || !current {
-		signer := ""
-		if cerr == nil {
-			signer = formerSigner(ch, *srv)
-		}
+	if _, current := ch.AdminKeys()[srv.Key]; !current {
+		signer := formerSigner(ch, *srv)
 		if signer == "" {
-			if cerr == nil {
-				cerr = errors.New("signed by a key not of its admin list")
-			}
-			a.say("state.bad", name, cerr.Error())
+			a.say("state.bad", name, "signed by a key not of its admin list")
 			return cur, nil
 		}
 		// Signed under an earlier list (its signer's key was in it): it takes no serial up under the newest. A
@@ -707,8 +705,14 @@ func settingChanges(old, next verify.Settings, whole bool) ([]string, bool) {
 		}
 		return show.Visible(string(v))
 	}
+	// Each setting the new one writes, and (not whole) one the old one wrote that the new one leaves out: a member
+	// written only when set (chocolatey_install_sha256) taken out is a change too
+	keys := maps.Clone(now)
+	if !whole {
+		maps.Copy(keys, was)
+	}
 	var out []string
-	for _, k := range slices.Sorted(maps.Keys(now)) {
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
 		w, v := was[k], now[k]
 		switch {
 		case whole:
@@ -1229,8 +1233,9 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		return err
 	}
 
-	// A new computer is added only with the start of its id typed, as its installer showed it: the server can't
-	// swap two waiting computers.
+	// A new computer is added only with its fingerprint typed (the first 128 bits of its id, the hash of its key), as
+	// its installer showed it: the server can't swap two waiting computers, nor name a key of its own whose id
+	// merely starts alike (8 characters are 32 bits, which a server can match by trying keys).
 	known := map[string]bool{}
 	if held != nil {
 		for _, co := range held.Computers {
@@ -1245,7 +1250,8 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		if err != nil {
 			return err
 		}
-		if !strings.EqualFold(strings.TrimSpace(got), co.ID[:8]) {
+		id, _ := hex.DecodeString(co.ID) // checked: the SHA-256 of the computer's key, in hex (verify.ParseState)
+		if len(id) != 32 || !verify.MatchesFingerprint([32]byte(id), got) {
 			return a.fail("err.idmismatch", show.Visible(co.Name))
 		}
 	}

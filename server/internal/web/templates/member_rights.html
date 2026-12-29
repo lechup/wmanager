@@ -13,7 +13,8 @@
 </fieldset>
 <fieldset><legend>{{t "people.units"}}</legend>
 <p class="muted">{{t "memberrights.units.help"}}</p>
-<div class="row">{{range .Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $f.Groups .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "people.nogroups"}}</span>{{end}}</div>
+<div class="row">{{range .Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $f.Groups .}} checked{{end}}> <code>{{.}}</code></label>{{else}}{{if not .Planned}}<span class="muted">{{t "people.nogroups"}}</span>{{end}}{{end}}
+{{range .Planned}}<label class="check"><input type="checkbox" name="groups" value="{{.}}" checked> <code>{{.}}</code> <span class="muted">({{t "rights.notinstate"}})</span></label>{{end}}</div>
 <div class="row">{{range .Computers}}<label class="check"><input type="checkbox" name="computers" value="{{.ID}}"{{if has $f.Computers .ID}} checked{{end}}> {{.Name}} <code>{{slice .ID 0 8}}</code></label>{{else}}<span class="muted">{{t "state.nocomputers"}}</span>{{end}}</div>
 </fieldset>
 <p><button>{{t "people.save"}}</button></p>

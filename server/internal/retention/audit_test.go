@@ -21,6 +21,15 @@ import (
 // state keeps a state of the company's with the audit log's period keep, unsigned: the server reads what it keeps.
 func (f *fixture) state(company string, serial int64, keep int) {
 	f.t.Helper()
+	f.exec(stateRow, f.stateArgs(company, serial, keep)...)
+}
+
+// stateRow keeps a state (stateArgs).
+const stateRow = `INSERT INTO statements (company_id, hash, type, serial, admins, signed, signed_by) VALUES ($1, $2, 'state', $3, 1, $4, 'test')`
+
+// stateArgs are stateRow's values of a state of the company's with the audit log's period keep.
+func (f *fixture) stateArgs(company string, serial int64, keep int) []any {
+	f.t.Helper()
 	zero := strings.Repeat("0", 64)
 	d := verify.StateDraft{Settings: verify.DefaultSettings(), AuditKeep: keep}.Filled()
 	st := verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: time.Now().UTC().Truncate(time.Second),
@@ -40,8 +49,7 @@ func (f *fixture) state(company string, serial int64, keep int) {
 		f.t.Fatal(err)
 	}
 	h := sha256.Sum256(raw)
-	f.exec(`INSERT INTO statements (company_id, hash, type, serial, admins, signed, signed_by) VALUES ($1, $2, 'state', $3, 1, $4, 'test')`,
-		company, h[:], serial, signed)
+	return []any{company, h[:], serial, signed}
 }
 
 func (f *fixture) entries(chain, company string, n int) {
@@ -162,5 +170,60 @@ func TestAuditCut(t *testing.T) {
 	set, err := retention.Company(ctx, f.s, f.admin, f.acme, 90)
 	if err != nil || set.AuditKeep != 0 || set.AuditAnchor == nil || set.AuditAnchor.Seq != 2 {
 		t.Fatalf("Acme's settings: %+v %v", set, err)
+	}
+}
+
+// A state kept while the keeper would cut (its transaction holding the company's row, as SubmitState does): the cut
+// waits for it and is made with its period, so that the cut is judged by the period it was made with (CutKeep), not
+// a lasting false "broken" (a cut with the old period judged by the new one).
+func TestAuditCutWhileStateKept(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.state(f.acme, 1, 730)
+	chain := audit.CompanyChain(f.acme)
+	f.entries(chain, f.acme, 3)
+	f.age(chain, 2, 800)
+	// A state keeping the log whole, being kept
+	tx, err := f.s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if err := store.SetWho(ctx, tx, store.System); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, f.acme); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, stateRow, f.stateArgs(f.acme, 2, 0)...); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- (&retention.Keeper{Store: f.s, LokiKeep: 90}).Run(ctx, time.Now()) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the keeper didn't wait for the state being kept: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var a *audit.Anchor
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var err error
+		a, err = audit.AnchorOf(ctx, tx, chain)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	keep, err := retention.CutKeep(ctx, f.s, chain, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := audit.Judge(a, nil, time.Time{}, keep); err != nil || a != nil {
+		t.Fatalf("cut while a state keeping the log whole was being kept: %v, %v", a, err)
 	}
 }

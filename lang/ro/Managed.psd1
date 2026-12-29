@@ -43,6 +43,7 @@
     'managed.retry_next_update'          = 'se va reîncerca la următoarea actualizare'
     'managed.retry_after_hours'          = 'se va reîncerca peste {0} h sau după modificarea scriptului'
     'managed.script_timeout'             = '{0}: timpul a expirat ({1} min), oprit; {2}.'
+    'managed.output_reader_failed'       = 'Cititorul ieșirii scripturilor nu a putut fi compilat ({0}): ieșirea lor este citită până la capăt, ca înainte, deci un script care lasă un program pornit nu dă niciuna.'
     'managed.script_exit_code'           = '{0}: s-a încheiat cu codul de ieșire {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: gata, este necesară o repornire.'
     'managed.script_done'                = '{0}: gata.'

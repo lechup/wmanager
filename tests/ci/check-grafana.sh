@@ -9,8 +9,12 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-loki_image=grafana/loki:3.3.2
-grafana_image=grafana/grafana:11.4.0
+# The kit's own Loki and Grafana, as its compose file pins them (by digest)
+image_of() { sed -n "s|^ *image: *\($1:[^ ]*\).*|\1|p" "$root/examples/selfhosted/docker-compose.yml" | head -1; }
+loki_image=$(image_of grafana/loki)
+grafana_image=$(image_of grafana/grafana)
+[[ $loki_image == *@sha256:* && $grafana_image == *@sha256:* ]] ||
+    { echo "ERROR: no grafana/loki or grafana/grafana pinned by digest in examples/selfhosted/docker-compose.yml" >&2; exit 1; }
 id=wm-check-$$
 work=$(mktemp -d)
 cleanup() {

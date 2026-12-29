@@ -721,6 +721,16 @@ const MinPace = 64 << 10 // a second
 // written is the file only when it returns nil. It comes for as long as it keeps coming (StallTimeout at most
 // between two parts, MinPace on average after 10 minutes), its size said before it comes, up to MaxFile.
 func (c *Client) File(ctx context.Context, hash string, w io.Writer) (int64, error) {
+	return c.FileUpTo(ctx, hash, MaxFile, w)
+}
+
+// ErrFileTooLarge is a file larger than what is fetched for its use.
+var ErrFileTooLarge = errors.New("the server's file is too large")
+
+// FileUpTo is File for a file of at most max bytes (a job's script, kept in memory): one the server says is larger
+// is refused before any of it is read (ErrFileTooLarge, its size named), one that comes larger cut there.
+func (c *Client) FileUpTo(ctx context.Context, hash string, max int64, w io.Writer) (int64, error) {
+	max = min(max, MaxFile)
 	want, err := hex.DecodeString(hash)
 	if err != nil || len(want) != sha256.Size || hex.EncodeToString(want) != hash {
 		return 0, fmt.Errorf("not a file's hash: %.70q", hash)
@@ -740,18 +750,21 @@ func (c *Client) File(ctx context.Context, hash string, w io.Writer) (int64, err
 		raw, _ := io.ReadAll(io.LimitReader(body, 16<<10))
 		return 0, c.refusal(resp, raw)
 	}
-	if resp.ContentLength < 0 || resp.ContentLength > MaxFile {
-		return 0, fmt.Errorf("the server's file has no size, or is larger than %d bytes", int64(MaxFile))
+	if resp.ContentLength < 0 {
+		return 0, errors.New("the server's file has no size")
+	}
+	if resp.ContentLength > max {
+		return 0, fmt.Errorf("%w: %d bytes, larger than %d", ErrFileTooLarge, resp.ContentLength, max)
 	}
 	all := time.AfterFunc(10*time.Minute+time.Duration(resp.ContentLength/MinPace)*time.Second, cancel)
 	defer all.Stop()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(body, MaxFile+1))
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(body, max+1))
 	switch {
 	case err != nil:
 		return n, err
-	case n > MaxFile:
-		return n, errors.New("the server's file is too large")
+	case n > max:
+		return n, ErrFileTooLarge
 	case !bytes.Equal(h.Sum(nil), want):
 		return n, ErrFileHash
 	}

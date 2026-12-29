@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Antwoord met j of n.'
     'common.unknown_language'     = 'Onbekende taal ''{0}''; {1} wordt gebruikt. Beschikbaar: {2}.'
     'common.timed_out'            = 'geen resultaat na {0} s; wachten gestopt'
+    'common.lock_no_folder'       = 'De map van wmanager-agent {0} ontbreekt of is niet zoals de agent hem maakt (alleen SYSTEM en de beheerders): zonder die map draait er niets van wmanager. Gestopt.'
+    'common.lock_failed'          = 'De vergrendeling in de map van wmanager-agent kon niet worden genomen: {0}. Gestopt.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

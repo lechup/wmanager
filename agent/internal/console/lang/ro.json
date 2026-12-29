@@ -13,7 +13,7 @@
  "enroll.aborted": "Nu s-a înregistrat nimic.",
  "enroll.checked": "Amprenta se potrivește. Administratorii firmei:",
  "enroll.company": "Serverul %s spune că tokenul este pentru firma %s.",
- "enroll.done": "Înregistrat ca %s. Identificatorul său începe cu %s: un administrator adaugă calculatorul, după acesta și după nume, în starea firmei.",
+ "enroll.done": "Înregistrat ca %s. Amprenta calculatorului este %s: un administrator o tastează, așa cum este afișată aici, când adaugă calculatorul în starea firmei.",
  "enroll.intro": "wmanager-agent înregistrează acest calculator pe serverul firmei sale. Aveți nevoie de adresa serverului, de un token de înregistrare de pe pagina firmei din panou și de amprenta firmei, notată când a fost creată.",
  "enroll.introtagged": "wmanager-agent înregistrează acest calculator pe serverul firmei sale, pe care îl indică acest program de instalare. Aveți nevoie de amprenta firmei, notată când a fost creată.",
  "enroll.tagged": "Acest program de instalare este pentru firma %s pe serverul %s, așa cum spune marcajul său; amprenta tastată în continuare verifică administratorii firmei, nu acest nume sau acest server.",

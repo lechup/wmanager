@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -25,8 +26,33 @@ import (
 // ReleasesFolder is where the agent keeps the release its state names, checked.
 const ReleasesFolder = "releases"
 
-// releaseRetry is how long a release that couldn't be fetched or checked waits before it is tried again.
-const releaseRetry = time.Hour
+// releaseRetry is how long a release that couldn't be fetched or checked waits before it is tried again;
+// releaseBusy, give or take a half (jitter), one the server was too busy to send (429: its places for releases' files
+// taken, as in a rollout), so that a fleet's rollout takes minutes more, not hours, and isn't asked for all at once.
+const (
+	releaseRetry = time.Hour
+	releaseBusy  = 5 * time.Minute
+)
+
+// retry is a release's file that couldn't be fetched or checked: of which version, and when it is tried again.
+type retry struct {
+	version string
+	at      time.Time
+}
+
+// waits says whether the version's file waits still, at now.
+func (r retry) waits(version string, now time.Time) bool {
+	return !r.at.IsZero() && r.version == version && now.Before(r.at)
+}
+
+// releaseWait is how long a release whose fetch failed with err waits before it is tried again.
+func releaseWait(err error) time.Duration {
+	var ce *client.Error
+	if errors.As(err, &ce) && ce.Status == http.StatusTooManyRequests {
+		return jitter(releaseBusy)
+	}
+	return releaseRetry
+}
 
 // ReleaseZip is the payload's ZIP of a release.
 func ReleaseZip(tag string) string { return "wmanager-" + tag + ".zip" }
@@ -56,7 +82,7 @@ func keptRelease(dir string, v verify.GroupVersion) string {
 }
 
 // prepareRelease fetches and checks the payload's ZIP of the version the state held names for this computer, if it
-// isn't kept yet; the others kept go. One that fails waits releaseRetry.
+// isn't kept yet; the others kept go. One that fails waits releaseWait.
 func (a *Agent) prepareRelease(ctx context.Context) {
 	v := a.view.Load()
 	if v == nil || v.state == nil || a.Dir == "" {
@@ -67,18 +93,19 @@ func (a *Agent) prepareRelease(ctx context.Context) {
 	if ver.Files[ReleaseZip(ver.Name)] == "" || keptRelease(a.Dir, ver) != "" {
 		return
 	}
-	if !a.releaseAt.IsZero() && a.releaseFor == ver.Name && a.now().Before(a.releaseAt) {
+	if a.zipRetry.waits(ver.Name, a.now()) {
 		return
 	}
 	if err := a.fetchRelease(ctx, st, ver); err != nil {
+		wait := releaseWait(err)
 		if ctx.Err() == nil {
 			a.Log.Warn("the version's release couldn't be fetched or checked; trying again later", "version", ver.Name,
-				"err", err, "in", releaseRetry)
+				"err", err, "in", wait.Round(time.Second))
 		}
-		a.releaseFor, a.releaseAt = ver.Name, a.now().Add(releaseRetry)
+		a.zipRetry = retry{ver.Name, a.now().Add(wait)}
 		return
 	}
-	a.releaseFor, a.releaseAt = "", time.Time{}
+	a.zipRetry = retry{}
 	a.Log.Info("the version's release is fetched and checked: the payload installs it at its next update", "version", ver.Name)
 }
 

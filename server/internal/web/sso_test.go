@@ -8,13 +8,16 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/crewjam/saml"
 
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
+	"github.com/lechup/wmanager/server/internal/compliance"
 	"github.com/lechup/wmanager/server/internal/notices"
 	"github.com/lechup/wmanager/server/internal/sso"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
@@ -624,6 +627,217 @@ func TestSSOPasskeyCheck(t *testing.T) {
 	}
 	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "passkey.vouch") || !strings.Contains(body, "passkey.withdraw") {
 		t.Fatalf("the audit log: %.6000s", body)
+	}
+}
+
+// The alerts' e-mail addresses and the monthly compliance report (decided 2026-12-29): in a session from SSO, other
+// addresses (some added or taken away) and the monthly report turned on want a passkey checked, as the alerts'
+// webhooks do, and nothing is kept without one; the other settings, the same addresses in another case, and the
+// report turned off need none; a session with a password and the panel's second factor needs none either.
+func TestSSOAlertRecipients(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	p := ssotest.New(t, "wmanager", "s3cret")
+	p.Now = e.clock.now
+	e.panel.LokiClient, e.panel.PrivateTargets, e.panel.PublicURL = p.Client(), true, "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	owner.get("/c/" + acme + "/sso")
+	owner.post("/c/"+acme+"/sso", url.Values{"name": {"IdP"}, "issuer": {p.Issuer}, "client_id": {"wmanager"}, "client_secret": {"s3cret"},
+		"mfa_amr": {"mfa"}, "rule0_group": {"wm-admins"}, "rule0_role": {"admin"}})
+	owner.post("/c/"+acme+"/sso/domain", url.Values{"domain": {"acme.example"}})
+	owner.get("/admin/sso")
+	owner.post("/admin/sso/approve", url.Values{"domain": {"acme.example"}})
+	alertsForm := func(emails string) url.Values {
+		return url.Values{"kinds": {"off"}, "off_days": {"3"}, "disk_pct": {"10"}, "disk_gb": {"15"}, "restart_days": {"7"},
+			"defender_days": {"3"}, "emails": {emails}, "lang": {"en"}}
+	}
+	alertsKept := func() alerts.Settings {
+		t.Helper()
+		set, err := alerts.SettingsOf(ctx, e.panel.Store, me, acme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+	complianceForm := func(monthly bool) url.Values {
+		v := url.Values{"checks": {"firewall"}, "signature_days": {"3"}, "update_days": {"14"}, "contact_days": {"7"}}
+		if monthly {
+			v.Set("monthly", "on")
+		}
+		return v
+	}
+	monthly := func() bool {
+		t.Helper()
+		set, err := compliance.SettingsOf(ctx, e.panel.Store, me, acme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set.Monthly
+	}
+	// The owner, with a password and the panel's second factor: an address kept without a check
+	owner.get("/c/" + acme + "/alerts")
+	if code, _ := owner.post("/c/"+acme+"/alerts/settings", alertsForm("it@acme.example")); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Saved") || !slices.Equal(alertsKept().Emails, []string{"it@acme.example"}) {
+		t.Fatalf("the owner's address: %d %.2000s", code, owner.last)
+	}
+
+	anna := e.browser()
+	ssoSignInAs(t, anna, p, "anna@acme.example", "s-anna", "wm-admins")
+	// Another threshold, the same address in another case: kept without a check
+	anna.get("/c/" + acme + "/alerts")
+	form := alertsForm("IT@acme.example")
+	form.Set("off_days", "5")
+	if code, _ := anna.post("/c/"+acme+"/alerts/settings", form); code != http.StatusOK || !strings.Contains(anna.last, "Saved") ||
+		alertsKept().OffDays != 5 {
+		t.Fatalf("a threshold through SSO: %d %.2000s", code, anna.last)
+	}
+	// An address added, or the one there taken away: the page that checks a passkey, nothing kept
+	for _, emails := range []string{"IT@acme.example\r\nmallory@evil.example", ""} {
+		anna.get("/c/" + acme + "/alerts")
+		form := alertsForm(emails)
+		form.Set("off_days", "7")
+		if code, body := anna.post("/c/"+acme+"/alerts/settings", form); code != http.StatusForbidden ||
+			!strings.Contains(body, "Check your passkey") || !strings.Contains(body, `<a href="/c/`+acme+`/alerts">`) {
+			t.Fatalf("the addresses %q unchecked: %d %.2000s", emails, code, body)
+		}
+		if set := alertsKept(); !slices.Equal(set.Emails, []string{"IT@acme.example"}) || set.OffDays != 5 {
+			t.Fatalf("the addresses %q kept unchecked: %+v", emails, set)
+		}
+	}
+	// The monthly report: the other settings kept without a check; turned on, the page that checks a passkey
+	anna.get("/c/" + acme + "/compliance")
+	if code, _ := anna.post("/c/"+acme+"/compliance/settings", complianceForm(false)); code != http.StatusOK ||
+		!strings.Contains(anna.last, "Saved.") {
+		t.Fatalf("the compliance settings through SSO: %d %.2000s", code, anna.last)
+	}
+	anna.get("/c/" + acme + "/compliance")
+	if code, body := anna.post("/c/"+acme+"/compliance/settings", complianceForm(true)); code != http.StatusForbidden ||
+		!strings.Contains(body, "Check your passkey") || !strings.Contains(body, `<a href="/c/`+acme+`/compliance">`) || monthly() {
+		t.Fatalf("the monthly report unchecked: %d %.2000s", code, body)
+	}
+	// Her passkey checked, vouched for by the owner: both kept
+	pk := addPasskey(t, anna)
+	checkPasskey(t, anna, pk, "/account")
+	vouch := vouchCodeOf(t, anna)
+	owner.get("/c/" + acme + "/passkeys")
+	if code, body := owner.post("/c/"+acme+"/passkeys", url.Values{"passkey": {waitingID(t, owner.last, "anna@acme.example", "/passkeys")},
+		"code": {vouch}}); code != http.StatusOK || !strings.Contains(body, "The passkey is vouched for") {
+		t.Fatalf("vouched: %d %.2000s", code, body)
+	}
+	anna.get("/c/" + acme + "/alerts")
+	if code, _ := anna.post("/c/"+acme+"/alerts/settings", alertsForm("IT@acme.example\r\nsoc@acme.example")); code != http.StatusOK ||
+		!slices.Equal(alertsKept().Emails, []string{"IT@acme.example", "soc@acme.example"}) {
+		t.Fatalf("the addresses checked: %d %.2000s", code, anna.last)
+	}
+	anna.get("/c/" + acme + "/compliance")
+	if code, _ := anna.post("/c/"+acme+"/compliance/settings", complianceForm(true)); code != http.StatusOK || !monthly() {
+		t.Fatalf("the monthly report checked: %d %.2000s", code, anna.last)
+	}
+	// 6 minutes on: turned off without a check
+	e.clock.add(6 * time.Minute)
+	anna.get("/c/" + acme + "/compliance")
+	if code, _ := anna.post("/c/"+acme+"/compliance/settings", complianceForm(false)); code != http.StatusOK || monthly() {
+		t.Fatalf("the monthly report turned off: %d %.2000s", code, anna.last)
+	}
+}
+
+// The alerts' e-mail addresses changed and the monthly compliance report turned on are e-mailed to all the company's
+// administrators, as an alert webhook added is (decided 2026-12-29), in the alerts' language; the other settings,
+// the same addresses in another order or case, and the report turned off, aren't.
+func TestAlertRecipientNotices(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme := owner.idOf("Acme")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {owner.idOf("owner@example.com")}, "role": {"admin"}})
+	e.person(owner, "pat@example.com", acme, "admin")
+	e.person(owner, "paul@example.com", acme, "person")
+	m := &pageMail{}
+	ns := &notices.Sender{Store: e.panel.Store, Mail: m, Words: Words, PanelURL: "https://wm.example.com", Log: e.panel.Log}
+	mails := func() string {
+		t.Helper()
+		if err := ns.Send(context.Background(), e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		out := strings.Join(m.sent, "\n")
+		m.sent = nil
+		return out
+	}
+	mails() // the memberships'
+	alertsForm := func(emails, offDays, lang string) url.Values {
+		return url.Values{"kinds": {"off"}, "off_days": {offDays}, "disk_pct": {"10"}, "disk_gb": {"15"}, "restart_days": {"7"},
+			"defender_days": {"3"}, "emails": {emails}, "lang": {lang}}
+	}
+	saveAlerts := func(form url.Values) {
+		t.Helper()
+		owner.get("/c/" + acme + "/alerts")
+		if code, body := owner.post("/c/"+acme+"/alerts/settings", form); code != http.StatusOK || !strings.Contains(body, "Saved") {
+			t.Fatalf("the alerts' settings %v: %d %.2000s", form, code, body)
+		}
+	}
+	saveCompliance := func(monthly bool, signatureDays string) {
+		t.Helper()
+		v := url.Values{"checks": {"firewall"}, "signature_days": {signatureDays}, "update_days": {"14"}, "contact_days": {"7"}}
+		if monthly {
+			v.Set("monthly", "on")
+		}
+		owner.get("/c/" + acme + "/compliance")
+		if code, body := owner.post("/c/"+acme+"/compliance/settings", v); code != http.StatusOK || !strings.Contains(body, "Saved.") {
+			t.Fatalf("the compliance settings %v: %d %.2000s", v, code, body)
+		}
+	}
+	const changed = "owner@example.com,pat@example.com|wmanager · Acme: the alerts' e-mail addresses changed by owner@example.com|"
+	const turnedOn = "owner@example.com,pat@example.com|wmanager · Acme: the monthly compliance report turned on by owner@example.com|"
+
+	// Addresses where there were none: e-mailed once, to the administrators (not Paul), with the entry's action
+	saveAlerts(alertsForm("it@acme.example", "3", "en"))
+	if got := mails(); strings.Count(got, changed) != 1 || !strings.Contains(got, "The company's audit log has them (alerts.set).") ||
+		strings.Contains(got, "paul@example.com") {
+		t.Fatalf("the addresses set: %s", got)
+	}
+	// Another threshold, the same address in another case: none
+	saveAlerts(alertsForm("IT@acme.example", "5", "en"))
+	if got := mails(); got != "" {
+		t.Fatalf("a threshold: %s", got)
+	}
+	// One added, the two in another order, one taken away
+	for _, c := range []struct {
+		emails string
+		sent   bool
+	}{{"IT@acme.example\r\nsoc@acme.example", true}, {"soc@acme.example\r\nit@acme.example", false}, {"soc@acme.example", true}, {"", true}} {
+		saveAlerts(alertsForm(c.emails, "5", "en"))
+		if got := mails(); (strings.Count(got, changed) == 1) != c.sent {
+			t.Fatalf("the addresses %q (e-mailed: %v): %s", c.emails, c.sent, got)
+		}
+	}
+	// The monthly report: its other settings none; turned on, e-mailed; other settings while on, and off, none
+	for _, c := range []struct {
+		monthly bool
+		days    string
+		sent    bool
+	}{{false, "3", false}, {true, "3", true}, {true, "4", false}, {false, "4", false}, {true, "4", true}} {
+		saveCompliance(c.monthly, c.days)
+		if got := mails(); (strings.Count(got, turnedOn) == 1) != c.sent ||
+			(c.sent && !strings.Contains(got, "The company's audit log has its settings (compliance.set).")) {
+			t.Fatalf("the report %v, %s days (e-mailed: %v): %s", c.monthly, c.days, c.sent, got)
+		}
+	}
+	// In the alerts' language
+	saveAlerts(alertsForm("", "5", "pl"))
+	saveCompliance(false, "4")
+	saveCompliance(true, "4")
+	if got := mails(); !strings.Contains(got, "|wmanager · Acme: włączenie miesięcznego raportu zgodności, owner@example.com|") {
+		t.Fatalf("in Polish: %s", got)
 	}
 }
 

@@ -668,7 +668,7 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 	}
 	err := a.retry(ctx, job, func() error {
 		script.Reset()
-		_, err := a.Client.File(ctx, job.Script, &script)
+		_, err := a.Client.FileUpTo(ctx, job.Script, MaxScript, &script)
 		return err
 	})
 	var refused error // its values and life against its script's rules (v1.3, 31a): refused, never run, its secrets not fetched
@@ -804,6 +804,10 @@ func (a *Agent) endRun(ctx context.Context, job string, e client.RunEnd) error {
 	}
 	return nil
 }
+
+// MaxScript is the largest script of a job fetched (kept in memory, two fetched at once): twice what the panel
+// takes typed (8 MiB), far more than a person signing a job reads whole. One larger fails, its size named.
+var MaxScript int64 = 16 << 20
 
 // passing says whether an error may pass: the server busy (429), down (5xx), or out of reach. A file that isn't its
 // hash, or too large, or any other answer, won't.

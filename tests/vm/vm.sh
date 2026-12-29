@@ -11,7 +11,7 @@
 #   tests/vm/vm.sh wait <vm>                           wait until SSH answers, the same way
 #   tests/vm/vm.sh restart <vm>                        restart Windows and wait until the new one answers
 #   tests/vm/vm.sh stop <vm>                           full Windows shutdown (not Fast Startup), then stop
-#   tests/vm/vm.sh status                              which machines run
+#   tests/vm/vm.sh status                              which machines run (and the folder they are in)
 #   tests/vm/vm.sh ssh <vm> [command]                  PowerShell over SSH as "tester" (administrator)
 #   tests/vm/vm.sh copy <vm> <local-path> <win-path>   copy files into the machine (scp -r)
 #   tests/vm/vm.sh copyout <vm> <win-path> <local-path>  copy a file out of the machine (scp)
@@ -48,7 +48,9 @@ set -euo pipefail
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 here=$(cd "$(dirname "$0")" && pwd)
-base=${WM_VM_DIR:-$HOME/vm/wmanager}
+# Absolute: QEMU's and swtpm's command lines name their pid files by it, and live_pid knows the machine's own
+# processes by those names (a relative WM_VM_DIR would leave the machine's QEMU taken for another's, and running)
+base=$(realpath -m -- "${WM_VM_DIR:-$HOME/vm/wmanager}")
 self=$here/$(basename "$0")
 repo=$(cd "$here/../.." && pwd)
 args=("$@")
@@ -93,7 +95,36 @@ print("WMT" + r[:12], uuid.uuid4(), "52:54:00:%s:%s:%s" % (r[12:14].lower(), r[1
     read -r id_serial id_uuid id_mac < "$f"
 }
 
-running() { [[ -f $dir/qemu.pid ]] && kill -0 "$(cat "$dir/qemu.pid")" 2>/dev/null; }
+# live_pid <pid file> [<prefix>]: the pid in <pid file>, when that process is the one that wrote it: an argument of
+# its command line names the pid file, after <prefix> (QEMU's -pidfile <file>, swtpm's --pid file=<file>), compared
+# as real paths, so another spelling of the folder (WM_VM_DIR with a slash at its end, through a symlink) is the same
+# file. A pid file left by a crash, a power cut or a kill -9 names a number that may now be any process of this
+# user's (another project's): taken for gone, the file removed (status 1). One naming a qemu or a swtpm whose command
+# line doesn't name it is never removed: taken for not this machine's, said, the file kept (status 2).
+live_pid() {
+    local file=$1 prefix=${2:-} pid arg want comm
+    [[ -f $file ]] || return 1
+    pid=$(cat "$file" 2>/dev/null) || return 1
+    want=$(realpath -m -- "$file")
+    if [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]]; then
+        while IFS= read -r -d '' arg; do
+            [[ $arg == "$prefix"/* ]] || continue
+            arg=${arg#"$prefix"}
+            if [[ $(realpath -m -- "$arg") == "$want" ]]; then
+                echo "$pid"
+                return 0
+            fi
+        done < <(cat "/proc/$pid/cmdline" 2>/dev/null)
+        comm=$(cat "/proc/$pid/comm" 2>/dev/null) || comm=
+        if [[ $comm == qemu* || $comm == swtpm* ]]; then
+            echo "Warning: $file names pid $pid, a $comm whose command line doesn't name that file: kept, the machine taken for stopped." >&2
+            return 2
+        fi
+    fi
+    rm -f "$file"
+    return 1
+}
+running() { live_pid "$dir/qemu.pid" > /dev/null; }
 
 # Sends QMP commands (JSON lines) to the machine and prints the answers
 qmp() {
@@ -399,30 +430,35 @@ cmd_stop() {
         ssh_answers 'shutdown.exe /s /f /t 0' || qmp '{"execute":"system_powerdown"}' >/dev/null || true
         # Windows installs pending updates while it shuts down, which can take minutes; cutting the power then
         # could break the installation, so it gets 15 minutes before qemu is stopped
-        local waited=0
+        local waited=0 pid
         while running && (( waited < 900 )); do
             sleep 5; waited=$((waited + 5))
             if (( waited % 120 == 0 )); then echo "Windows is still shutting down ($((waited / 60)) min; probably installing updates)..."; fi
         done
         if running; then
             echo "Windows did not shut down within 15 minutes; stopping the machine." >&2
-            qmp '{"execute":"quit"}' >/dev/null 2>&1 || kill "$(cat "$dir/qemu.pid")" 2>/dev/null || true
+            qmp '{"execute":"quit"}' >/dev/null 2>&1 || { pid=$(live_pid "$dir/qemu.pid") && kill "$pid"; } 2>/dev/null || true
             for _ in $(seq 1 20); do running || break; sleep 0.5; done
         fi
         # qemu still holding the disk: snapshot or revert now would damage it, so keep the pid file and stop here
         running && die "qemu (pid $(cat "$dir/qemu.pid")) is still running; stop it by hand (kill -9)"
     fi
+    # The pid file is gone now (QEMU removes it, a stale one is removed by running), or kept naming a qemu that isn't
+    # this machine's
     stop_swtpm
-    rm -f "$dir/qemu.pid"
     echo "Machine $1 stopped."
 }
 
 stop_swtpm() {
-    [[ -f $dir/swtpm.pid ]] && kill "$(cat "$dir/swtpm.pid")" 2>/dev/null || true
-    rm -f "$dir/swtpm.pid"
+    local pid
+    if pid=$(live_pid "$dir/swtpm.pid" file=); then
+        kill "$pid" 2>/dev/null || true
+        rm -f "$dir/swtpm.pid"
+    fi
 }
 
 cmd_status() {
+    echo "Machines in $base:"
     for n in pro home; do
         vm_conf "$n"
         if [[ ! -f $dir/disk.qcow2 ]]; then echo "$n: not created"

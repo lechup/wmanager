@@ -28,6 +28,12 @@ func computerID(name string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// typedID is a new computer's id as an administrator types it: the fingerprint its installer showed.
+func typedID(id string) string {
+	b, _ := hex.DecodeString(id)
+	return verify.Fingerprint([32]byte(b))
+}
+
 // draft is a state draft as the panel will make it.
 func draft(computers []verify.Computer, files map[string]string, secrets ...string) map[string]any {
 	if secrets == nil {
@@ -52,7 +58,7 @@ func TestStates(t *testing.T) {
 
 	// Anna signs the first state: everything shown, the new computer's id typed, the secret's value typed twice.
 	w.anna.secrets = []string{"the wifi password", "the wifi password"}
-	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"State 1 (admin list 2) of Acme", "The first state", "+ OFFICE-03 (" + office3.ID[:8] + "), groups: office",
 		"+ groups/office/hello.ps1 (2 lines)", "1 + Write-Output 'hello'", "2 + Write-Output 'evil<U+202E>txt'",
 		"+ groups/office/choco-reqs.txt (1 lines)", "+ WifiOffice", "wmanager's version: v1.0.0",
@@ -82,7 +88,7 @@ func TestStates(t *testing.T) {
 	office7 := verify.Computer{ID: computerID("OFFICE-07"), Name: "OFFICE-07", Groups: []string{"office", "finance"}}
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{office7},
 		map[string]string{"groups/office/hello.ps1": script2, "groups/office/choco-reqs.txt": list}, "WifiOffice"))
-	out = w.bob.must("1\n"+strings.ToUpper(office7.ID[:8])+"\nyes\n", "sign", "Acme")
+	out = w.bob.must("1\n"+strings.ToLower(strings.ReplaceAll(typedID(office7.ID), "-", " "))+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"State 2 (admin list 2) of Acme", "+ OFFICE-07", "- OFFICE-03", "~ groups/office/hello.ps1 (+1 -1)",
 		"2 - Write-Output 'evil<U+202E>txt'", "2 + Write-Output 'bye'", "State 2 (admin list 2) of Acme is signed"} {
 		if !strings.Contains(out, want) {
@@ -141,6 +147,35 @@ func TestStates(t *testing.T) {
 	}
 }
 
+// A new computer is taken only with its whole fingerprint typed (128 bits): a server that names a key of its own,
+// whose id starts with the 8 characters the real computer's does, isn't signed with the start typed, nor with the
+// real computer's fingerprint.
+func TestNewComputerFingerprint(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	real := computerID("OFFICE-03") // the installer showed typedID(real)
+	forged := verify.Computer{ID: real[:8] + computerID("the server's own key")[8:], Name: "OFFICE-03", Groups: []string{"office"}}
+	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{forged}, map[string]string{}))
+
+	for _, typed := range []string{real[:8], strings.ToUpper(real[:8]), typedID(real), typedID(forged.ID)[:19], ""} {
+		out, err := w.anna.run("1\n"+typed+"\nyes\n", "sign", "Acme")
+		if err == nil || !strings.Contains(err.Error(), "isn't the one of the computer the draft names OFFICE-03") {
+			t.Fatalf("%q typed: %v\n%s", typed, err, out)
+		}
+		if !strings.Contains(out, "+ OFFICE-03 ("+real[:8]+"), groups: office") || strings.Contains(out, typedID(forged.ID)) {
+			t.Fatalf("the new computer as shown:\n%s", out)
+		}
+	}
+	if srv.NewestState(acme) != nil || srv.Drafts(w.anna.account, acme) != 1 {
+		t.Fatal("signed with a fingerprint not the draft id's")
+	}
+	// Its own fingerprint, typed with spaces and in lower case, signs.
+	out := w.anna.must("1\n"+strings.ToLower(strings.ReplaceAll(typedID(forged.ID), "-", " "))+"\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "State 1 (admin list 1) of Acme is signed") || srv.NewestState(acme) == nil {
+		t.Fatalf("the draft id's own fingerprint: %s", out)
+	}
+}
+
 func TestStateRefusals(t *testing.T) {
 	w := setup(t)
 	srv, acme := w.srv, w.company
@@ -148,20 +183,21 @@ func TestStateRefusals(t *testing.T) {
 	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{office3}, map[string]string{"a.ps1": script}, "wifi"))
 
-	// The start of another id: nothing signed.
+	// Another id's fingerprint: nothing signed.
 	w.anna.secrets = []string{"v", "v"}
-	if _, err := w.anna.run("1\n00000000\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "not the start of the id") {
+	if _, err := w.anna.run("1\n"+typedID(computerID("OFFICE-07"))+"\nyes\n", "sign", "Acme"); err == nil ||
+		!strings.Contains(err.Error(), "isn't the one of the computer the draft names OFFICE-03") {
 		t.Fatalf("a wrong id: %v", err)
 	}
 	// Two different values.
 	w.anna.secrets = []string{"v", "w"}
-	if _, err := w.anna.run("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "differ") {
+	if _, err := w.anna.run("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "differ") {
 		t.Fatalf("two values: %v", err)
 	}
 	// A file the server changed on the way: it doesn't match its hash, isn't shown, and nothing is signed.
 	w.anna.rewriteFile = func(b []byte) []byte { return append(b, '!') }
 	w.anna.secrets = []string{"v", "v"}
-	if out, err := w.anna.run("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "Not every file") ||
+	if out, err := w.anna.run("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "Not every file") ||
 		!strings.Contains(out, "doesn't match its hash") {
 		t.Fatalf("a changed file: %v\n%s", err, out)
 	}
@@ -175,7 +211,7 @@ func TestStateRefusals(t *testing.T) {
 	}
 	w.anna.rewriteState = nil
 	w.anna.secrets = []string{"v", "v"}
-	if out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "State 1 (admin list 1) of Acme is signed") {
+	if out := w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "State 1 (admin list 1) of Acme is signed") {
 		t.Fatalf("the state: %s", out)
 	}
 	if n := srv.Drafts(w.anna.account, acme); n != 0 {
@@ -256,7 +292,7 @@ func TestHiddenStates(t *testing.T) {
 	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
 	o3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
-	w.anna.must("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("1\n"+typedID(o3.ID)+"\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme")
 	var first *verify.Signed
 	w.bob.rewriteState = func(st **verify.Signed, _ *int64) { first = *st }
 	w.bob.must("", "")
@@ -289,7 +325,7 @@ func TestHiddenStates(t *testing.T) {
 		}
 	}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{"a.txt": srv.File(w.anna.account, acme, []byte("a\n"))}))
-	out := w.anna.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme")
 	if !strings.Contains(out, "State 4 (admin list 2) of Acme") || !strings.Contains(out, "+ STOLEN") || strings.Contains(out, "+ a.txt") {
 		t.Fatalf("the next state after one hidden: %s", out)
 	}
@@ -303,11 +339,11 @@ func TestStateOfARemovedAdmin(t *testing.T) {
 	srv, acme := w.srv, w.company
 	o3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
-	w.bob.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.bob.must("1\n"+typedID(o3.ID)+"\nyes\n", "sign", "Acme")
 	// Anna removes Bob before she has seen his state.
 	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
-	out := w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(o3.ID)+"\nyes\n", "sign", "Acme")
 	if !strings.Contains(out, "signed by Bob, whose key is no longer in the admin list") || !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") ||
 		!strings.Contains(out, "computers that have state 1, signed by Bob, removed since") {
 		t.Fatalf("after a removed admin's state: %s", out)
@@ -315,7 +351,7 @@ func TestStateOfARemovedAdmin(t *testing.T) {
 	// Bob's state removed STOLEN; Anna's next draft brings it back: shown for the computers that have Bob's.
 	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
-	if out := w.anna.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "+ STOLEN") {
+	if out := w.anna.must("1\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "+ STOLEN") {
 		t.Fatalf("a computer brought back: %s", out)
 	}
 	// A state with the serial held but not signed by an admin is only said, not an alarm.
@@ -346,13 +382,13 @@ func TestStateSignedHereAndAnother(t *testing.T) {
 			srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}, "wifi"))
 			w.anna.refuseOnly, w.anna.drop = how == "refused", how == "lost"
 			w.anna.secrets = []string{"pw", "pw"}
-			if _, err := w.anna.run("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil {
+			if _, err := w.anna.run("1\n"+typedID(o3.ID)+"\nyes\n", "sign", "Acme"); err == nil {
 				t.Fatal("a state the server didn't get")
 			}
 			w.anna.refuseOnly, w.anna.drop = false, false
 			srv.ClearDrafts(acme)
 			srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o7}, map[string]string{}))
-			w.bob.must("1\n"+o7.ID[:8]+"\nyes\n", "sign", "Acme")
+			w.bob.must("1\n"+typedID(o7.ID)+"\nyes\n", "sign", "Acme")
 			out := w.anna.must("", "")
 			if !strings.Contains(out, "Both may be on computers") || strings.Contains(out, "ALARM") {
 				t.Fatalf("after Bob's state: %s", out)
@@ -361,7 +397,7 @@ func TestStateSignedHereAndAnother(t *testing.T) {
 			// again.
 			srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, o7}, map[string]string{}, "wifi"))
 			w.anna.secrets = []string{"pw2", "pw2"}
-			out = w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+			out = w.anna.must("1\n"+typedID(o3.ID)+"\nyes\n", "sign", "Acme")
 			for _, want := range []string{"State 2 (admin list 2) of Acme", "+ OFFICE-03", "What it changes for the computers that have state 1 signed here",
 				"+ OFFICE-07", "State 2 (admin list 2) of Acme is signed"} {
 				if !strings.Contains(out, want) {
@@ -380,7 +416,7 @@ func TestSecretValueLost(t *testing.T) {
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}, "wifi"))
 	w.anna.drop = true
 	w.anna.secrets = []string{"pw", "pw"}
-	if _, err := w.anna.run("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil {
+	if _, err := w.anna.run("1\n"+typedID(o3.ID)+"\nyes\n", "sign", "Acme"); err == nil {
 		t.Fatal("a dropped state")
 	}
 	w.anna.drop = false
@@ -402,7 +438,7 @@ func TestRemovedAdminsStateNotUndoneUnseen(t *testing.T) {
 	o3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
 	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
-	w.anna.must("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("1\n"+typedID(o3.ID)+"\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme")
 	w.bob.must("", "")
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
 	w.bob.must("1\nyes\n", "sign", "Acme")
@@ -451,7 +487,7 @@ func TestRestateNotAForeignState(t *testing.T) {
 	w.bob.must("", "")
 	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
-	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.bob.must("1\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme")
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
 	w.bob.must("1\nyes\n", "sign", "Acme") // Bob's 2 under list 2
 	w.anna.must("", "")                    // Anna has seen Bob's states
@@ -467,7 +503,7 @@ func TestRestateNotAForeignState(t *testing.T) {
 	// from Bob's), and lost on its way to the server
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
 	w.anna.drop = true
-	if _, err := w.anna.run("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil {
+	if _, err := w.anna.run("1\n"+typedID(o3.ID)+"\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme"); err == nil {
 		t.Fatal("a state lost on its way")
 	}
 	w.anna.drop = false
@@ -490,11 +526,11 @@ func TestNextAfterAForeignState(t *testing.T) {
 	w.bob.must("", "")
 	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
-	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.bob.must("1\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme")
 	w.anna.must("", "")
 	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
-	out := w.anna.must("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(o3.ID)+"\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme")
 	if !strings.Contains(out, "is shown whole, not as changes from it") || !strings.Contains(out, "+ STOLEN") ||
 		strings.Contains(out, "Nothing changes") || !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") {
 		t.Fatalf("a draft after a removed admin's state: %s", out)
@@ -509,7 +545,7 @@ func TestNoJobOnAForeignState(t *testing.T) {
 	w.bob.must("", "")
 	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
-	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.bob.must("1\n"+typedID(stolen.ID)+"\nyes\n", "sign", "Acme")
 	w.anna.must("", "")
 	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
 	script := srv.File(w.anna.account, acme, []byte("Write-Output 'x'\n"))
@@ -726,7 +762,7 @@ func TestStateActions(t *testing.T) {
 	d["actions"] = []verify.Action{{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"}, RunAs: "system",
 		Params: []verify.ActionParam{{Name: "delay", Min: &lo, Max: &hi}}, PerHour: 2, Limit: 120}}
 	srv.Draft(w.anna.account, acme, "state", d)
-	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"Actions approved in advance", "+ restart, as SYSTEM, on the groups office, parameters delay 0..60, 2 runs an hour at most, a limit of 2m0s; its script actions/restart.ps1"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the action isn't shown %q:\n%s", want, out)
@@ -747,7 +783,7 @@ func TestStateMaintenance(t *testing.T) {
 	m.Windows["office"] = verify.Window{Days: []string{"Friday"}, Start: "22:00", End: "02:00"}
 	d["maintenance"] = m
 	srv.Draft(w.anna.account, acme, "state", d)
-	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"Maintenance (v1.1): the windows, the restart and Windows' updates", "restart: true", "install_updates: true", "+ office: Friday 22:00-02:00"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("not shown %q:\n%s", want, out)
@@ -767,7 +803,7 @@ func TestStateAuditKeep(t *testing.T) {
 	d := draft([]verify.Computer{office3}, map[string]string{})
 	d["audit_keep"] = 800
 	srv.Draft(w.anna.account, acme, "state", d)
-	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme")
 	if !strings.Contains(out, "The audit log's period, in days (0: kept whole; the server may cut older entries off its start): 800") {
 		t.Fatalf("not shown:\n%s", out)
 	}
@@ -790,7 +826,7 @@ func TestStateNetworks(t *testing.T) {
 	d["actions"] = []verify.Action{{Name: verify.WakeAction, Groups: []string{"office"}, RunAs: "system", Targets: []string{"office"},
 		Params: []verify.ActionParam{{Name: verify.ParamComputer, Kind: verify.ParamComputer}}, PerHour: 10, Limit: 60}}
 	srv.Draft(w.anna.account, acme, "state", d)
-	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	out := w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"+ OFFICE-03 (" + office3.ID[:8] + "), groups: office, MAC 00:16:3e:77:01:02",
 		"Networks (where the computers do network work, and which):",
 		"+ \"Krak<U+00F3>w, office\" at \"Krak<U+00F3>w\": 192.168.10.0/24 behind the router 00:16:3e:77:00:01; work: discovery, waking computers; SNMP secrets: \u2014",
@@ -917,5 +953,23 @@ func TestMaintenanceChanges(t *testing.T) {
 	}
 	if got := maintenanceChanges(next, next, true); len(got) != 7 {
 		t.Fatalf("whole: %q", got)
+	}
+}
+
+// A setting written only when set (a mirror's install script's SHA-256) is shown added and taken out, as any other.
+func TestSettingChangesLeftOut(t *testing.T) {
+	old, next := verify.DefaultSettings(), verify.DefaultSettings()
+	next.ChocolateyInstallSHA256 = strings.Repeat("ab", 32)
+	h := `"` + strings.Repeat("ab", 32) + `"`
+	if lines, ok := settingChanges(old, next, false); !ok || !slices.Equal(lines, []string{"chocolatey_install_sha256: - -> " + h}) {
+		t.Fatalf("added: %q", lines)
+	}
+	if lines, ok := settingChanges(next, old, false); !ok || !slices.Equal(lines, []string{"chocolatey_install_sha256: " + h + " -> -"}) {
+		t.Fatalf("taken out: %q", lines)
+	}
+	if lines, _ := settingChanges(next, old, true); slices.ContainsFunc(lines, func(l string) bool {
+		return strings.HasPrefix(l, "chocolatey_install_sha256")
+	}) {
+		t.Fatalf("shown whole, one the new settings leave out: %q", lines)
 	}
 }

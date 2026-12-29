@@ -50,12 +50,13 @@ type ExportPage struct {
 	ExportedBIOS int
 }
 
-// The export's limits: the computers and a computer's changes read at a time, the time to write each part, the
-// inventory's columns in its CSV and a value's length (a computer's report is its own words; a spreadsheet's cell
-// takes 32767 characters).
+// The export's limits: the computers, a computer's changes and the audit log's entries read at a time (the entries
+// as many as the audit log's own export reads), the time to write each part, the inventory's columns in its CSV and
+// a value's length (a computer's report is its own words; a spreadsheet's cell takes 32767 characters).
 var (
 	exportComputers = 100
 	exportChanges   = 5000
+	exportAudit     = 1000
 )
 
 const (
@@ -332,8 +333,10 @@ func orNull(v jsontext.Value) jsontext.Value {
 // newest SNMP reads, and the addresses they were seen from; device-checks.jsonl, the watched devices' checks kept;
 // link-checks.jsonl, their links' measurements; link-outages.jsonl, the outages their computers told). A form's (POST:
 // the export is written to the audit log, first, so the file's chain ends with it). What fits in memory is read before
-// the answer begins, so its failure is still a page; one after it breaks the connection off, so the browser doesn't
-// keep a ZIP cut short as whole. The time to write is extended as it goes (the server's own limit is for its pages).
+// the answer begins, so its failure is still a page; the audit log, which grows without bound, and the rest are read
+// and written a page at a time (the audit log as of its newest entry when the answer began); a failure after the
+// answer began breaks the connection off, so the browser doesn't keep a ZIP cut short as whole. The time to write is
+// extended as it goes (the server's own limit is for its pages).
 func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.exportCompany(w, r, ses)
 	if !ok {
@@ -345,19 +348,11 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.exportError(w, r, err)
 		return
 	}
-	recs, anchor, err := audit.ReadUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID))
-	var auditFile bytes.Buffer
-	var list []records.Record
 	var employees []records.Employee
 	var sites []records.Site
 	var holders map[string][]records.Holder
 	var netList []nets.Network
-	if err == nil {
-		err = audit.ExportJSON(&auditFile, anchor, recs)
-	}
-	if err == nil {
-		list, err = records.List(ctx, s.Store, ses.AccountID, c.ID, nil)
-	}
+	list, err := records.List(ctx, s.Store, ses.AccountID, c.ID, nil)
 	if err == nil {
 		employees, err = records.Employees(ctx, s.Store, ses.AccountID, c.ID)
 	}
@@ -434,7 +429,6 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		name string
 		body []byte
 	}{
-		{"audit.jsonl", auditFile.Bytes()},
 		{"records.csv", csvWrite(recordRows(lang, list, names, windows, siteNames))},
 		{"employees.csv", csvWrite(employeeRows(lang, employees, siteNames))},
 		{"sites.csv", csvWrite(siteRows)},
@@ -456,7 +450,10 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 
 	now := s.Auth.Now().UTC()
 	rc := http.NewResponseController(w)
-	more := func() { rc.SetWriteDeadline(time.Now().Add(exportWrite)) }
+	more := func() { // the read deadline too: met, it would end the request's context, and the export's reads with it
+		rc.SetWriteDeadline(time.Now().Add(exportWrite))
+		rc.SetReadDeadline(time.Now().Add(exportWrite))
+	}
 	more()
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="wmanager-export-`+now.Format(time.DateOnly)+`.zip"`)
@@ -468,6 +465,23 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: now})
 	}
 	err = func() error {
+		// As the audit log's own export (audit.ExportJSON), an entry at a time, read a page at a time: none of it
+		// held, nor a transaction while it is written
+		out, err := file("audit.jsonl")
+		if err != nil {
+			return err
+		}
+		n := 0
+		if err := audit.EachUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID), exportAudit,
+			func(a *audit.Anchor) error { return audit.ExportJSON(out, a, nil) },
+			func(e audit.Record) error {
+				if n++; n%exportAudit == 0 {
+					more()
+				}
+				return audit.ExportJSON(out, nil, []audit.Record{e})
+			}); err != nil {
+			return err
+		}
 		for _, f := range small {
 			out, err := file(f.name)
 			if err == nil {

@@ -43,11 +43,16 @@ if (-not (Test-Path -LiteralPath $script:WmBackupDir)) {
 }
 
 $lock = Enter-WmLock
-if (-not $lock) {
+if (-not $lock -and $script:WmLockProblem -eq 'held') {
     Write-Host (Get-WmText 'restore.lock_wait') -ForegroundColor Yellow
     $lock = Enter-WmLock -WaitSeconds 600
 }
-if (-not $lock) { Write-Host (Get-WmText 'restore.lock_busy') -ForegroundColor Red; exit 3 }
+if (-not $lock) {
+    # Another run still under way: busy (3); no agent's folder as the agent makes it, or the lock not opened: said so (2)
+    Write-Host (Get-WmLockText 'restore.lock_busy') -ForegroundColor Red
+    if ($script:WmLockProblem -eq 'held') { exit 3 }
+    exit 2
+}
 
 Initialize-WmLog 'restore'
 # The settings of the company's state (the administrator account's name), with the agent

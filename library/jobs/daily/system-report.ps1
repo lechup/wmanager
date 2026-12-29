@@ -1,4 +1,4 @@
-﻿# wmanager library: system-report, revision 1
+﻿# wmanager library: system-report, revision 2
 # Daily system report: hardware and serial, disks, RAM, uptime, updates, Defender, BitLocker, TPM, Secure Boot, admins.
 #
 # Job: wmanager runs it as SYSTEM on its schedule (the jobs/<schedule> folder) and sends every line it prints to Loki
@@ -68,7 +68,9 @@ Invoke-Section 'updates' {
     $installs = @($history | Where-Object { $_.Operation -eq 1 -and $_.Title -notmatch 'KB2267602|KB4052623|KB915597' } |
                   Sort-Object Date -Descending)
     $ok = $installs | Where-Object { $_.ResultCode -eq 2 -or $_.ResultCode -eq 3 } | Select-Object -First 1   # succeeded
-    $failed = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt (Get-Date).AddDays(-30) })
+    # An entry's Date is UTC (without saying so), so the 30 days are counted in UTC, not from the local Get-Date
+    $limit = [datetime]::UtcNow.AddDays(-30)
+    $failed = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt $limit })
     $pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
                (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
     $lastInstall = $null; $lastTitle = $null

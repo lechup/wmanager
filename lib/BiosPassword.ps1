@@ -13,6 +13,10 @@
 # without it (part 33d-3b). Needs lib\WakeOnLan.ps1 loaded first (the makers' interfaces). The makers' interfaces are
 # tested against mocks: a real Dell, Lenovo and HP are tried before the release. Compatible with Windows PowerShell 5.1.
 
+# The items' lock is a file in the agent's folder (lib\Common.ps1's Enter-WmFileLock): Common.ps1 loaded here when
+# the caller hasn't (the library's items, Install-BiosUpdate.ps1)
+if (-not (Get-Command Enter-WmFileLock -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Common.ps1') }
+
 # The agent's program, in the 64-bit Program Files (the administrators' only), also from a 32-bit PowerShell
 $script:WmBiosAgentExe = ''
 foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
@@ -26,7 +30,7 @@ foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
 # set before its restart: a volatile key, below), and the start a Lenovo's setting was changed for a flash in (and
 # whether the change is only maybe made: its answer lost, or its keeping failed)
 $script:WmBiosStateFile = Join-Path $env:ProgramData 'wmanager\state\bios-password.json'
-$script:WmBiosLockName = 'Global\wmanager-bios-password-item'
+$script:WmBiosLockFile = 'bios-password-item.lock'   # in the agent's folder (Enter-WmBiosLock)
 $script:WmBiosWrongPerStart = 2
 # A flash waiting for the restart after the password was removed for it: a volatile key (Windows keeps it in memory
 # only, gone at the restart, kept through a Fast Startup "Shut down", which flashes nothing; the boot's reported time
@@ -86,26 +90,18 @@ function Invoke-WmAgentBiosPassword {
     }
 }
 
-# The lock of the items that change the BIOS (the hourly job, the single job, wake-on-lan): $null when another holds it
-# for WaitSeconds.
+# The lock of the items that change the BIOS (the hourly job, the single job, wake-on-lan, Install-BiosUpdate.ps1;
+# all of them SYSTEM's): $null when another holds it for WaitSeconds. The file bios-password-item.lock in the agent's
+# folder (Enter-WmFileLock), not a named mutex, which any user could make first and hold to keep the items out (a BIOS
+# update waiting for it then not installed); one whose process died is let go with it.
 function Enter-WmBiosLock {
     param([int]$WaitSeconds = 300)
-    $m = New-Object System.Threading.Mutex($false, $script:WmBiosLockName)
-    try {
-        if ($m.WaitOne([TimeSpan]::FromSeconds($WaitSeconds))) { return $m }
-    } catch [System.Threading.AbandonedMutexException] {
-        return $m   # the previous process died, but the lock is ours
-    }
-    $m.Dispose()
-    return $null
+    return Enter-WmFileLock -Name $script:WmBiosLockFile -WaitSeconds $WaitSeconds
 }
 
 function Exit-WmBiosLock {
     param($Lock)
-    if ($Lock) {
-        try { $Lock.ReleaseMutex() } catch { }
-        $Lock.Dispose()
-    }
+    Exit-WmLock $Lock
 }
 
 # Whether the BIOS has its maker's password interface (none: an older model, or another maker's).
@@ -183,7 +179,13 @@ function Read-WmBiosState {
     $text = [IO.File]::ReadAllText($Path)
     try { $kept = $text | ConvertFrom-Json } catch { return $s }
     if ($null -eq $kept) { return $s }
-    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed', 'settingboot', 'settingmaybe')) { $s.$k = [string]$kept.$k }
+    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed', 'settingboot', 'settingmaybe')) {
+        $v = $kept.$k
+        # PowerShell 7's ConvertFrom-Json gives a time written as text (the start's, told's) as a DateTime, whose
+        # [string] is another text: the start would look new at every run, its wrong tries forgotten. Its text again.
+        if ($v -is [datetime]) { $v = $v.ToUniversalTime().ToString('o') }
+        $s.$k = [string]$v
+    }
     $s.wrong = [int]$kept.wrong
     $s.set = [bool]$kept.set
     $s.refused = @(@($kept.refused) | Where-Object { $_ } | ForEach-Object { [string]$_ })

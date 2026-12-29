@@ -242,10 +242,12 @@ sequenceDiagram
 
 A provider taken over signs anyone in. In a session from SSO, what would outlast that (once it is fixed) or show a
 secret wants a passkey of the panel checked in that very session within the last 5 minutes, one the company vouched
-for: enrollment tokens and installers, the company's Loki, receivers, API tokens, alert webhooks, the SSO connection
-and its domains, SSO required, a person's rights, vouching for another's passkey or withdrawing it, ending a member's
-sessions, BitLocker recovery keys, diagnostics bundles; and removing one's own passkey that a company vouched for. A
-session with a password and the panel's second factor needs none.
+for: enrollment tokens and installers, the company's Loki, receivers, API tokens, alert webhooks, the alerts' e-mail
+addresses when they change (one added or taken away, compared with those kept; the alerts' other settings need none),
+the monthly compliance report turned on (its other settings, and turning it off, need none; decided 2026-12-29), the
+SSO connection and its domains, SSO required, a person's rights, vouching for another's passkey or withdrawing it,
+ending a member's sessions, BitLocker recovery keys, diagnostics bundles; and removing one's own passkey that a company
+vouched for. A session with a password and the panel's second factor needs none.
 
 ```mermaid
 sequenceDiagram

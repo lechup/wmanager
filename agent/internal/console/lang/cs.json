@@ -13,7 +13,7 @@
  "enroll.aborted": "Nic nebylo zaregistrováno.",
  "enroll.checked": "Otisk odpovídá. Správci firmy:",
  "enroll.company": "Server %s uvádí, že token je pro firmu %s.",
- "enroll.done": "Zaregistrováno jako %s. Jeho identifikátor začíná %s: správce přidá počítač podle něj a jeho názvu do stavu firmy.",
+ "enroll.done": "Zaregistrováno jako %s. Otisk počítače je %s: správce ho zadá, jak je zobrazen zde, když přidává počítač do stavu firmy.",
  "enroll.intro": "wmanager-agent registruje tento počítač na serveru jeho firmy. Potřebujete adresu serveru, registrační token ze stránky firmy v panelu a otisk firmy, zapsaný při jejím vytvoření.",
  "enroll.introtagged": "wmanager-agent registruje tento počítač na serveru jeho firmy, uvedeném v tomto instalačním programu. Potřebujete otisk firmy, zapsaný při jejím vytvoření.",
  "enroll.tagged": "Tento instalační program je pro firmu %s na serveru %s, jak říká jeho označení; otisk zadaný vzápětí ověří správce firmy, ne tento název ani tento server.",

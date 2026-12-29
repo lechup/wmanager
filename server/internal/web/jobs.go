@@ -142,16 +142,7 @@ func (s *Server) showJobs(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		} else if st != nil {
 			p.Computers = slices.Clone(st.Computers)
 			slices.SortFunc(p.Computers, func(a, b verify.Computer) int { return strings.Compare(a.Name, b.Name) })
-			groups := map[string]bool{}
-			for _, pc := range st.Computers {
-				for _, g := range pc.Groups {
-					groups[g] = true
-				}
-			}
-			for g := range groups {
-				p.Groups = append(p.Groups, g)
-			}
-			slices.Sort(p.Groups)
+			p.Groups = jobGroups(st)
 			for name := range st.Secrets {
 				p.Secrets = append(p.Secrets, name)
 			}
@@ -216,14 +207,11 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		fail("jobs.nostate")
 		return
 	}
-	// What the state has: a computer, group or secret it doesn't is refused here too (wmanager-sign refuses it)
+	// What the state has: a computer, group or secret it doesn't is refused here too (wmanager-sign refuses it); a
+	// group, as wmanager-sign turns it into computers (jobGroups)
 	known := map[string]bool{}
-	groups := map[string]bool{}
 	for _, pc := range st.Computers {
 		known[pc.ID] = true
-		for _, g := range pc.Groups {
-			groups[g] = true
-		}
 	}
 	for _, id := range f.Computers {
 		if !known[id] {
@@ -231,8 +219,9 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 			return
 		}
 	}
+	views := jobViews(st)
 	for _, g := range f.Groups {
-		if !groups[g] {
+		if len(jobComputers(st, views, nil, []string{g})) == 0 {
 			fail("jobs.badcomputer")
 			return
 		}
@@ -546,14 +535,54 @@ func parseJobValues(text string) (map[string]string, bool) {
 	return out, true
 }
 
-// oldAgents are the computers a job would run on (those named, and the groups' in the newest state) whose agents
-// don't take a job with values (verify.JobValuesLevel), by name, or "".
+// jobViews are the groups of each computer the state lists, as the state has them everywhere a group counts
+// (verify.State.ViewOf): its default groups and its own.
+func jobViews(st *verify.State) map[string][]string {
+	views := map[string][]string{}
+	for _, pc := range st.Computers {
+		views[pc.ID] = st.ViewOf(pc.ID).Groups
+	}
+	return views
+}
+
+// jobGroups are the groups a job may name: those a computer the state lists is in (jobViews), a spelling each, as
+// wmanager-sign compares them regardless of case.
+func jobGroups(st *verify.State) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, pc := range st.Computers {
+		for _, g := range st.ViewOf(pc.ID).Groups {
+			if k := strings.ToLower(g); !seen[k] {
+				seen[k] = true
+				out = append(out, g)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return out
+}
+
+// jobComputers are the computers of the state a job for those computers and groups runs on, as wmanager-sign turns
+// its groups into computers when it signs it: those named, and those in a group by their default groups and their
+// own (views, from jobViews), regardless of case.
+func jobComputers(st *verify.State, views map[string][]string, ids, groups []string) []verify.Computer {
+	var out []verify.Computer
+	for _, pc := range st.Computers {
+		if slices.Contains(ids, pc.ID) || slices.ContainsFunc(views[pc.ID], func(g string) bool {
+			return slices.ContainsFunc(groups, func(h string) bool { return strings.EqualFold(g, h) })
+		}) {
+			out = append(out, pc)
+		}
+	}
+	return out
+}
+
+// oldAgents are the computers a job would run on (those named, and the groups' in the newest state, as wmanager-sign
+// has them: jobComputers) whose agents don't take a job with values (verify.JobValuesLevel), by name, or "".
 func (s *Server) oldAgents(r *http.Request, ses auth.Session, companyID string, st *verify.State, f JobForm) (string, error) {
 	want := map[string]string{}
-	for _, pc := range st.Computers {
-		if slices.Contains(f.Computers, pc.ID) || slices.ContainsFunc(pc.Groups, func(g string) bool { return slices.Contains(f.Groups, g) }) {
-			want[pc.ID] = pc.Name
-		}
+	for _, pc := range jobComputers(st, jobViews(st), f.Computers, f.Groups) {
+		want[pc.ID] = pc.Name
 	}
 	cs, err := computers.List(r.Context(), s.Store, ses.AccountID, companyID)
 	if err != nil {

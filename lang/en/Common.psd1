@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Answer y or n.'
     'common.unknown_language'     = 'Unknown language ''{0}''; using {1}. Available: {2}.'
     'common.timed_out'            = 'no result after {0} s; stopped waiting'
+    'common.lock_no_folder'       = 'wmanager-agent''s folder {0} is missing or not as the agent makes it (SYSTEM''s and the administrators'' only): without it nothing of wmanager runs. Stopping.'
+    'common.lock_failed'          = 'The lock in wmanager-agent''s folder could not be taken: {0}. Stopping.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

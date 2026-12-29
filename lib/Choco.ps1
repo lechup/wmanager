@@ -4,6 +4,10 @@ $script:WmChocoExe = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
 # Publishers whose signature vouches for a package's download when its checksum doesn't match, for packages without
 # !signer on their line: Google publishes every Chrome at the same address, so the package's checksum is often behind
 $script:WmKnownSigners = @{ 'googlechrome' = 'Google LLC' }
+# Chocolatey's own installer, and the publisher whose Authenticode signature it must have (decided 2026-12-29); one
+# from any other address (a company's mirror) must have the SHA-256 the settings give (chocolatey_install_sha256)
+$script:WmChocoInstallUrl = 'https://community.chocolatey.org/install.ps1'
+$script:WmChocoInstallSigner = 'Chocolatey Software, Inc.'
 # What the last choco command wrote (Invoke-WmChoco)
 $script:WmChocoOutput = @()
 
@@ -31,16 +35,56 @@ function Format-WmChocoArgs {
     return ($out -join ' ')
 }
 
+# choco with $Arguments, its exit code (its output in $script:WmChocoOutput, and the log). -Exact: each argument
+# reaches choco as it is, whatever it holds (a source's login and password, a share's path with a space): the command
+# line is built here (ConvertTo-WmCommandLineArgument), not by PowerShell. Windows PowerShell 5.1 puts an argument in
+# double quotes only when a space in it comes after an even number of double quotes, and never escapes a double quote
+# or a backslash: a"b c reaches choco as two arguments, a"b and c, and "c:\a b\" ends in a quote. Without it the
+# package lists' arguments keep PowerShell's way, which they rely on (`--params="/A /B"` reaches choco as one).
 function Invoke-WmChoco {
-    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    param([Parameter(Mandatory = $true)][string[]]$Arguments, [switch]$Exact)
     Write-WmLog ('choco ' + (Format-WmChocoArgs $Arguments)) -LocalOnly
-    $output = & $script:WmChocoExe @Arguments 2>&1
-    $code = $LASTEXITCODE
+    if ($Exact) {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $script:WmChocoExe
+        $psi.Arguments = @($Arguments | ForEach-Object { ConvertTo-WmCommandLineArgument $_ }) -join ' '
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        try {
+            $p.StandardInput.Close()   # nothing to answer: a question ends instead of waiting
+            $out = $p.StandardOutput.ReadToEndAsync()
+            $err = $p.StandardError.ReadToEndAsync()
+            $p.WaitForExit()
+            $code = $p.ExitCode
+            $output = @(foreach ($t in @($out.Result, $err.Result)) {
+                $t = $t.TrimEnd("`r", "`n")
+                if ($t) { $t -split '\r?\n' }
+            })
+        } finally { $p.Dispose() }
+    } else {
+        $output = & $script:WmChocoExe @Arguments 2>&1
+        $code = $LASTEXITCODE
+    }
     $script:WmChocoOutput = @($output | ForEach-Object { "$_".TrimEnd() })
     foreach ($s in $script:WmChocoOutput) {
         if ($s) { Write-WmLog "  $s" -LocalOnly }
     }
     return $code
+}
+
+# One argument of a command line, as a program reads it back as it is (the C runtime's and .NET's rules, as
+# CommandLineToArgvW): unchanged when it is not empty and has no white space or double quote; else in double quotes,
+# each " in it escaped with the backslashes before it doubled, and the backslashes at its end doubled.
+function ConvertTo-WmCommandLineArgument {
+    param([AllowEmptyString()][string]$Value)
+    if ($Value -and $Value -notmatch '[\s"]') { return $Value }
+    $v = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
+    $v = [regex]::Replace($v, '(\\+)$', '$1$1')
+    return '"' + $v + '"'
 }
 
 # The download a package's install script refused because its checksum doesn't match the package, from choco's
@@ -180,19 +224,60 @@ function Get-WmChocoVersion {
     return $null
 }
 
+# Throws unless the installer fetched to $Path may run: from Chocolatey's own address ($Own) validly signed by
+# Chocolatey Software, Inc.; with $Sha256 (a mirror's: there always) of that SHA-256. The file stays open, others may
+# only read it, from the checks to their end.
+function Assert-WmChocoInstaller {
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Url, [switch]$Own,
+          [string]$Sha256 = '')
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        if ($Own) {
+            $by = Get-WmFileSigner -Path $Path
+            if (-not $by.Valid -or $by.Name -ine $script:WmChocoInstallSigner) {
+                $why = if ($by.Name) { '{0}, {1}' -f $by.Why, $by.Name } else { $by.Why }
+                throw (New-WmError 'choco.install_bad_signature' @($Url, $script:WmChocoInstallSigner, $why))
+            }
+        }
+        if ($Sha256) {
+            $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+            if ($hash -ine $Sha256) { throw (New-WmError 'choco.install_bad_hash' @($Url, $hash.ToLowerInvariant())) }
+        }
+    } finally { $stream.Dispose() }
+}
+
 function Install-WmChocolatey {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     Write-WmLog -Key 'choco.section'
     if (Test-Path -LiteralPath $script:WmChocoExe) {
         Write-WmLog -Key 'choco.already_installed'
     } else {
-        $url = Get-WmSetting $Config 'ChocolateyInstallUrl' 'https://community.chocolatey.org/install.ps1'
+        $url = [string](Get-WmSetting $Config 'ChocolateyInstallUrl' $script:WmChocoInstallUrl)
+        $sha256 = ([string](Get-WmSetting $Config 'ChocolateyInstallSha256' '')).Trim()
+        # Chocolatey's own installer is checked by its signature (it changes with each of their releases); one from any
+        # other address only by the SHA-256 the company gives: without it, none is fetched or run
+        $own = $url -ieq $script:WmChocoInstallUrl
+        if (-not $own -and -not $sha256) { throw (New-WmError 'choco.install_no_hash' @($url)) }
         Write-WmLog -Key 'choco.installing' -Arguments @($url)
-        $installer = Join-Path $env:TEMP 'wmanager-choco-install.ps1'
-        Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer 2>&1
-        foreach ($l in $out) { Write-WmLog "  $l" -LocalOnly }
-        Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+        # Fetched into and run from a new folder only SYSTEM and the administrators may write, not SYSTEM's TEMP (any
+        # user may make a file there first, under the name it would be saved as, and change it before it runs). The
+        # installer's own temporary files (it unpacks Chocolatey's package there and runs its script) go there too.
+        $dir = New-WmPrivateDir -Prefix 'choco-install'
+        $installer = Join-Path $dir 'install.ps1'
+        $savedTemp, $savedTmp = $env:TEMP, $env:TMP
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+            Assert-WmChocoInstaller -Path $installer -Url $url -Own:$own -Sha256 $sha256
+            $env:TEMP = $dir
+            $env:TMP = $dir
+            $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $installer 2>&1
+            foreach ($l in $out) { Write-WmLog "  $l" -LocalOnly }
+        } finally {
+            $env:TEMP = $savedTemp
+            $env:TMP = $savedTmp
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
         if (-not (Test-Path -LiteralPath $script:WmChocoExe)) { throw (New-WmError 'choco.install_failed') }
         Write-WmLog -Key 'choco.installed'
     }
@@ -219,15 +304,15 @@ function Set-WmChocoSources {
     foreach ($s in @(Get-WmSetting $Config 'ChocolateySources' @())) {
         if (-not $s.Name) { continue }
         if ($s.Enabled -eq $false) {
-            Invoke-WmChoco @('source', 'disable', '-n', $s.Name) | Out-Null
+            Invoke-WmChoco @('source', 'disable', '-n', $s.Name) -Exact | Out-Null   # its name as it is, as for add
             Write-WmLog -Key 'choco.source_disabled' -Arguments @($s.Name)
             continue
         }
         if ($s.PasswordMissing) { continue }   # its password's secret isn't here now: left as it is (said)
         $a = @('source', 'add', '-n', $s.Name, '-s', $s.Url, '--priority', [string][int]$s.Priority)
-        if ($s.User) { $a += @('-u', $s.User, '-p', $s.Password) }
-        $code = Invoke-WmChoco $a
-        Invoke-WmChoco @('source', 'enable', '-n', $s.Name) | Out-Null
+        if ($s.User) { $a += @('-u', [string]$s.User, '-p', [string]$s.Password) }
+        $code = Invoke-WmChoco $a -Exact   # the login, the password and the address as they are
+        Invoke-WmChoco @('source', 'enable', '-n', $s.Name) -Exact | Out-Null   # the name it was added under
         if ($code -ne 0) { Write-WmLog -Key 'choco.source_failed' -Arguments @($s.Name, $code) -Level warn }
         else { Write-WmLog -Key 'choco.source_set' -Arguments @($s.Name, $s.Url, [int]$s.Priority) }
     }

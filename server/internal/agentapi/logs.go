@@ -119,27 +119,10 @@ func countTokens(raw []byte) (int, error) {
 	}
 }
 
-// logSlot takes one of the server's MaxLogSends places for a batch, before its body is read and its signature
-// checked.
-func (a *API) logSlot(h http.HandlerFunc) http.HandlerFunc {
-	return a.slot(&a.logSends, MaxLogSends, "the server is taking many computers' logs: ask again later", h)
-}
-
-// slot takes one of most places counted in n (under mu) for the request, before its body is read: 429 when none is
-// free.
-func (a *API) slot(n *int, most int, busy string, h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		if *n >= most {
-			a.mu.Unlock()
-			fail(w, http.StatusTooManyRequests, busy)
-			return
-		}
-		*n++
-		a.mu.Unlock()
-		defer func() { a.mu.Lock(); *n--; a.mu.Unlock() }()
-		h(w, r)
-	}
+// logPlace is the server's MaxLogSends places for a batch, taken before its body is read and its signature checked
+// (one batch of a computer at a time: upload).
+func (a *API) logPlace() place {
+	return place{"log batches", &a.logSends, MaxLogSends, "the server is taking many computers' logs: ask again later"}
 }
 
 // logs takes a batch of the computer's lines and passes it to its company's tenant in Loki: 400 for a batch it or
@@ -160,18 +143,6 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		fail(w, http.StatusServiceUnavailable, "the server passes no logs on (WMANAGER_LOKI_URL): kept for later")
 		return
 	}
-	a.mu.Lock()
-	if a.logsOf[c.ID] { // one batch of a computer at a time
-		a.mu.Unlock()
-		fail(w, http.StatusTooManyRequests, "the server is taking another batch of this computer: ask again later")
-		return
-	}
-	if a.logsOf == nil {
-		a.logsOf = map[string]bool{}
-	}
-	a.logsOf[c.ID] = true
-	a.mu.Unlock()
-	defer func() { a.mu.Lock(); delete(a.logsOf, c.ID); a.mu.Unlock() }()
 	raw, err := io.ReadAll(r.Body) // read whole by signed, at most MaxLogBatch (Handler)
 	if err != nil {
 		a.failErr(w, r, err)

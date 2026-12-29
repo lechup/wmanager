@@ -13,9 +13,10 @@ import (
 )
 
 // A passkey checked in a session from SSO (v1.3, requirement 20a): what would outlast a provider taken over (the
-// receivers, the tokens, the Loki, the SSO connection, the installers, a person's rights) or show a secret (a
-// BitLocker key, a diagnostics bundle) wants, in a session from SSO, a passkey checked within auth.PasskeyCheckFor, one
-// the company vouched for; and the vouching itself.
+// receivers, the tokens, the Loki, the SSO connection, the installers, a person's rights, the alerts' webhooks and
+// e-mail addresses, the monthly compliance report turned on) or show a secret (a BitLocker key, a diagnostics bundle)
+// wants, in a session from SSO, a passkey checked within auth.PasskeyCheckFor, one the company vouched for; and the
+// vouching itself.
 
 // StepUp is the page asking for a passkey's check before what was asked.
 type StepUp struct {
@@ -28,35 +29,42 @@ type StepUp struct {
 // form).
 func (s *Server) stepUp(h handler) handler {
 	return func(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-		if ses.SSO == "" {
+		if s.steppedUp(w, r, ses) {
 			h(w, r, ses)
-			return
 		}
-		company := r.PathValue("company")
-		ok, err := s.Auth.PasskeyChecked(r.Context(), token(r), company)
-		if err != nil {
-			s.internal(w, r, err)
-			return
-		}
-		if ok {
-			h(w, r, ses)
-			return
-		}
-		next := r.URL.EscapedPath()
-		if r.Method != http.MethodGet {
-			next = sectionOf(r.URL.Path)
-		} else if r.URL.RawQuery != "" {
-			next += "?" + r.URL.RawQuery
-		}
-		has := false
-		if rp, err := s.rp(); err == nil { // no public address: no passkeys (nor SSO's sign-in)
-			if has, err = s.Auth.HasPasskeys(r.Context(), rp, token(r)); err != nil {
-				s.internal(w, r, err)
-				return
-			}
-		}
-		s.render(w, r, http.StatusForbidden, "stepup", &ses, Page{Data: StepUp{Company: company, Next: next, HasPasskeys: has}})
 	}
+}
+
+// steppedUp is stepUp's check, for a handler that wants it for some of what a form changes only: true goes on (a
+// session not from SSO, or one with a passkey checked); false was answered (the page that checks one, or an error).
+func (s *Server) steppedUp(w http.ResponseWriter, r *http.Request, ses auth.Session) bool {
+	if ses.SSO == "" {
+		return true
+	}
+	company := r.PathValue("company")
+	ok, err := s.Auth.PasskeyChecked(r.Context(), token(r), company)
+	if err != nil {
+		s.internal(w, r, err)
+		return false
+	}
+	if ok {
+		return true
+	}
+	next := r.URL.EscapedPath()
+	if r.Method != http.MethodGet {
+		next = sectionOf(r.URL.Path)
+	} else if r.URL.RawQuery != "" {
+		next += "?" + r.URL.RawQuery
+	}
+	has := false
+	if rp, err := s.rp(); err == nil { // no public address: no passkeys (nor SSO's sign-in)
+		if has, err = s.Auth.HasPasskeys(r.Context(), rp, token(r)); err != nil {
+			s.internal(w, r, err)
+			return false
+		}
+	}
+	s.render(w, r, http.StatusForbidden, "stepup", &ses, Page{Data: StepUp{Company: company, Next: next, HasPasskeys: has}})
+	return false
 }
 
 // sectionOf is the page of a form checked (its address the form's): a computer's, a member's, a section's of its own,
@@ -72,7 +80,7 @@ func sectionOf(path string) string {
 		return base
 	case len(parts) >= 4 && (parts[2] == "computer" || parts[2] == "member"):
 		return base + "/" + parts[2] + "/" + parts[3]
-	case len(parts) >= 3 && slices.Contains([]string{"receivers", "tokens", "sso", "alerts", "passkeys", "export"}, parts[2]):
+	case len(parts) >= 3 && slices.Contains([]string{"receivers", "tokens", "sso", "alerts", "compliance", "passkeys", "export"}, parts[2]):
 		return base + "/" + parts[2]
 	case len(parts) >= 3 && parts[2] == "record": // a record's form (its BIOS password): the records' list
 		return base + "/records"

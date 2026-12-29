@@ -71,7 +71,8 @@ import (
 // connection to the share); WMANAGER_E2E_RELEASES=<folder> keeps the two releases built there for another run (built
 // again only when missing), WMANAGER_E2E_KEEP=<folder> the screens shot (the recovery screen, one a step didn't come
 // on, the reset's). It reverts the machine to "clean", starts it (4096 MB) and stops it at the end. Its containers of
-// its own (sambaName, syslogName, lanName) are removed at its end, the kit taken down.
+// its own (sambaName, syslogName, lanName) are removed at its end, the kit taken down: also on Ctrl-C or a SIGTERM,
+// and 25 minutes before -timeout ends it (lastResort), when the test ends at once with FAIL.
 func TestFullOnWindowsVM(t *testing.T) {
 	vm := os.Getenv("WMANAGER_VM_FULL")
 	if vm == "" {
@@ -88,6 +89,9 @@ func TestFullOnWindowsVM(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	root, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", "..", ".."))
 	work := t.TempDir()
+	// The machine, the kit and the test's containers stopped and removed even when go test's -timeout or an
+	// interrupt would end the test with none of its cleanups run
+	outside := watchLastResort(t)
 	run := func(dir string, env []string, name string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command(name, args...)
@@ -188,11 +192,11 @@ networks:
 		"CADDY_GLOBAL=local_certs", "PANEL_PORT_SUFFIX=:" + https, "GRAFANA_DOMAIN=grafana.e2e.test",
 		"PANEL_DOMAIN=" + panelName, "ACME_EMAIL=e2e@example.test", "WMANAGER_RELEASES=file://" + rels,
 		"WMANAGER_LOKI_KEEP=" + strconv.Itoa(lokiKeep) + "d"}
-	t.Cleanup(func() {
-		down := exec.Command("docker", "compose", "down", "-v")
+	outside.add(t, func() {
+		down := cleanupCommand("docker", "compose", "down", "-v")
 		down.Dir, down.Env = kit, append(os.Environ(), env...)
 		down.Run()
-		exec.Command("docker", "image", "rm", "wmanager-server:e2e-"+project).Run()
+		cleanupCommand("docker", "image", "rm", "wmanager-server:e2e-"+project).Run()
 	})
 	t.Log(run(kit, env, "./selfhosted.sh", "init"))
 	run(kit, env, "docker", "compose", "up", "-d", "--build")
@@ -260,7 +264,7 @@ networks:
 	container := func(name string, args ...string) {
 		t.Helper()
 		exec.Command("docker", "rm", "-f", "-v", name).Run()
-		t.Cleanup(func() { exec.Command("docker", "rm", "-f", "-v", name).Run() })
+		outside.add(t, func() { cleanupCommand("docker", "rm", "-f", "-v", name).Run() })
 		run(root, nil, "docker", append([]string{"run", "-d", "--name", name, "--label",
 			"com.docker.compose.project.working_dir=" + root}, args...)...)
 	}
@@ -381,8 +385,10 @@ networks:
 		t.Fatalf("the test network's addresses: Docker's bridge %q, its router %q", bridge, lanAt)
 	}
 	vmEnv := []string{guestfwd, "WM_VM_LAN=" + bridge + ":" + lanPort + "=" + lanAt + ":5555", "WM_VM_SMBIOS=" + dellSMBIOS}
+	// The stop registered before the start: a start that fails waiting for Windows leaves QEMU running (a stop of a
+	// machine not running only removes its pid files)
+	outside.add(t, func() { cleanupCommand(vmsh, "stop", vm).Run() })
 	run(root, vmEnv, vmsh, "start", vm, "4096")
-	t.Cleanup(func() { exec.Command(vmsh, "stop", vm).Run() })
 	ssh := func(script string) string {
 		t.Helper()
 		out, err := exec.Command(vmsh, "ssh", vm, script).CombinedOutput()
@@ -1863,11 +1869,11 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 // sambaPort (docs/testing.md: a port none of this computer's other projects takes), which the machine reaches at
 // shareHost, and a syslog receiver over TLS on the kit's network, as siemName.
 const (
-	sambaImage  = "ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.14-r0"
+	sambaImage  = "ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.15-r0@sha256:7cd928672b082107f7a7269c25ddb9db60b64abfef692adcea849e3b4b874411"
 	sambaName   = "wmanager-e2e-samba"
 	sambaPort   = "55445"
 	shareHost   = "10.0.2.100"
-	syslogImage = "alpine/socat:1.8.1.3"
+	syslogImage = "alpine/socat:1.8.1.3@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6"
 	syslogName  = "wmanager-e2e-syslog"
 	siemName    = "siem.e2e.test"
 	// v1.4's: the test's network (tests/trials/v14-lan), its router's cable at lanPort on Docker's bridge (UDP;

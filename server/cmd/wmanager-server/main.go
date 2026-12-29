@@ -228,6 +228,9 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	}
 	panel.PublicURL, panel.TrustedProxies, panel.FilesDir = cfg.PublicURL, cfg.TrustedProxies, cfg.FilesDir
 	panel.AgentDir = cfg.AgentDir
+	if err := panel.CheckAgentDir(); err != nil { // no release taken from it: said once, here
+		log.Warn("WMANAGER_AGENT_DIR: release-certificate.cer isn't a certificate, no state takes the server's release", "err", err)
+	}
 	panel.LokiURL = cfg.LokiURL // the audit's heads in the server's tenant, the computers' logs each in its company's
 	panel.LokiKeep = cfg.LokiKeep
 	if err := statements.CleanUploads(cfg.FilesDir); err != nil {

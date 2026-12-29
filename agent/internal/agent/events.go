@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/internal/agentproto"
 )
 
@@ -19,7 +21,10 @@ import (
 // first read starts from then, not the whole log), at most once a minute, and gives them to the server in batches:
 // at most agentproto.MaxEventsHour an hour, the rest counted by kind. A send is kept before it is given: one not
 // answered is given again as it was, with its id (the server counts it once), and the logs aren't read meanwhile; the
-// bookmarks move only once the server took it.
+// bookmarks move only once the server took it. One the server refuses (400) has its events checked again by the
+// server's clock (one read while the agent's clock was wrong, put right since, counted instead) and is given again at
+// once; one it refuses for good (400 again, 413) is dropped, its events counted by kind with the next send, so that
+// it doesn't stop all the others.
 
 // EventsFile is what the agent keeps of its security events: the bookmarks, the hour's count, the send pending.
 const EventsFile = "events.json"
@@ -44,18 +49,21 @@ type EventsRead struct {
 
 // eventsKept is EventsFile. Epochs count each log's numberings anew: its records go to the server as
 // agentproto.RecordOf(epoch, record), so those numbered anew aren't taken for ones it has.
+// Carry is what a send the server refused for good held, counted by kind: told as dropped with the next send.
 type eventsKept struct {
 	Bookmarks map[string]int64 `json:"bookmarks"`
 	Epochs    map[string]int64 `json:"epochs,omitzero"`
 	Hour      time.Time        `json:"hour,omitzero"`
 	Sent      int              `json:"sent,omitzero"`
 	Pending   *eventsPending   `json:"pending,omitzero"`
+	Carry     map[string]int   `json:"carry,omitzero"`
 }
 
 // eventsPending is a send the server didn't answer, given again as it was (its id, events, counts, stretches), and
-// the bookmarks and epochs it moves to once the server takes it.
+// the bookmarks and epochs it moves to once the server takes it. Carried says its counts hold a refused send's.
 type eventsPending struct {
-	Send string `json:"send"`
+	Send    string `json:"send"`
+	Carried bool   `json:"carried,omitzero"`
 	// Refused is the last of the agent's refusals in it (RefusedFile's record), RefusedDropped those it counts dropped
 	Refused        int64                      `json:"refused,omitzero"`
 	RefusedDropped int                        `json:"refused_dropped,omitzero"`
@@ -109,10 +117,30 @@ func (a *Agent) shipEvents(ctx context.Context) {
 		}
 	}
 	p := kept.Pending
-	sctx, cancel := context.WithTimeout(ctx, time.Minute)
-	n, _, err := a.Client.SendEvents(sctx, p.Send, p.Events, p.Dropped, p.Lost)
-	cancel()
-	if err != nil {
+	var n int
+	for again := false; ; again = true {
+		sctx, cancel := context.WithTimeout(ctx, time.Minute)
+		var err error
+		n, _, err = a.Client.SendEvents(sctx, p.Send, p.Events, p.Dropped, p.Lost)
+		cancel()
+		st := client.Status(err)
+		if err == nil {
+			break
+		}
+		// Refused (400): its events checked again by the server's clock, once; one out of its bounds (read while the
+		// agent's clock was wrong) counted instead, and the rest given again at once, its id kept (the server hasn't
+		// taken it). Not before: a clock wrong now (a start before Windows set it) would drop good events.
+		if st == http.StatusBadRequest && !again && a.recheckEvents(p, serverTime(a.now(), err)) {
+			if err := write(a.Dir, EventsFile, &kept); err != nil {
+				a.Log.Warn("couldn't keep the security events' send", "err", err)
+			}
+			continue
+		}
+		if st == http.StatusBadRequest || st == http.StatusRequestEntityTooLarge {
+			a.dropEvents(&kept, p, err)
+			return
+		}
+		// out of reach, 401 (a clock off), 429, 5xx: as it was, at the next round
 		a.Log.Warn("couldn't give the server the security events; again at the next round", "err", err)
 		return
 	}
@@ -124,6 +152,77 @@ func (a *Agent) shipEvents(ctx context.Context) {
 	}
 	if n > 0 {
 		a.Log.Info("security events given", "kept", n)
+	}
+}
+
+// maxDropped is the most of one kind a send says dropped (the server takes no more).
+const maxDropped = 1_000_000
+
+// serverTime is the server's time when its answer said it (its Date, when more than a minute from the agent's
+// clock: client.Error.ClockOff), else now.
+func serverTime(now time.Time, err error) time.Time {
+	var ce *client.Error
+	if errors.As(err, &ce) {
+		return now.Add(-ce.ClockOff)
+	}
+	return now
+}
+
+// recheckEvents checks a send the server refused again by its clock now: an event whose time is not within the
+// server's bounds (read while the agent's clock was wrong, put right since; or kept long) is taken out and counted by
+// kind. Whether any was.
+func (a *Agent) recheckEvents(p *eventsPending, now time.Time) bool {
+	var kept []agentproto.SecurityEvent
+	changed := false
+	for _, e := range p.Events {
+		if err := agentproto.CheckEvent(e, now); err != nil {
+			a.Log.Warn("a security event of the send left out", "kind", e.Kind, "record", e.Record, "err", err)
+			if _, ok := agentproto.EventFields[e.Kind]; ok {
+				if p.Dropped == nil {
+					p.Dropped = map[string]int{}
+				}
+				p.Dropped[e.Kind] = min(p.Dropped[e.Kind]+1, maxDropped)
+			}
+			changed = true
+			continue
+		}
+		kept = append(kept, e)
+	}
+	if changed {
+		p.Events = kept
+	}
+	return changed
+}
+
+// dropEvents drops a send the server refuses for good (400, 413: an event the server's own check refuses, a server
+// older than the agent, a send too large), so that it doesn't stop every send after it: its events and counts are
+// carried, by kind, to be told as dropped with the next send (not again: a send that carried them and is refused too
+// carries none, its counts may be the cause), the bookmarks moved past it, the agent's refusals in it forgotten. The
+// logs are read again at the next round; the stretches lost it told are not told.
+func (a *Agent) dropEvents(kept *eventsKept, p *eventsPending, err error) {
+	a.Log.Error("a send of security events the server won't take: dropped, its events counted with the next",
+		"events", len(p.Events), "carried", p.Carried, "err", err)
+	kept.Carry = nil
+	if !p.Carried {
+		carry := map[string]int{}
+		for k, n := range p.Dropped {
+			if _, ok := agentproto.EventFields[k]; ok && n > 0 {
+				carry[k] = min(carry[k]+n, maxDropped)
+			}
+		}
+		for _, e := range p.Events {
+			if _, ok := agentproto.EventFields[e.Kind]; ok {
+				carry[e.Kind] = min(carry[e.Kind]+1, maxDropped)
+			}
+		}
+		if len(carry) > 0 {
+			kept.Carry = carry
+		}
+	}
+	kept.Bookmarks, kept.Epochs, kept.Pending = p.Bookmarks, p.Epochs, nil
+	a.refusedGiven(p.Refused, p.RefusedDropped)
+	if err := write(a.Dir, EventsFile, kept); err != nil {
+		a.Log.Warn("couldn't keep the security events' bookmarks", "err", err)
 	}
 }
 
@@ -166,6 +265,10 @@ func (a *Agent) readEvents(ctx context.Context, kept *eventsKept, now time.Time)
 		p.Dropped[agentproto.EventRefused] += rdropped
 		p.RefusedDropped = rdropped
 	}
+	for k, n := range kept.Carry { // a send refused for good's, told now
+		p.Dropped[k] = min(p.Dropped[k]+n, maxDropped)
+		p.Carried = true
+	}
 	for _, e := range refused {
 		if kept.Sent+len(p.Events) >= agentproto.MaxEventsHour {
 			break // the hour's: the rest wait for the next
@@ -195,8 +298,12 @@ func (a *Agent) readEvents(ctx context.Context, kept *eventsKept, now time.Time)
 		p.Events = append(p.Events, e)
 	}
 	if len(p.Events) == 0 && len(p.Lost) == 0 && countsZero(p.Dropped) {
-		kept.Bookmarks, kept.Epochs = got.Bookmarks, p.Epochs
+		kept.Bookmarks, kept.Epochs, kept.Carry = got.Bookmarks, p.Epochs, nil
 		return nil, true
+	}
+	kept.Carry = nil // in the send now
+	for k, n := range p.Dropped {
+		p.Dropped[k] = min(n, maxDropped)
 	}
 	return p, true
 }

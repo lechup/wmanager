@@ -172,6 +172,17 @@ Describe 'Enable-WmIsolation and Disable-WmIsolation' {
         Get-WmIsolation | Should -BeNullOrEmpty
     }
 
+    It 'keeps the time it was isolated as its text, read and written back, when PowerShell 7 reads it as a DateTime' {
+        Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent | Out-Null
+        # As PowerShell 7's ConvertFrom-Json gives the record: its time a DateTime (in local time), the rest as written
+        $script:kept = Get-Content -LiteralPath $script:WmIsolationFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $script:kept.at = [datetime]::new(2026, 12, 29, 7, 15, 2, [DateTimeKind]::Utc).AddTicks(1234567).ToLocalTime()
+        Mock ConvertFrom-Json { $script:kept }
+        (Get-WmIsolation).Since | Should -BeExactly '2026-12-29T07:15:02.1234567Z'
+        Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent | Out-Null   # again: written back
+        [IO.File]::ReadAllText($script:WmIsolationFile) | Should -Match '"at":\s*"2026-12-29T07:15:02\.1234567Z"'
+    }
+
     It 'lifts without reading a record not to be trusted' {
         Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent | Out-Null
         Disable-WmIsolation | Should -Be 'defaults'

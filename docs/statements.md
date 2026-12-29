@@ -93,9 +93,17 @@ with the default settings (`verify.DefaultSettings`), the serverless version's e
   whatever its serial: a key removed from the list, perhaps stolen, can't keep the computers by signing a state
   with a serial no other can pass. Serials count within each list (the first state under a list is 1), so such a
   key's serials don't use up those of the next list either. A state the computer holds is checked again under the
-  list it names. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
+  list it names: only `admins` is read before its signature, to pick that list's keys (`Chain.CheckState`), as a
+  mark's `type` is. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
 - `server` is `https://host[:port]`, written in lower case, with no user, path, query or fragment: a server can't
-  move the computers.
+  move the computers. It is written exactly as `internal/serveraddr` writes a server's address, which the agents and
+  `wmanager-sign` keep and compare with it as text: no default port (`:443`), a host name whose last label starts
+  with a letter (not `10.1` or `0x7f.1`, which some resolvers read as addresses), an IPv4 address in its dotted form,
+  or an IPv6 one in its short form (`[::1]`, not `[0:0:0:0:0:0:0:1]`; not an IPv4-mapped one, `[::ffff:...]`).
+  Another spelling is refused. Since that check became `serveraddr.Normalize`'s (December 2026, before the first
+  release) a `server` that an earlier build took is refused when it is an IPv6 address not in its short form, an
+  IPv4-mapped one, an IPv4 address with leading zeros, or a host name whose last label starts with a digit: such a
+  state no longer reads, and the next one is signed from a `wmanager-sign` connected with the address in its form.
 - A computer has at most 100 groups, each once. `default` is the groups of every computer listed, before its own;
   `default_new` is the groups of a computer not listed, and nothing else (`verify.State.ViewOf`, decided
   2026-11-29). A computer takes the version of the first of its own groups that has one in `version.groups`, then of
@@ -108,7 +116,8 @@ with the default settings (`verify.DefaultSettings`), the serverless version's e
   device's name, no two the same regardless of case (they are one file on the computer), and no file where another
   path has a folder. Versions are release tags, `vX.Y.Z` with an optional `-suffix` .
 - `settings` are checked value by value as the payload takes them: `admin_account` as `Test-WmAccountName`; a
-  Chocolatey source an address, a folder or a share; the default browser's name with nothing XML would read as
+  Chocolatey source an address, a folder or a share; `chocolatey_install_sha256` (level 6, written only when set, so
+  not in the example above) 64 hexadecimal digits; the default browser's name with nothing XML would read as
   markup (it is written into Windows' default associations); the packages of `running_process_map` once regardless
   of case. A Chocolatey source's password is the name of one of the state's secrets (`password_secret`), never a
   value.
@@ -155,9 +164,9 @@ server, the one it is connected to; and each secret's hash, kept from the state 
 typed now (again when the server lacks the value). It shows every change from the newer of the state it verified
 and the one it signed, and from any other state some computers may have: each new or
 changed file fetched by its hash and checked (a file that isn't text can't be shown, so it comes only with
-`add-file`), each new hash of wmanager's version, and the release certificate's. It asks for the first 8
-characters of each new computer's id. Until stage 6 it doesn't check the release and the version against the signed
-releases, and says so.
+`add-file`), each new hash of wmanager's version, and the release certificate's. It asks for each new computer's
+fingerprint (the first 128 bits of its id), as its installer showed it. Until stage 6 it doesn't check the release
+and the version against the signed releases, and says so.
 
 ## job
 
@@ -191,11 +200,13 @@ checked against the script (`CheckJobScript`), wherever the script is at hand. T
  "secrets": ["WifiOffice"], "start_after": "<optional>", "valid_for": 86400, "limit": 600}
 ```
 
-`wmanager-sign` turns the groups into their computers from the state it verified (a computer added to a group
-later doesn't run the job), refuses a computer or a secret that state doesn't have, makes the job's random id, and
-counts `expires` from the time it signs (`valid_for` seconds, at most 7 days); `start_after` left out is the time
-it signs. It shows the computers by their names in that state, who the job runs as, its secrets, its times and the
-whole script, fetched by its hash.
+`wmanager-sign` turns the groups into their computers from the state it verified, as everywhere a group counts
+(`verify.State.ViewOf`): a computer is in a group through `default` or its own groups, the case of a group's name
+ignored (the panel's job form shows the same computers). A computer added to a group later doesn't run the job. It
+refuses a group no computer of that state is in, a computer or a secret that state doesn't have, makes the job's
+random id, and counts `expires` from the time it signs (`valid_for` seconds, at most 7 days); `start_after` left out
+is the time it signs. It shows the computers by their names in that state, who the job runs as, its secrets, its
+times and the whole script, fetched by its hash.
 
 ## stop
 

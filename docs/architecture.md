@@ -84,7 +84,7 @@ is needed to run wmanager.
 | `wmanager-agent` | One Go program for Windows. Started by hand it is the installer; after that it runs as the `wmanager` service as SYSTEM. It lives in `C:\Program Files\wmanager`, and its data stays in `C:\ProgramData\wmanager` (SYSTEM and Administrators only). |
 | the payload | The PowerShell code (`Provision.ps1`, `lib\`, `lang\`, `Invoke-*.ps1`), run in Windows PowerShell 5.1 by the agent and by the scheduled tasks it registers (`wmanager-Update`, `-Retry`, `-Jobs`, `-Logon`, `-Startup`, `-Event-*`, `-Notify`), released as a ZIP of its own. It acts only on the agent's verified copy: without the agent it does nothing. |
 | `wmanager-sign` | One Go program for the computer of an administrator or of a person with rights, on Linux and Windows. It shows what is to be signed and signs it with that person's security key or Windows Hello. |
-| the self-hosting kit | `examples/selfhosted/`: Caddy, the server's image built from the release's second ZIP, PostgreSQL, Loki and Grafana with the dashboard and alerts, and backups ([wmanager-server](server.md#running-it)). |
+| the self-hosting kit | `examples/selfhosted/`: Caddy, the server's image built from the release's second ZIP, PostgreSQL, Loki and Grafana with the dashboard and alerts, and backups, kept 30 days by default ([wmanager-server](server.md#running-it)). |
 | remote support (v2, planned) | Our fork of RustDesk (Rust): a part on the computer, set up by the agent, and the technician's viewer, which asks `wmanager-sign` to sign each session ([Remote support](#remote-support)). Employees use the same viewer for [remote work](#remote-work). |
 
 All of them come from the same release. All but the fork of RustDesk come from this repository; the fork lives in a
@@ -170,14 +170,16 @@ flowchart TB
   server --> verify
   agent --> verify
   sign --> verify
+  verify -- "serveraddr" --> shared
   server --> shared
   agent --> shared
   sign --> shared
   agent -- "runs" --> payload
 ```
 
-`verify` imports nothing of the repository's, so the server, the agent and `wmanager-sign` read a statement the same
-way; `internal/agentproto` imports only `verify` and `serveraddr`.
+`verify` imports nothing of the repository's but `internal/serveraddr` (a state's `server` is written as it writes a
+server's address), so the server, the agent and `wmanager-sign` read a statement the same way;
+`internal/agentproto` imports only `verify` and `serveraddr`.
 
 | Where | What |
 | --- | --- |
@@ -207,7 +209,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | the payload: `Provision.ps1`, `Update-Packages.ps1`, `Invoke-*.ps1`, `Notify-User.ps1`, `Show-RestartNotice.ps1`, `Restore-Backup.ps1`, `lib/`, `lang/` | provisioning, the scheduled tasks' scripts, the notices to the user, restoring a backup, the library of functions, the computer's ten languages |
 | `library/` | the library's scripts for the computers (`actions/`, `once/`), as a Go package the server and `wmanager-sign` read (the job values' rules through `verify`) |
 | `server/servertest`, `trials/` | a test server for the agent's and `wmanager-sign`'s tests; the trials' program (`trials/cmd/wmtrial`) |
-| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `oui` (the IEEE's lists) |
+| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `release-tag-signers`, `oui` (the IEEE's lists) |
 | `tests/` | Pester tests of the payload, CI's checks (`tests/ci`), the test VMs (`tests/vm`), trials |
 | `examples/` | the self-hosting kit (`selfhosted/`), Grafana's dashboard and alerts, a sample package list |
 
@@ -358,7 +360,8 @@ Show and sign (1-2), quit (q)?
   - The release certificate's SHA-256 is compiled into it, and is to be published outside the releases too (in the
     README and `docs/releases.md`, with the first release signed for good), so the first download can be checked by
     hand with a command given there.
-  - After that it checks its own updates against the release's signed `SHA256SUMS`.
+  - After that it checks its own updates against the release's signed `SHA256SUMS`, taken only under the tag it
+    names, and takes no release older than the newest installed (only with `update -older`).
   - A new release key reaches it in a release signed with the old key, which names the next one
     ([A new release key](releases.md#a-new-release-key)).
 - **It shows everything before it signs:** there is no signing without showing. A state is shown as the differences
@@ -374,9 +377,11 @@ Show and sign (1-2), quit (q)?
 - **Secrets are typed in `wmanager-sign`**, not in the panel. It makes a random 128-bit salt for the value and puts
   the SHA-256 of the company's id, the secret's name, the salt and the value into the next state. It sends the value
   and the salt to the server (see [The company's state](#the-companys-state)).
-- **New computers are added by their id.** The installer shows the computer's id at the end (its first 8
-  characters), and `wmanager-sign` asks for them when the computer is added to the state. So the server can't swap
-  two waiting computers.
+- **New computers are added by their id.** The installer shows the computer's fingerprint at the end: the first
+  128 bits of its id, in 8 groups of 4 as a key's fingerprint is shown. `wmanager-sign` asks for it when the computer
+  is added to the state and compares it with the draft's id. So the server can't swap two waiting computers, nor
+  name a key of its own in a computer's place: an id that merely starts alike (8 characters are 32 bits, which a
+  server can match by trying keys) isn't taken. Listings show the id's first 8 characters only.
 - **The company chain:** it keeps each company's fingerprint and the whole chain it has verified, and refuses a
   chain that doesn't start with it: a server showing an older chain, with a key removed since, can't make the next
   list it signs keep that key. It also refuses a serial far above the highest it knows, which a server's report
@@ -423,6 +428,11 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
   units, whatever `default_new` holds: it may be one enrolled with a leaked token, and a person's job would bring it
   their secrets (an administrator's job may still name it).
 - **Taking rights away** is a new state. A hacked server can withhold it, as it can an admin list that removes a key.
+- **The rights only the server checks follow the groups**: given by a group's name (a person's units in the panel, an
+  API token's, an SSO rule's), they move with a rename made in the next state's editor and go with a removal made
+  there, once the state signed from it is kept, so a name used again later gets none of them; a name no state has
+  (yet, or any more) keeps them, given ahead
+  ([People's rights in the panel](server.md#peoples-rights-in-the-panel)).
 
 ### What a hacked server can and can't do
 
@@ -540,7 +550,7 @@ What remains:
    SHA-256 of the public key. It sends the public key with the token. From then on it signs in with that key, and
    the token is no longer needed. The installer holds a token, so treat it as a secret until it expires. The
    computer is in no group of its own until an administrator adds it, by its id and name, in a signed state.
-   The installer shows the first 8 characters of the id at the end, for that.
+   The installer shows the computer's fingerprint (the first 128 bits of the id) at the end, for that.
 5. **It provisions the computer.** It fetches the signed state, checks it, installs the service and the payload, and
    runs provisioning in the same console (with the passwords typed at the computer). Then it registers the scheduled
    tasks.
@@ -570,6 +580,8 @@ The untagged release exe asks for the server address and a code made in the pane
     administrator, who can become SYSTEM.
   - A script gets only those it declares, masked in its output.
 - **When the server can't be reached** the computer goes on with its last verified copy.
+- **Chocolatey's installer** runs only checked: Chocolatey's own by its Authenticode signature (Chocolatey Software,
+  Inc.), a company's mirror by the SHA-256 the state gives for it (`chocolatey_install_sha256`, the state's level 6).
 
 ## Inventory
 
@@ -593,7 +605,9 @@ the local administrators and the last signed-in user, sent through the server.
 - **In the panel:** the computers or groups, a script (from the library or typed), run as SYSTEM or as the signed-in
   user, the secrets, an expiry (24 hours by default, at most 7 days) and a time limit. Then signing in
   `wmanager-sign`. A group is turned into its computers' ids when the job is signed: `wmanager-sign` takes them from
-  the last state it verified and shows them. A computer added to the group later doesn't run the job.
+  the last state it verified and shows them. A computer is in a group through the default groups or its own, the
+  case of a group's name ignored (`verify.State.ViewOf`, as everywhere a group counts; the panel's form shows the
+  same computers). A computer added to the group later doesn't run the job.
 - **The agent runs a job only when** all the checks of [Signed statements](#signed-statements) pass, and also:
   - it names the computer's id;
   - the time is between its start and its expiry. The agent counts the time as at least the time of the newest
@@ -828,8 +842,9 @@ while the viewer and the device it runs on are sound.
     that Authenticode can't sign: `SHA256SUMS.sig`, a raw signature with the release certificate's key (decided
     2026-11-30, [Releases](releases.md)).
   - The release key also signs the Windows exe files with Authenticode.
-  - The build is reproducible: the maintainer signs a release only after building it again and getting the same
-    files.
+  - The build is reproducible (the build image by its digest, its Debian packages by a snapshot): the maintainer
+    signs a release only after building it again and getting the same files, and only of a tag signed by a key of
+    `tools/release-tag-signers`, on `main`.
 - **The company's state names the version** with the SHA-256 of its files. A group may have its own version (a pilot
   group first), and going back is naming the older version. `wmanager-sign` checks the hashes against the release's
   signed `SHA256SUMS` before signing.
@@ -840,7 +855,8 @@ while the viewer and the device it runs on are sound.
     the state.
   - It installs the payload, then replaces itself and restarts the service.
   - The new agent must pass a check on the computer itself within 10 minutes: start, verify the current state, and
-    have the payload read it. Reaching the server is not part of it, so a server can't cause a rollback.
+    have the payload read it. Reaching the server is not part of it, so a server can't cause a rollback. A computer
+    off or asleep over those 10 minutes gives the new agent 10 more once it is back.
   - If the check fails, the old agent comes back and the version is marked failed. It is not tried again until the
     state names another version.
 - **The server** is updated with a new image. It updates its database when it starts, and serves every agent from

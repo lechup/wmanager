@@ -17,13 +17,14 @@ $script:WmLogBuffer  = New-Object 'System.Collections.Generic.List[object]'
 $script:WmRebootKey   = 'SOFTWARE\wmanager\RebootRequired'   # under HKLM, volatile
 $script:WmRetryFlag   = Join-Path $script:WmStateDir 'retry-pending.flag'
 $script:WmPublicState = Join-Path $script:WmStateDir 'public.json'
-$script:WmMutexName   = 'Global\wmanager-run'
 # A group script's exit code for "not now" (v1.1, decided 2026-12-03): nothing to do on this computer yet (a Wi-Fi
 # network without a Wi-Fi adapter): not done, no error, tried again at the next run (lib\Managed.ps1)
 $script:WmExitNotNow  = 75
 
 $script:WmBackupDir   = Join-Path $script:WmStateDir 'backup'
 $script:WmManagedDir  = Join-Path $script:WmStateDir 'managed'   # wmanager-agent's verified copy of the state (lib\Managed.ps1)
+$script:WmWorkDir     = Join-Path $script:WmStateDir 'script-work'   # the working folder of what runs as SYSTEM (Initialize-WmWorkDir)
+$script:WmUserWorkDir = Join-Path $script:WmStateDir 'user-work'     # a working folder per person, for what runs as them
 $script:WmJournalFile = Join-Path $script:WmBackupDir 'journal.jsonl'
 $script:WmJournalOn   = $false  # undo journal records only during provisioning (see lib\Backup.ps1)
 $script:WmJournalSeen = @{}     # value id -> $true
@@ -214,6 +215,8 @@ function ConvertTo-WmStateConfig {
         UpdateDays           = [string[]]@($days | ForEach-Object { [string]$_ })
         UpdateTime           = $time
         ChocolateyInstallUrl = [string]$Settings.chocolatey_install_url
+        # (v2.0: left out of a state without it)
+        ChocolateyInstallSha256 = $(if ($Settings.PSObject.Properties['chocolatey_install_sha256']) { [string]$Settings.chocolatey_install_sha256 } else { '' })
         ChocolateySources    = $sources
         SkipRunningPackages  = [bool]$Settings.skip_running_packages
         RunningProcessMap    = $map
@@ -445,28 +448,85 @@ function Invoke-WmStep {
 }
 
 # ---------------------------------------------------------------------------
-# Lock against concurrent runs (provisioning and the scheduled task)
+# Locks: against concurrent runs (provisioning, the scheduled update, the hourly jobs, the restore) and the agent's
+# swap of its verified copy; and the payload's own (the event scripts, lib\Managed.ps1; the items that change the
+# BIOS, lib\BiosPassword.ps1)
 # ---------------------------------------------------------------------------
 
-# -WaitSeconds: how long to wait for a run that holds the lock (e.g. the hourly jobs) to finish.
-function Enter-WmLock {
-    param([int]$WaitSeconds = 0)
-    $m = New-Object System.Threading.Mutex($false, $script:WmMutexName)
-    try {
-        if ($m.WaitOne([TimeSpan]::FromSeconds($WaitSeconds))) { return $m }
-    } catch [System.Threading.AbandonedMutexException] {
-        return $m   # the previous process died, but the lock is ours
+# A lock is a file in wmanager-agent's folder (state\agent), held open sharing nothing for as long as it is held.
+# Closing it lets it go, as does the end of the process holding it. Only SYSTEM and the administrators may open
+# anything in that folder (the agent makes it so and checks it at each start), so nobody else can hold a lock to keep
+# the runs out, as anybody could a named mutex by making it first. Without the folder as the agent makes it
+# (Test-WmAgentFolder) there is no lock: nothing that needs it runs. Made here, the file is the administrators' (the
+# agent's check of its folder refuses one of the person at the console). Every run that takes one is SYSTEM's or an
+# administrator's; no run as the signed-in user takes one. $null when another holds it for -WaitSeconds (a moment at
+# least, as one only looking whether it is held holds it for a moment too), or when it can't be taken: why in
+# $script:WmLockProblem, told by Get-WmLockText.
+function Enter-WmFileLock {
+    param([Parameter(Mandatory = $true)][string]$Name, [int]$WaitSeconds = 0)
+    $script:WmLockProblem = $null
+    $script:WmLockError = $null
+    $dir = Join-Path $script:WmStateDir 'agent'
+    if (-not (Test-WmAgentFolder $dir)) { $script:WmLockProblem = 'no_folder'; return $null }
+    $file = Join-Path $dir $Name
+    $security = New-Object System.Security.AccessControl.FileSecurity
+    $security.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+    $rights = [System.Security.AccessControl.FileSystemRights]'Read, Write'
+    # The FileStream made with a FileSecurity is Windows PowerShell's .NET Framework's only; PowerShell 7's .NET has
+    # FileSystemAclExtensions.Create in its place, the same open (an administrator may start a script from either)
+    $core = ($PSVersionTable.PSEdition -eq 'Core')
+    $until = [DateTime]::UtcNow.AddSeconds([Math]::Max($WaitSeconds, 1))
+    while ($true) {
+        try {
+            if ($core) {
+                return [System.IO.FileSystemAclExtensions]::Create([System.IO.FileInfo]::new($file), [System.IO.FileMode]::OpenOrCreate,
+                                                                    $rights, [System.IO.FileShare]::None, 1, [System.IO.FileOptions]::None, $security)
+            }
+            return [System.IO.FileStream]::new($file, [System.IO.FileMode]::OpenOrCreate, $rights, [System.IO.FileShare]::None,
+                                               1, [System.IO.FileOptions]::None, $security)
+        } catch {
+            $e = $_.Exception
+            while ($e.InnerException) { $e = $e.InnerException }
+            # Held by another (ERROR_SHARING_VIOLATION) is waited for; anything else is no lock, said as it is
+            if (($e.HResult -band 0xFFFF) -ne 32) {
+                $script:WmLockProblem = 'failed'
+                $script:WmLockError = "$($e.Message)".Trim().TrimEnd('.')
+                return $null
+            }
+        }
+        if ([DateTime]::UtcNow -ge $until) { $script:WmLockProblem = 'held'; return $null }
+        Start-Sleep -Milliseconds 200
     }
-    $m.Dispose()
-    return $null
 }
 
-function Exit-WmLock {
-    param($Mutex)
-    if ($Mutex) {
-        try { $Mutex.ReleaseMutex() } catch { }
-        $Mutex.Dispose()
+# Why the last Enter-WmFileLock gave no lock: 'held' (another held it for -WaitSeconds), 'no_folder' (no agent's folder
+# as the agent makes it: no wmanager-agent, or its folder changed), 'failed' (the file not opened otherwise, the error
+# in $script:WmLockError); $null after one that gave it.
+$script:WmLockProblem = $null
+$script:WmLockError = $null
+
+# What to tell of a lock Enter-WmFileLock didn't give: -Busy's text (a key) when another held it, else why there was
+# none, so that a missing agent's folder or a file not opened isn't told as another run under way.
+function Get-WmLockText {
+    param([Parameter(Mandatory = $true)][string]$Busy)
+    switch ($script:WmLockProblem) {
+        'no_folder' { return (Get-WmText 'common.lock_no_folder' @((Join-Path $script:WmStateDir 'agent'))) }
+        'failed'    { return (Get-WmText 'common.lock_failed' @($script:WmLockError)) }
+        default     { return (Get-WmText $Busy) }
     }
+}
+
+# The lock of the runs, run.lock: the agent takes it too, to swap its copy (winagent.RunLock), and to look whether a
+# run holds it. -WaitSeconds: how long to wait for a run that holds it (e.g. the hourly jobs).
+function Enter-WmLock {
+    param([int]$WaitSeconds = 0)
+    return Enter-WmFileLock -Name 'run.lock' -WaitSeconds $WaitSeconds
+}
+
+# Lets a lock (Enter-WmFileLock, Enter-WmLock) go.
+function Exit-WmLock {
+    param($Lock)
+    if ($Lock) { $Lock.Dispose() }
 }
 
 # ---------------------------------------------------------------------------
@@ -737,9 +797,54 @@ function Write-WmPrivateFile {
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
-# The security descriptor used by Set-WmExplicitAcl (also for creating a folder with it directly).
+# A new folder only SYSTEM and the administrators may open, under the state's private folder: its ACL given as it is
+# made (nobody can put anything in it first), a new name each time ($Prefix and a GUID). For what runs as SYSTEM from
+# a download, never from a TEMP any user may write to. Its path; the caller removes it.
+function New-WmPrivateDir {
+    param([Parameter(Mandatory = $true)][string]$Prefix)
+    $parent = Join-Path $script:WmStateDir 'private-new'
+    New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    Set-WmExplicitAcl -Path $parent
+    $dir = Join-Path $parent ('{0}-{1}' -f $Prefix, [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($dir, (New-WmExplicitAcl -Directory)) | Out-Null
+    return $dir
+}
+
+# A working folder of wmanager's own for the programs it runs (state\script-work for what runs as SYSTEM,
+# state\user-work\<SID> for what runs as a person): not the system TEMP, where any user may make files that cmd, a
+# program started by a bare name or a DLL looked for would find first, nor a person's own TEMP, which they set, and not
+# under state\managed, which is replaced with every new state (a program left running there would block that).
+# SYSTEM's and the administrators' only, and $Modify's (the person whose scripts work in it) to change: made with that
+# ACL in one step when it isn't there, given it again when it has another. Its path; an error when it is a link or a
+# file (made by someone else than wmanager).
+function Initialize-WmWorkDir {
+    param([Parameter(Mandatory = $true)][string]$Path, [string[]]$Modify = @())
+    $acl = New-WmExplicitAcl -Directory -Modify $Modify
+    if (-not (Test-Path -LiteralPath $Path)) {
+        [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null
+        return $Path
+    }
+    $item = Get-Item -LiteralPath $Path -Force
+    if (-not $item.PSIsContainer) { throw (New-WmError 'common.secure_failed' @($Path, (New-WmText 'common.root_not_folder'))) }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw (New-WmError 'common.secure_failed' @($Path, (New-WmText 'common.root_is_link')))
+    }
+    # Set again only when it differs: setting it goes through all that is in the folder
+    $text = {
+        param($Security)
+        $rules = @($Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+            ForEach-Object { '{0}|{1}|{2}|{3}|{4}' -f $_.IdentityReference.Value, [int]$_.FileSystemRights, $_.InheritanceFlags,
+                             $_.AccessControlType, $_.IsInherited } | Sort-Object)
+        '{0};{1}' -f $Security.AreAccessRulesProtected, ($rules -join ';')
+    }
+    if ((& $text (Get-Acl -LiteralPath $Path)) -ne (& $text $acl)) { [IO.Directory]::SetAccessControl($Path, $acl) }
+    return $Path
+}
+
+# The security descriptor used by Set-WmExplicitAcl (also for creating a folder with it directly): Full Control for
+# $FullControl, Modify for $Modify, Read & Execute for $ReadExecute, nothing inherited.
 function New-WmExplicitAcl {
-    param([switch]$Directory, [string[]]$FullControl = $script:WmAdminSids, [string[]]$ReadExecute = @())
+    param([switch]$Directory, [string[]]$FullControl = $script:WmAdminSids, [string[]]$ReadExecute = @(), [string[]]$Modify = @())
     $isDir = [bool]$Directory
     if ($isDir) {
         $acl = New-Object System.Security.AccessControl.DirectorySecurity
@@ -751,6 +856,7 @@ function New-WmExplicitAcl {
     $acl.SetAccessRuleProtection($true, $false)
     $grants = @()
     foreach ($s in $FullControl) { $grants += ,@($s, [System.Security.AccessControl.FileSystemRights]::FullControl) }
+    foreach ($s in $Modify) { $grants += ,@($s, [System.Security.AccessControl.FileSystemRights]::Modify) }
     foreach ($s in $ReadExecute) { $grants += ,@($s, [System.Security.AccessControl.FileSystemRights]::ReadAndExecute) }
     foreach ($g in $grants) {
         $sid = New-Object System.Security.Principal.SecurityIdentifier($g[0])
@@ -862,21 +968,26 @@ function Set-WmFolderAcl {
     $agent = @(Get-WmAgentPaths)
     # Private: the backups (other users' settings), the management copy (group scripts), the state's settings kept
     # (the sources' addresses and users), the key of the scripts' marks, the Wi-Fi profiles' files, the WireGuard keys
-    # and the OpenVPN logins (v1.1); the agent's copy is its own, as it made it. Left out of the reset too: reset, they
-    # would be readable by Users until made private again (a handle opened meanwhile kept)
+    # and the OpenVPN logins (v1.1), the working folder of what runs as SYSTEM (what it leaves there) and those of the
+    # people (each one's own: its ACL, protected, stays); the agent's copy is its own, as it made it. Left out of the
+    # reset too: reset, they would be readable by Users until made private again (a handle opened meanwhile kept)
     $privates = @(@($script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile,
                     (Join-Path $script:WmStateDir 'script-mark.key'), (Join-Path $script:WmStateDir 'wifi-profiles'),
                     (Join-Path $script:WmStateDir 'wireguard'), (Join-Path $script:WmStateDir 'openvpn'),
-                    (Join-Path $script:WmStateDir 'private-new')) |
+                    (Join-Path $script:WmStateDir 'private-new'), $script:WmWorkDir, $script:WmUserWorkDir) |
                   Where-Object { $_ -and (Test-Path -LiteralPath $_) })
     $privates = @(foreach ($private in $privates) { if (-not @($agent | Where-Object { $_ -ieq $private }).Count) { $private } })
+    # A private folder's owner is set on its whole tree, but user-work's on itself alone: each person's folder in it is
+    # theirs to change, so a link they made there would take icacls /T outside wmanager's folder (another person's
+    # profile); Initialize-WmWorkDir keeps each person's folder as it should be
     if ($agent.Count -eq 0 -and $privates.Count -eq 0) {
         $owned = @([pscustomobject]@{ Path = $Path; Tree = $true })
         $reset = @([pscustomobject]@{ Path = (Join-Path $Path '*'); Tree = $true })
     } else {
         $reset = @(Get-WmAclItems -Path $Path -Skip @($agent + $privates))
         $owned = @(@([pscustomobject]@{ Path = $Path; Tree = $false }) + $reset +
-                   @($privates | ForEach-Object { [pscustomobject]@{ Path = $_; Tree = (Test-Path -LiteralPath $_ -PathType Container) } }))
+                   @($privates | ForEach-Object { [pscustomobject]@{ Path = $_
+                       Tree = ((Test-Path -LiteralPath $_ -PathType Container) -and $_ -ine $script:WmUserWorkDir) } }))
     }
     foreach ($o in $owned) {
         $tree = @(); if ($o.Tree) { $tree = @('/T') }
@@ -1033,14 +1144,15 @@ function Send-WmLokiLog {
 # answering must not hold the console without a word (seen: the Volume Shadow Copy service behind
 # Checkpoint-Computer, for hours). On timeout the process is killed (Stop-Job would ask the pipeline to stop and
 # wait for a blocked WMI call just as long) and common.timed_out is thrown. Only the text of the block and its
-# arguments go along (as CLIXML files in a temporary folder). Its error is thrown here, its warnings are written
+# arguments go along, as CLIXML files with the script that reads them, in a new folder only SYSTEM and the
+# administrators may open (New-WmPrivateDir): not TEMP, whose folders SYSTEM's lets any user make files in (an
+# in.xml or run.ps1 of theirs there first would run as SYSTEM). Its error is thrown here, its warnings are written
 # as warnings (-WarningVariable catches them) and its output is returned.
 function Invoke-WmTimeLimited {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][scriptblock]$ScriptBlock, [object[]]$ArgumentList = @(),
           [Parameter(Mandatory = $true)][ValidateRange(1, 86400)][int]$TimeoutSeconds)
-    $dir = Join-Path ([IO.Path]::GetTempPath()) ('wmanager-run-' + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+    $dir = New-WmPrivateDir -Prefix 'time-limited'
     try {
         $in = Join-Path $dir 'in.xml'
         $out = Join-Path $dir 'out.xml'

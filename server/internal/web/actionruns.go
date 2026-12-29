@@ -200,7 +200,7 @@ func (s *Server) actionFile(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		w.Header().Set("Content-Disposition", `attachment; filename="wmanager-`+clean+"-"+id[:8]+`.zip"`)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusOK)
-	}, w)
+	}, newPacedWriter(w)) // up to agentproto.MaxActionFile: for as long as the browser takes (transfer.go)
 	switch {
 	case began: // written, or cut short: nothing more to say
 	case errors.Is(err, statements.ErrNoActionFile):

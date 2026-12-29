@@ -5,7 +5,7 @@
 # - grafana: the dashboard and the alert rules of examples/grafana against a real Loki and Grafana, and the
 #   self-hosting kit of examples/selfhosted end to end (Docker)
 # - go: the Go code of v1 (gofmt, vet, tests, the Windows build, govulncheck, the licenses of the dependencies,
-#   the installer's tag against osslsigncode); go-windows: its Windows-only code (the computer's key, NCrypt)
+#   the installer's tag against osslsigncode), the actions pinned by commit and the images by digest; go-windows: its Windows-only code (the computer's key, NCrypt)
 # - wizard-linux: the tests of the languages, the group tool and the package lists in PowerShell 7 on Linux
 #   (lib/Lang.ps1 runs there too)
 # It is Windows Server, not Windows 11 Home/Pro: debloat, privacy, notifications and Restore-Backup.ps1 still
@@ -25,7 +25,9 @@ jobs:
     name: Windows PowerShell 5.1
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Parse all scripts
         shell: powershell
@@ -42,7 +44,7 @@ jobs:
         run: .\tests\ci\Invoke-Tests.ps1 -Kind Integration
 
       # The payload with wmanager-agent: a fake agent (tests/ci/fakeagent) whose verify gives the test's view
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -59,7 +61,9 @@ jobs:
     name: Grafana dashboard, alerts and self-hosting (Docker)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Lines like the computers send into a real Loki: every query of the dashboard and of the alert rules runs and
       # finds what it should, Loki's ruler loads the rules, Grafana imports the dashboard
@@ -81,7 +85,7 @@ jobs:
       WMANAGER_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_PASSWORD: test
         ports:
@@ -89,11 +93,22 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+
+      # The actions by their commit, no checkout keeping the token, the release's write token in its draft's job only;
+      # the images by their version and digest
+      - name: Pinned actions and images
+        run: tests/ci/check-pins.sh
+
+      # tests/vm/vm.sh's pid files checked against the process (one left by a crash names another's number)
+      - name: Test machines' pid files
+        run: tests/ci/check-vm-pids.sh
 
       - name: Tools
         run: |
@@ -167,9 +182,11 @@ jobs:
     name: Go (Windows)
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -187,7 +204,9 @@ jobs:
     name: The payload's tools (PowerShell 7, Linux)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The Ubuntu runner has PowerShell 7 (pwsh); these must not depend on Windows
       - name: Tests

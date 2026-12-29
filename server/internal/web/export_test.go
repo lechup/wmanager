@@ -48,9 +48,9 @@ func TestExportPanel(t *testing.T) {
 	person := e.person(owner, "person@example.com", acme, "person")
 	owner.get("/admin")
 	adminID := owner.idOf("admin@example.com")
-	// Pages of 2 computers and of 1 change: three computers and two changes read in pages
-	exportComputers, exportChanges = 2, 1
-	t.Cleanup(func() { exportComputers, exportChanges = 100, 5000 })
+	// Pages of 2 computers, of 1 change and of 1 audit entry: three computers, two changes and the audit log read in pages
+	exportComputers, exportChanges, exportAudit = 2, 1, 1
+	t.Cleanup(func() { exportComputers, exportChanges, exportAudit = 100, 5000, 1000 })
 	owner.post("/admin/company", url.Values{"name": {"Globex"}})
 	globex := owner.idOf("Globex")
 	pc, pc2, pc3, other := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
@@ -226,10 +226,19 @@ func TestExportPanel(t *testing.T) {
 	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl device-checks.jsonl link-checks.jsonl link-outages.jsonl" {
 		t.Fatalf("the files: %v", names)
 	}
-	// The audit log as its own export has it, the export's entry in it
+	// The audit log as its own export has it, the export's entry in it; written as it is read, the same bytes as
+	// the chain read whole and exported
 	if !strings.Contains(files["audit.jsonl"], `"action":"company.removal_announced"`) ||
 		!strings.Contains(files["audit.jsonl"], `"actor":"account:`+adminID+`","action":"company.exported"`) {
 		t.Fatalf("audit.jsonl: %.2000s", files["audit.jsonl"])
+	}
+	chained, anchor, err := audit.ReadUnchecked(ctx, e.panel.Store, store.Who{Account: adminID}, audit.CompanyChain(acme))
+	var whole bytes.Buffer
+	if err == nil {
+		err = audit.ExportJSON(&whole, anchor, chained)
+	}
+	if err != nil || len(chained) < 2 || chained[len(chained)-1].Entry.Action != "company.exported" || files["audit.jsonl"] != whole.String() {
+		t.Fatalf("audit.jsonl (%v):\n%.2000s\nwant\n%.2000s", err, files["audit.jsonl"], whole.String())
 	}
 	// The inventory: all of it in JSON, its three computers (one without a report) over two pages, not Globex's; a
 	// line each in CSV by its paths (the sections by name and a list of objects left out); the changes over two pages

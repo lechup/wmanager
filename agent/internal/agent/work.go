@@ -79,6 +79,13 @@ func (a *Agent) workAfter() int64 {
 	return a.work.seq
 }
 
+// workRunning says whether a network's work is being done.
+func (a *Agent) workRunning() bool {
+	a.work.mu.Lock()
+	defer a.work.mu.Unlock()
+	return a.work.running != ""
+}
+
 // takeWork takes the networks' work a poll handed: each checked, then done in the background, or told refused.
 func (a *Agent) takeWork(ctx context.Context, ws []agentproto.Work) {
 	if a.Discover == nil {
