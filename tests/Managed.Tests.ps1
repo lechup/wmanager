@@ -929,7 +929,14 @@ Describe 'Event scripts' {
         $script:WmManagedDir = Join-Path $TestDrive 'managed-events'
         $script:WmEventsDir = Join-Path $TestDrive 'events'
         $script:WmEventsState = Join-Path $TestDrive 'events-state.txt'
-        $script:WmEventsMutex = 'wmanager-test-events-' + [guid]::NewGuid().ToString('N')
+        # The agent's folder as the agent makes it (the administrators', SYSTEM's and theirs only): the event scripts'
+        # lock is a file in it
+        $script:savedStateDir = $script:WmStateDir
+        $script:WmStateDir = Join-Path $TestDrive 'state-events'
+        New-Item -ItemType Directory -Force -Path $script:WmStateDir | Out-Null
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+        $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+        [IO.Directory]::CreateDirectory((Join-Path $script:WmStateDir 'agent'), $acl) | Out-Null
         $script:WmHostName = 'PC-1'
         $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid; ScriptTimeoutMinutes = 7 }
                   Secrets = @{ ShareUser = 'office'; SharePassword = 'p4ss-W0rd' } }
@@ -949,6 +956,9 @@ Describe 'Event scripts' {
             param([string]$Path, [datetime]$When)
             Save-WmTabState -Path $script:WmEventsState -Map @{ $Path = $When.ToUniversalTime().ToString('o') }
         }
+    }
+    AfterAll {
+        $script:WmStateDir = $script:savedStateDir
     }
     BeforeEach {
         Remove-Item -LiteralPath $script:WmEventsDir, $script:WmManagedDir, $script:WmEventsState -Recurse -Force -ErrorAction SilentlyContinue
@@ -1048,19 +1058,49 @@ Describe 'Event scripts' {
         Mock Get-WmVerifiedGroups { $null }
         Invoke-WmEventScript -Config $cfg -Name 'all/net' -CopyWaitSeconds 0
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'events.no_copy' -and $Level -eq 'warn' }
-        # Another one holds the lock of the event scripts (in its own thread)
-        $other = [powershell]::Create().AddScript("`$m = New-Object System.Threading.Mutex(`$false, '$($script:WmEventsMutex)'); `$null = `$m.WaitOne(); Start-Sleep -Seconds 4; `$m.ReleaseMutex()")
-        $busy = $other.BeginInvoke()
+        # Another one holds the lock of the event scripts (its file in the agent's folder, held open sharing nothing)
+        $held = Enter-WmFileLock -Name 'events.lock'
+        $held | Should -Not -BeNullOrEmpty
         try {
-            Start-Sleep -Milliseconds 1500
             Invoke-WmEventScript -Config $cfg -Name 'all/net' -WaitMinutes 0 -Session
             Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'events.busy' -and $Arguments[0] -eq 'all/net' }
             Should -Invoke Get-WmVerifiedGroups -Times 1 -Exactly
             # The person at the screen is read before waiting
             Should -Invoke Get-WmConsoleSession -Times 1 -Exactly
         } finally {
-            $null = $other.EndInvoke($busy)
-            $other.Dispose()
+            Exit-WmLock $held
+        }
+    }
+
+    It 'is not kept out by a named mutex of the old name somebody holds, nor by the runs'' lock' {
+        Set-EventFiles @{ 'groups/all/events/net.ps1' = "# wmanager-event: network`r`nexit 0`r`n" }
+        $m = New-Object System.Threading.Mutex($true, 'Global\wmanager-events')
+        $run = Enter-WmLock
+        try {
+            Invoke-WmEventScript -Config $cfg -Name 'all/net' -Key (Get-WmEventKey 'network') -WaitMinutes 0
+            Should -Invoke Write-WmLog -Times 0 -Exactly -ParameterFilter { $Key -eq 'events.busy' }
+            Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly
+        } finally {
+            Exit-WmLock $run
+            $m.ReleaseMutex()
+            $m.Dispose()
+        }
+        # The lock let go after the run: the next one takes it
+        $after = Enter-WmFileLock -Name 'events.lock'
+        $after | Should -Not -BeNullOrEmpty
+        Exit-WmLock $after
+    }
+
+    It 'runs no event script without the agent''s folder as the agent makes it (no lock)' {
+        Set-EventFiles @{ 'groups/all/events/net.ps1' = "# wmanager-event: network`r`nexit 0`r`n" }
+        $agentDir = Join-Path $script:WmStateDir 'agent'
+        Rename-Item -LiteralPath $agentDir -NewName 'agent-aside'
+        try {
+            Invoke-WmEventScript -Config $cfg -Name 'all/net' -Key (Get-WmEventKey 'network') -WaitMinutes 0
+            Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'events.busy' }
+            Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
+        } finally {
+            Rename-Item -LiteralPath (Join-Path $script:WmStateDir 'agent-aside') -NewName 'agent'
         }
     }
 }

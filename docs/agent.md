@@ -493,8 +493,8 @@ The agent (`agent/internal/agent/biospassword.go`, part 33c-2b) keeps them in it
 with DPAPI for SYSTEM as the secrets' values: the current one (with `taken`), the pending one, whether the server holds
 it, whether the server was told of the current one, and earlier ones the BIOS may have still (below). The service and
 the command change it one at a time (the lock file `bios-password.lock` in its folder, not the payload's, which the
-hourly job holds; the library's items change the BIOS one at a time with one of their own,
-`Global\wmanager-bios-password-item`).
+hourly job holds; the library's items change the BIOS one at a time with one of their own, the file
+`bios-password-item.lock` in the agent's folder).
 `wmanager-agent bios-password`, which runs as SYSTEM only (the library's items), prints the current and the
 pending one, and the earlier ones, as JSON on its standard output (`{"current": {...}, "pending": {...}, "earlier":
 [...]}`), which the item keeps in a variable, trying them in turn: holding none, it first asks the server (a computer
@@ -575,7 +575,9 @@ the daily reading's copy isn't used, since the service may be changing it. When 
 computer's, it downloads its file from the maker's host (the address checked as the catalog was read, a redirect only on
 the same host, at most 512 MB, the size the catalog's; not in the catalogs' 10 minutes, so that a slow link's file
 comes: as long as it keeps coming, a minute at most between two parts, 64 KB a second on average after 10 minutes,
-within the command's 30), checks its hash against the catalog's (SHA-256; Dell's MD5, its
+within the command's 30 minutes, the catalog's reading with them: a link slower than about 300 KB a second doesn't
+bring a file of 512 MB in them, nor one slower than about 60 KB a second one of 100 MB; that window's fetch fails
+then, and is tried again at the next window), checks its hash against the catalog's (SHA-256; Dell's MD5, its
 catalog having no other), and has Windows check its Authenticode signature, its signer's certificate naming the maker as
 its subject's name and organization (`Dell Technologies Inc.` or `Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's
 package is unpacked by the extract command its descriptor gives (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), taken
@@ -732,8 +734,8 @@ installed then.
 
 **A Dell's or an HP's BIOS password removed for it** (part 33d-3a; decided 2026-12-19, set after the restart by the
 start task `wmanager-Startup` 2026-12-23). A BIOS password is never on the maker's command line. Before the install,
-with the payload's BIOS lock (`Global\wmanager-bios-password-item`) held to its end so that the hourly job
-`bios-password` sets nothing meanwhile (the lock not had within 2 minutes: nothing installed, 10),
+with the payload's BIOS lock (the file `bios-password-item.lock` in the agent's folder) held to its end so that the
+hourly job `bios-password` sets nothing meanwhile (the lock not had within 2 minutes: nothing installed, 10),
 `Install-BiosUpdate.ps1` removes a Dell's or an HP's administrator password through its maker's WMI
 (`Remove-WmBiosPasswordForFlash` in `lib\BiosPassword.ps1`: Dell's `SetnewPassword`, HP's `SetBIOSSetting` with an empty
 new one, `Set-WmBiosAdminPassword -Remove`, never an empty new one by mistake) with the computer's own the agent holds
@@ -1686,7 +1688,9 @@ the payload from running or the computer from restarting in its window (as any u
 `Global\`, the lock before 2026-12-29, by making it first). Without the agent's folder as the agent makes it the
 payload has no lock, and doesn't run; a lock file it makes is the administrators' (the agent's check of its folder
 refuses a file of the person who ran provisioning). The agent's own locks are files there too: `bios-password.lock`
-and `bios-update.lock`.
+and `bios-update.lock`; and so are the payload's own, taken the same way (`Enter-WmFileLock`): `events.lock` (one
+event script at a time) and `bios-password-item.lock` (one of the items changing the BIOS at a time), both taken by
+SYSTEM's runs only.
 
 `wmanager-agent verify`, which the payload runs as SYSTEM before it acts on the copy, checks the agent's folder and
 the copy's (neither a link, both SYSTEM's and the administrators' only), the agent's chain from its first list, the

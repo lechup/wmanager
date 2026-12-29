@@ -917,7 +917,8 @@ function Invoke-WmStartupScripts {
 # Each event a script names (Get-WmEventSpecs) has its own task (lib\Task.ps1), which the hourly run keeps as the
 # state says (Get-WmEventTaskList, Sync-WmEventTasks). The task runs Invoke-Event.ps1 with the script and which of its
 # events it is. Like startup scripts they read the verified copy without the lock and run from checked copies (in
-# state\events). One event script runs at a time, on the whole computer (a second one waits, up to 30 minutes), and a
+# state\events). One event script runs at a time, on the whole computer (a second one waits, up to 30 minutes; the
+# lock file events.lock in the agent's folder, Enter-WmFileLock, which no user can hold to keep them out), and a
 # script doesn't run again within its gap (5 minutes by default) after its last run, whichever of its events comes:
 # a burst of events (a network that comes and goes) runs it once, and a run within the gap of the copy it ran from
 # last time ends before it verifies or waits for anything. Exit code 0 = done, 3010 = done (no restart is made for an
@@ -926,7 +927,7 @@ function Invoke-WmStartupScripts {
 $script:WmEventsDir = Join-Path $script:WmStateDir 'events'
 $script:WmEventsState = Join-Path $script:WmStateDir 'events-state.txt'   # script path -> its last run (UTC)
 
-$script:WmEventsMutex = 'Global\wmanager-events'
+$script:WmEventsLock = 'events.lock'   # in the agent's folder (Enter-WmFileLock)
 
 # A short key of an event's text (8 hex digits of its SHA256). The task passes it rather than the event's place in
 # the script, so a run finds its event also when the lines were reordered since the task was made.
@@ -1000,12 +1001,10 @@ function Invoke-WmEventScript {
         } catch { }   # a state or a copy it can't read: the full run decides
     }
 
-    $mutex = New-Object System.Threading.Mutex($false, $script:WmEventsMutex)
-    $held = $false
+    # (a run that was killed lets it go with its process)
+    $lock = Enter-WmFileLock -Name $script:WmEventsLock -WaitSeconds ($WaitMinutes * 60)
     try {
-        try { $held = $mutex.WaitOne([TimeSpan]::FromMinutes($WaitMinutes)) }
-        catch [System.Threading.AbandonedMutexException] { $held = $true }   # a run that was killed: free now
-        if (-not $held) { Write-WmLog -Key 'events.busy' -Arguments @($Name, $WaitMinutes) -Level warn -Task $Name; return }
+        if (-not $lock) { Write-WmLog -Key 'events.busy' -Arguments @($Name, $WaitMinutes) -Level warn -Task $Name; return }
 
         $verified = Wait-WmVerifiedGroups -Config $Config -Seconds $CopyWaitSeconds
         if (-not $verified) { Write-WmLog -Key 'events.no_copy' -Arguments @($Name) -Level warn -Task $Name; return }
@@ -1064,7 +1063,6 @@ function Invoke-WmEventScript {
         }
         Write-WmScriptResult -Prefix 'events' -Name $s.Name -Result $r -TimeoutMinutes $timeout -Mask $mask -RestartIsDone
     } finally {
-        if ($held) { $mutex.ReleaseMutex() }
-        $mutex.Dispose()
+        Exit-WmLock $lock
     }
 }
