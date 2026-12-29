@@ -35,11 +35,40 @@ function Format-WmChocoArgs {
     return ($out -join ' ')
 }
 
+# choco with $Arguments, its exit code (its output in $script:WmChocoOutput, and the log). -Exact: each argument
+# reaches choco as it is, whatever it holds (a source's login and password, a share's path with a space): the command
+# line is built here (ConvertTo-WmCommandLineArgument), not by PowerShell. Windows PowerShell 5.1 puts an argument in
+# double quotes only when a space in it comes after an even number of double quotes, and never escapes a double quote
+# or a backslash: a"b c reaches choco as two arguments, a"b and c, and "c:\a b\" ends in a quote. Without it the
+# package lists' arguments keep PowerShell's way, which they rely on (`--params="/A /B"` reaches choco as one).
 function Invoke-WmChoco {
-    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    param([Parameter(Mandatory = $true)][string[]]$Arguments, [switch]$Exact)
     Write-WmLog ('choco ' + (Format-WmChocoArgs $Arguments)) -LocalOnly
-    $output = & $script:WmChocoExe @Arguments 2>&1
-    $code = $LASTEXITCODE
+    if ($Exact) {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $script:WmChocoExe
+        $psi.Arguments = @($Arguments | ForEach-Object { ConvertTo-WmCommandLineArgument $_ }) -join ' '
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        try {
+            $p.StandardInput.Close()   # nothing to answer: a question ends instead of waiting
+            $out = $p.StandardOutput.ReadToEndAsync()
+            $err = $p.StandardError.ReadToEndAsync()
+            $p.WaitForExit()
+            $code = $p.ExitCode
+            $output = @(foreach ($t in @($out.Result, $err.Result)) {
+                $t = $t.TrimEnd("`r", "`n")
+                if ($t) { $t -split '\r?\n' }
+            })
+        } finally { $p.Dispose() }
+    } else {
+        $output = & $script:WmChocoExe @Arguments 2>&1
+        $code = $LASTEXITCODE
+    }
     $script:WmChocoOutput = @($output | ForEach-Object { "$_".TrimEnd() })
     foreach ($s in $script:WmChocoOutput) {
         if ($s) { Write-WmLog "  $s" -LocalOnly }
@@ -47,22 +76,15 @@ function Invoke-WmChoco {
     return $code
 }
 
-# A value that must reach a native program as it is (a source's login and password, which may hold any character),
-# ready for Windows PowerShell 5.1, which puts an argument in double quotes when it holds a space but never escapes
-# a double quote in it: each " escaped with the backslashes before it doubled, and the backslashes at its end doubled
-# when it gets quoted, as the C runtime reads a command line. As it is where PowerShell escapes itself (7.3 and
-# later, unless told to pass arguments the legacy way). Not for the package lists' arguments: those rely on the
-# legacy way (`--params="/A /B"` reaches choco as one argument).
-function ConvertTo-WmNativeArgument {
+# One argument of a command line, as a program reads it back as it is (the C runtime's and .NET's rules, as
+# CommandLineToArgvW): unchanged when it is not empty and has no white space or double quote; else in double quotes,
+# each " in it escaped with the backslashes before it doubled, and the backslashes at its end doubled.
+function ConvertTo-WmCommandLineArgument {
     param([AllowEmptyString()][string]$Value)
-    $ver = $PSVersionTable.PSVersion
-    $legacy = $ver.Major -lt 7 -or ($ver.Major -eq 7 -and $ver.Minor -lt 3)
-    $passing = Get-Variable -Name PSNativeCommandArgumentPassing -ValueOnly -ErrorAction SilentlyContinue
-    if ("$passing" -eq 'Legacy') { $legacy = $true }
-    if (-not $legacy) { return $Value }
+    if ($Value -and $Value -notmatch '[\s"]') { return $Value }
     $v = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
-    if ($v -match '\s') { $v = [regex]::Replace($v, '(\\+)$', '$1$1') }
-    return $v
+    $v = [regex]::Replace($v, '(\\+)$', '$1$1')
+    return '"' + $v + '"'
 }
 
 # The download a package's install script refused because its checksum doesn't match the package, from choco's
@@ -288,8 +310,8 @@ function Set-WmChocoSources {
         }
         if ($s.PasswordMissing) { continue }   # its password's secret isn't here now: left as it is (said)
         $a = @('source', 'add', '-n', $s.Name, '-s', $s.Url, '--priority', [string][int]$s.Priority)
-        if ($s.User) { $a += @('-u', (ConvertTo-WmNativeArgument $s.User), '-p', (ConvertTo-WmNativeArgument $s.Password)) }
-        $code = Invoke-WmChoco $a
+        if ($s.User) { $a += @('-u', [string]$s.User, '-p', [string]$s.Password) }
+        $code = Invoke-WmChoco $a -Exact   # the login, the password and the address as they are
         Invoke-WmChoco @('source', 'enable', '-n', $s.Name) | Out-Null
         if ($code -ne 0) { Write-WmLog -Key 'choco.source_failed' -Arguments @($s.Name, $code) -Level warn }
         else { Write-WmLog -Key 'choco.source_set' -Arguments @($s.Name, $s.Url, [int]$s.Priority) }

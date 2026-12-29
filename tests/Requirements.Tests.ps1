@@ -112,18 +112,16 @@ Describe 'Format-WmChocoArgs' {
     }
 }
 
-Describe 'ConvertTo-WmNativeArgument' {
-    It 'escapes a double quote and the backslashes before it, and doubles the ones at the end of a value with a space' {
-        $v = $PSVersionTable.PSVersion
-        if ($v.Major -lt 7 -or ($v.Major -eq 7 -and $v.Minor -lt 3)) {
-            ConvertTo-WmNativeArgument 'ab"cd' | Should -BeExactly 'ab\"cd'
-            ConvertTo-WmNativeArgument 'p\"q' | Should -BeExactly 'p\\\"q'
-            ConvertTo-WmNativeArgument 'a"b c\' | Should -BeExactly 'a\"b c\\'
-            ConvertTo-WmNativeArgument 'dom\user' | Should -BeExactly 'dom\user'   # a backslash before no quote stays
-            ConvertTo-WmNativeArgument 'plain' | Should -BeExactly 'plain'
-        } else {
-            ConvertTo-WmNativeArgument 'a"b c\' | Should -BeExactly 'a"b c\'   # PowerShell escapes it itself
-        }
+Describe 'ConvertTo-WmCommandLineArgument' {
+    It 'quotes a value with a space or a double quote, escapes each quote and the backslashes before it and at its end' {
+        ConvertTo-WmCommandLineArgument 'ab"cd' | Should -BeExactly '"ab\"cd"'
+        ConvertTo-WmCommandLineArgument 'p\"q' | Should -BeExactly '"p\\\"q"'
+        ConvertTo-WmCommandLineArgument 'a"b c\' | Should -BeExactly '"a\"b c\\"'
+        ConvertTo-WmCommandLineArgument 'a b"c' | Should -BeExactly '"a b\"c"'
+        ConvertTo-WmCommandLineArgument '\\files\choco share\' | Should -BeExactly '"\\files\choco share\\"'
+        ConvertTo-WmCommandLineArgument '' | Should -BeExactly '""'
+        ConvertTo-WmCommandLineArgument 'dom\user' | Should -BeExactly 'dom\user'   # a backslash before no quote stays
+        ConvertTo-WmCommandLineArgument 'plain' | Should -BeExactly 'plain'
     }
 }
 
@@ -159,6 +157,8 @@ public static class CLASS
     }
     AfterAll { $script:WmChocoExe = $script:savedChocoExe }
 
+    BeforeEach { Remove-Item -LiteralPath $script:argsFile -ErrorAction SilentlyContinue }
+
     It 'gives choco a source''s login and password as they are, double quotes, spaces and backslashes too' {
         $cfg = @{ ChocolateySources = @(@{ Name = 'company'; Url = 'https://nuget.example.test/v2'; Priority = 1
                                            User = 'dom\user'; Password = 'a"b c\' }) }
@@ -170,6 +170,15 @@ public static class CLASS
         $add[$add.IndexOf('<-u>') + 1] | Should -BeExactly '<dom\user>'
         $add[$add.IndexOf('<-p>') + 1] | Should -BeExactly '<a"b c\>'
         $add[-1] | Should -BeExactly '<a"b c\>'   # nothing of it read as more arguments
+    }
+
+    It 'gives choco a share''s path with a space and a backslash at its end, a login with a space before a quote, as they are' {
+        $cfg = @{ ChocolateySources = @(@{ Name = 'share'; Url = '\\files\choco share\'; Priority = 2
+                                           User = 'two words'; Password = 'x y"z\"\' }) }
+        Set-WmChocoSources -Config $cfg
+        $add = @(@(([IO.File]::ReadAllText($script:argsFile) -split "--`n") | Where-Object { $_ })[0].TrimEnd("`n") -split "`n")
+        $add | Should -Be @('<source>', '<add>', '<-n>', '<share>', '<-s>', '<\\files\choco share\>', '<--priority>', '<2>',
+                            '<-u>', '<two words>', '<-p>', '<x y"z\"\>')
     }
 }
 
