@@ -1685,7 +1685,8 @@ payload has no lock, and doesn't run; a lock file it makes is the administrators
 refuses a file of the person who ran provisioning). The agent's own locks are files there too: `bios-password.lock`
 and `bios-update.lock`; and so are the payload's own, taken the same way (`Enter-WmFileLock`): `events.lock` (one
 event script at a time) and `bios-password-item.lock` (one of the items changing the BIOS at a time), both taken by
-SYSTEM's runs only.
+SYSTEM's runs only. The agent and the payload of one release go together: an agent or a payload from before the lock
+files took the mutex, which the files don't exclude (nor it them); no release had the mutex (none before v2.0).
 
 `wmanager-agent verify`, which the payload runs as SYSTEM before it acts on the copy, checks the agent's folder and
 the copy's (neither a link, both SYSTEM's and the administrators' only), the agent's chain from its first list, the
