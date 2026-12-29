@@ -100,19 +100,6 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// windowsPowerShellEnv is the test's environment for Windows PowerShell without PSModulePath: one inherited from
-// PowerShell 7 (the CI's shell, go test started from it) puts its modules first, and Windows PowerShell 5.1 then finds
-// no Import-PowerShellDataFile (lib\Lang.ps1's catalogs, loaded with lib\Common.ps1); without it, it takes its own.
-func windowsPowerShellEnv() []string {
-	var env []string
-	for _, e := range os.Environ() {
-		if k, _, _ := strings.Cut(e, "="); !strings.EqualFold(k, "PSModulePath") {
-			env = append(env, e)
-		}
-	}
-	return env
-}
-
 // The payload's lock taken by the payload (Enter-WmLock, the repository's lib\Common.ps1) and the agent, each keeping
 // the other out; the file the payload makes as the agent's check of its folder wants it; its holder's end lets it go.
 func TestRunLockWithPayload(t *testing.T) {
@@ -153,7 +140,7 @@ Exit-WmLock $lock
 		t.Helper()
 		cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
 			"-Common", common, "-State", state)
-		cmd.Env = windowsPowerShellEnv()
+		cmd.Env = powerShellEnv(os.Environ()) // as the agent starts it: go test may run in PowerShell 7
 		in, err := cmd.StdinPipe()
 		if err != nil {
 			t.Fatal(err)
