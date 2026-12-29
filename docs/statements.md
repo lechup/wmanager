@@ -100,7 +100,10 @@ with the default settings (`verify.DefaultSettings`), the serverless version's e
   `wmanager-sign` keep and compare with it as text: no default port (`:443`), a host name whose last label starts
   with a letter (not `10.1` or `0x7f.1`, which some resolvers read as addresses), an IPv4 address in its dotted form,
   or an IPv6 one in its short form (`[::1]`, not `[0:0:0:0:0:0:0:1]`; not an IPv4-mapped one, `[::ffff:...]`).
-  Another spelling is refused.
+  Another spelling is refused. Since that check became `serveraddr.Normalize`'s (December 2026, before the first
+  release) a `server` that an earlier build took is refused when it is an IPv6 address not in its short form, an
+  IPv4-mapped one, an IPv4 address with leading zeros, or a host name whose last label starts with a digit: such a
+  state no longer reads, and the next one is signed from a `wmanager-sign` connected with the address in its form.
 - A computer has at most 100 groups, each once. `default` is the groups of every computer listed, before its own;
   `default_new` is the groups of a computer not listed, and nothing else (`verify.State.ViewOf`, decided
   2026-11-29). A computer takes the version of the first of its own groups that has one in `version.groups`, then of

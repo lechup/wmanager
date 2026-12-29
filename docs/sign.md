@@ -43,7 +43,10 @@ refused.
    ```
 
    and type the code (it isn't shown as you type). The connection lasts 12 hours; then make a new code. It works
-   over SSH too: the code is typed wherever `wmanager-sign` runs.
+   over SSH too: the code is typed wherever `wmanager-sign` runs. The address is kept in the one form a state writes
+   ([`server`](statements.md#state)): since December 2026, before the first release, a host name whose last label
+   starts with a digit, an IPv4 address with leading zeros and an IPv4-mapped IPv6 one are refused, and an IPv6
+   address is kept in its short form.
 
 2. **Make a signing key** on your security key, with its PIN and two touches:
 
