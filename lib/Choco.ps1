@@ -5,9 +5,11 @@ $script:WmChocoExe = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
 # !signer on their line: Google publishes every Chrome at the same address, so the package's checksum is often behind
 $script:WmKnownSigners = @{ 'googlechrome' = 'Google LLC' }
 # Chocolatey's own installer, and the publisher whose Authenticode signature it must have (decided 2026-12-29); one
-# from any other address (a company's mirror) must have the SHA-256 the settings give (chocolatey_install_sha256)
+# from any other address (a company's mirror) must have the SHA-256 the settings give (chocolatey_install_sha256).
+# The signer is the CN of Chocolatey's certificate as it is, no period after "Inc" (seen on 2026-12-30: stage 8's
+# full test found the name with a period refusing Chocolatey's own installer)
 $script:WmChocoInstallUrl = 'https://community.chocolatey.org/install.ps1'
-$script:WmChocoInstallSigner = 'Chocolatey Software, Inc.'
+$script:WmChocoInstallSigner = 'Chocolatey Software, Inc'
 # What the last choco command wrote (Invoke-WmChoco)
 $script:WmChocoOutput = @()
 

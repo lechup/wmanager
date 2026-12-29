@@ -203,9 +203,10 @@ them still matching the package, fails the second run too: then nothing is insta
   a new folder of its own that only SYSTEM and the administrators may write (under `state\private-new`, never
   SYSTEM's TEMP, where any user may make files) and runs from there, its own temporary files there too.
   Chocolatey's own (`https://community.chocolatey.org/install.ps1`) runs only when it is validly signed
-  (Authenticode) by "Chocolatey Software, Inc."; a company's mirror (any other address) only when the settings give
-  its SHA-256 (`chocolatey_install_sha256`, [level 6](state.md#what-a-state-holds)) and the file matches it. A mirror
-  without one is refused before anything is fetched, and a file that fails its check is removed, never run.
+  (Authenticode) by "Chocolatey Software, Inc" (its certificate's name, no period after "Inc"); a company's mirror (any
+  other address) only when the settings give its SHA-256 (`chocolatey_install_sha256`,
+  [level 6](state.md#what-a-state-holds)) and the file matches it. A mirror without one is refused before anything is
+  fetched, and a file that fails its check is removed, never run.
 - A computer that is usually off at `update_time` runs the missed update about 10 minutes after every boot (Windows waits
   that long with missed tasks), next to the hourly jobs. Pick an `update_time` when the computers are usually on.
 - A package whose program is running (`running_process_map`) is deferred; `wmanager-Retry` tries again 2 minutes after sign-in.
