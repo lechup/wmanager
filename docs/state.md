@@ -119,6 +119,15 @@ network, a computer's MAC address and the wake action's groups and targets befor
 v1.4's later parts, an agent of level 5 takes such a state and does only the network work built so far; it sends
 `wake` (part 17a, [agent](agent.md#actions-approved-in-advance)).
 
+**Level 6** (`verify.InstallHashLevel`, and `verify.StateLevel` is 6 since) adds `settings.chocolatey_install_sha256`:
+the SHA-256 of the install script at `chocolatey_install_url` (64 hexadecimal digits, either case), written only when
+set, so a state without it is written as before. The payload runs Chocolatey's own install script
+(`https://community.chocolatey.org/install.ps1`) only when it is validly signed (Authenticode) by "Chocolatey
+Software, Inc.", and a mirror's (any other address) only with this SHA-256, checked; a mirror without it is refused
+before anything is fetched. An agent of level 5 and before refuses a state with it, so the panel takes a new value
+once every computer of the company tells level 6, and the state's page warns of a computer that doesn't while the
+next state has one. `wmanager-sign` shows it added, changed and taken out as any other setting.
+
 ## Editing in the panel
 
 Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator

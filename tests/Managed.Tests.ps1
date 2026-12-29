@@ -1271,6 +1271,13 @@ Describe 'The state wmanager-agent applied' {
         $kept.UpdateTime | Should -Be '22:00'
     }
 
+    It 'gives the installer of a company''s Chocolatey mirror its SHA-256 from the state, none when the state leaves it out' {
+        $settings = (New-View $script:stateFiles | ConvertFrom-Json).settings
+        (ConvertTo-WmStateConfig -Settings $settings).ChocolateyInstallSha256 | Should -BeExactly ''
+        $settings | Add-Member -NotePropertyName chocolatey_install_sha256 -NotePropertyValue ('ab' * 32)
+        (ConvertTo-WmStateConfig -Settings $settings).ChocolateyInstallSha256 | Should -BeExactly ('ab' * 32)
+    }
+
     It 'gives the configuration the state''s settings, in its keys and shapes, its source''s password from the secret it names' {
         $cfg = @{ UpdateTime = '06:00'; UpdateDays = @('Sunday'); AdminAccount = 'local'; Secrets = @{ NexusPassword = 'local-Pw' } }
         Use-WmAgentConfig $cfg

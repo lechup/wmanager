@@ -20,6 +20,7 @@
 
 <h2>{{t "settings.chocolatey"}}</h2>
 <label>{{t "settings.installurl"}} <input name="install_url" type="url" value="{{$f.InstallURL}}" required><span class="muted">{{t "settings.default" $d.InstallURL}}</span></label>
+<label>{{t "settings.installsha256"}} <input name="install_sha256" value="{{$f.InstallSHA256}}" size="64" maxlength="64" spellcheck="false" autocomplete="off"><span class="muted">{{t "settings.installsha256.help"}}</span></label>
 <fieldset><legend>{{t "settings.sources"}}</legend>
 <table>
   <thead><tr><th>{{t "settings.source.name"}}</th><th>{{t "settings.source.url"}}</th><th>{{t "settings.source.priority"}}</th><th>{{t "settings.source.enabled"}}</th><th>{{t "settings.source.user"}}</th><th>{{t "settings.source.password"}}</th></tr></thead>

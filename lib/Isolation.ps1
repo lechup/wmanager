@@ -26,11 +26,20 @@ $script:WmRustDeskTcp     = '21115-21119'
 $script:WmRustDeskUdp     = '21116'
 $script:WmSvchost         = '%SystemRoot%\system32\svchost.exe'
 
+# The record's time (at) as it was written, UTC in ISO 8601 ('o'): PowerShell 7's ConvertFrom-Json gives it as a
+# DateTime, whose [string] is another text (the culture's, without its zone) and which ConvertTo-Json writes another
+# way; Windows PowerShell's keeps the text.
+function ConvertTo-WmIsolationTime {
+    param($Value)
+    if ($Value -is [datetime]) { return $Value.ToUniversalTime().ToString('o') }
+    return [string]$Value
+}
+
 # Whether the computer is isolated: its record, with when (UTC, ISO 8601), or $null.
 function Get-WmIsolation {
     if (-not (Test-Path -LiteralPath $script:WmIsolationFile -PathType Leaf)) { return $null }
     $rec = Get-Content -LiteralPath $script:WmIsolationFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    return [pscustomobject]@{ Since = [string]$rec.at; Server = [string]$rec.server; RustDesk = [string]$rec.rustdesk }
+    return [pscustomobject]@{ Since = (ConvertTo-WmIsolationTime $rec.at); Server = [string]$rec.server; RustDesk = [string]$rec.rustdesk }
 }
 
 # The addresses a name (or an address) has now; throws when it has none.
@@ -127,6 +136,8 @@ function Enable-WmIsolation {
     $rec = $null
     if (Test-Path -LiteralPath $script:WmIsolationFile -PathType Leaf) {
         $rec = Get-Content -LiteralPath $script:WmIsolationFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        # Written back: its time as it was written (the agent reads it), not as PowerShell 7 read it
+        if ($rec -and $rec.PSObject.Properties['at']) { $rec.at = ConvertTo-WmIsolationTime $rec.at }
     }
     if (-not $rec) {
         # The firewall as it was, kept before anything changes

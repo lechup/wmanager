@@ -134,6 +134,7 @@ Describe 'Set-WmChocoSources' {
         $dir = Join-Path $TestDrive 'echo'
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         $exe = Join-Path $dir 'echo-args.exe'
+        # (its name put in with -creplace: -replace ignores case, and would rename the keyword class too)
         $class = 'EchoArgs' + [guid]::NewGuid().ToString('N')
         Add-Type -OutputType ConsoleApplication -OutputAssembly $exe -TypeDefinition (@'
 using System;
@@ -150,7 +151,7 @@ public static class CLASS
         return 0;
     }
 }
-'@ -replace 'CLASS', $class)
+'@ -creplace 'CLASS', $class)
         $script:savedChocoExe = $script:WmChocoExe
         $script:WmChocoExe = $exe
         $script:argsFile = Join-Path $dir 'args.txt'
@@ -450,16 +451,21 @@ Describe 'Install-WmChocolatey' {
             $d
         }
         # The installer fetched: it says where it runs and with which TEMP, and "installs" Chocolatey
-        Mock Invoke-WebRequest {
-            Set-Content -LiteralPath $OutFile -Encoding ASCII -Value @(
-                "@(`"from=`$PSScriptRoot`", `"temp=`$env:TEMP`", `"tmp=`$env:TMP`") | Set-Content -LiteralPath '$($script:ran)'"
-                "New-Item -ItemType File -Force -Path '$($script:WmChocoExe)' | Out-Null")
-        }
+        $script:installer = (@(
+            "@(`"from=`$PSScriptRoot`", `"temp=`$env:TEMP`", `"tmp=`$env:TMP`") | Set-Content -LiteralPath '$($script:ran)'"
+            "New-Item -ItemType File -Force -Path '$($script:WmChocoExe)' | Out-Null") -join "`r`n") + "`r`n"
+        Mock Invoke-WebRequest { [IO.File]::WriteAllText($OutFile, $script:installer, [Text.Encoding]::ASCII) }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $script:installerSha = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($script:installer))) -replace '-', '') }
+        finally { $sha.Dispose() }
+        # Chocolatey's own is signed by Chocolatey Software, Inc. (Get-AuthenticodeSignature stands in)
+        Mock Get-WmFileSigner { [pscustomobject]@{ Valid = $true; Name = 'Chocolatey Software, Inc.'; Why = 'Valid' } }
         Mock Get-WmChocoVersion { [version]'2.4' }
         Mock Invoke-WmChoco { 0 }
         Mock Set-WmChocoSources { }
         Mock Write-WmLog { }
-        $script:cfg = @{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1' }
+        # A company's mirror, with the SHA-256 of its installer
+        $script:cfg = @{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1'; ChocolateyInstallSha256 = $script:installerSha.ToLowerInvariant() }
     }
     AfterEach { $env:TEMP = $script:saved.Temp; $env:TMP = $script:saved.Tmp; $env:Path = $script:saved.Path }
 
@@ -494,6 +500,51 @@ Describe 'Install-WmChocolatey' {
     It 'leaves an installed Chocolatey alone' {
         New-Item -ItemType File -Force -Path $script:WmChocoExe | Out-Null
         Install-WmChocolatey -Config $script:cfg
+        Should -Invoke Invoke-WebRequest -Times 0
+        Should -Invoke New-WmPrivateDir -Times 0
+    }
+
+    It 'runs Chocolatey''s own installer validly signed by Chocolatey Software, Inc.' {
+        Install-WmChocolatey -Config @{}
+        Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { "$Uri" -eq 'https://community.chocolatey.org/install.ps1' }
+        Should -Invoke Get-WmFileSigner -Times 1 -Exactly
+        Test-Path -LiteralPath $script:ran | Should -BeTrue
+    }
+
+    It 'runs nothing from Chocolatey''s own address signed by someone else, unsigned or not validly' {
+        Mock Get-WmFileSigner { $script:by }
+        foreach ($by in @(
+                [pscustomobject]@{ Valid = $true; Name = 'Someone Else Ltd'; Why = 'Valid' },
+                [pscustomobject]@{ Valid = $false; Name = $null; Why = 'NotSigned' },
+                [pscustomobject]@{ Valid = $false; Name = 'Chocolatey Software, Inc.'; Why = 'HashMismatch' })) {
+            $script:by = $by
+            { Install-WmChocolatey -Config @{ ChocolateyInstallUrl = 'https://community.chocolatey.org/install.ps1' } } |
+                Should -Throw "*not validly signed by Chocolatey Software, Inc.*$($by.Why)*" -Because $by.Why
+            Test-Path -LiteralPath $script:ran | Should -BeFalse -Because $by.Why
+            Test-Path -LiteralPath $script:dirs[$script:dirs.Count - 1] | Should -BeFalse -Because $by.Why
+        }
+        $env:TEMP | Should -Be $script:saved.Temp
+    }
+
+    It 'runs a mirror''s installer whose SHA-256 is the settings'', in either case, without asking for a signature' {
+        $script:cfg.ChocolateyInstallSha256 = $script:installerSha.ToUpperInvariant()
+        Install-WmChocolatey -Config $script:cfg
+        Test-Path -LiteralPath $script:ran | Should -BeTrue
+        Should -Invoke Get-WmFileSigner -Times 0
+    }
+
+    It 'runs nothing from a mirror whose installer has another SHA-256' {
+        $script:cfg.ChocolateyInstallSha256 = 'ab' * 32
+        { Install-WmChocolatey -Config $script:cfg } | Should -Throw "*doesn't match the SHA-256*$($script:installerSha.ToLowerInvariant())*"
+        Test-Path -LiteralPath $script:ran | Should -BeFalse
+        Test-Path -LiteralPath $script:dirs[0] | Should -BeFalse
+    }
+
+    It 'fetches nothing from a mirror without a SHA-256 in the settings' {
+        foreach ($cfg in @(@{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1' },
+                           @{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1'; ChocolateyInstallSha256 = '  ' })) {
+            { Install-WmChocolatey -Config $cfg } | Should -Throw '*chocolatey_install_sha256*'
+        }
         Should -Invoke Invoke-WebRequest -Times 0
         Should -Invoke New-WmPrivateDir -Times 0
     }

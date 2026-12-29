@@ -955,3 +955,21 @@ func TestMaintenanceChanges(t *testing.T) {
 		t.Fatalf("whole: %q", got)
 	}
 }
+
+// A setting written only when set (a mirror's install script's SHA-256) is shown added and taken out, as any other.
+func TestSettingChangesLeftOut(t *testing.T) {
+	old, next := verify.DefaultSettings(), verify.DefaultSettings()
+	next.ChocolateyInstallSHA256 = strings.Repeat("ab", 32)
+	h := `"` + strings.Repeat("ab", 32) + `"`
+	if lines, ok := settingChanges(old, next, false); !ok || !slices.Equal(lines, []string{"chocolatey_install_sha256: - -> " + h}) {
+		t.Fatalf("added: %q", lines)
+	}
+	if lines, ok := settingChanges(next, old, false); !ok || !slices.Equal(lines, []string{"chocolatey_install_sha256: " + h + " -> -"}) {
+		t.Fatalf("taken out: %q", lines)
+	}
+	if lines, _ := settingChanges(next, old, true); slices.ContainsFunc(lines, func(l string) bool {
+		return strings.HasPrefix(l, "chocolatey_install_sha256")
+	}) {
+		t.Fatalf("shown whole, one the new settings leave out: %q", lines)
+	}
+}

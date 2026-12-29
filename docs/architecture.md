@@ -579,6 +579,8 @@ The untagged release exe asks for the server address and a code made in the pane
     administrator, who can become SYSTEM.
   - A script gets only those it declares, masked in its output.
 - **When the server can't be reached** the computer goes on with its last verified copy.
+- **Chocolatey's installer** runs only checked: Chocolatey's own by its Authenticode signature (Chocolatey Software,
+  Inc.), a company's mirror by the SHA-256 the state gives for it (`chocolatey_install_sha256`, the state's level 6).
 
 ## Inventory
 

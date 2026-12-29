@@ -3362,6 +3362,8 @@ func TestSettingsEditor(t *testing.T) {
 	f.Set("browser_progid", "")
 	f.Set("admin_account", "wmadmin")
 	f.Set("rustdesk_server", "rd.example.com")
+	f.Set("install_url", "https://mirror.example.com/install.ps1")
+	f.Set("install_sha256", " "+strings.Repeat("AB", 32)+" ")
 	f.Set("log_days", "30")
 	f.Set("script_timeout", "20")
 	f.Set("job_timeout", "5")
@@ -3378,6 +3380,7 @@ func TestSettingsEditor(t *testing.T) {
 	want.DefaultBrowser = verify.DefaultBrowser{}
 	want.AdminAccount, want.LogRetentionDays, want.ScriptTimeoutMinutes, want.JobTimeoutMinutes = "wmadmin", 30, 20, 5
 	want.RustDeskServer = "rd.example.com"
+	want.ChocolateyInstallURL, want.ChocolateyInstallSHA256 = "https://mirror.example.com/install.ps1", strings.Repeat("AB", 32)
 	if got := settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the settings saved:\n%+v\nwant\n%+v", got, want)
 	}
@@ -3398,6 +3401,7 @@ func TestSettingsEditor(t *testing.T) {
 		{func(v url.Values) { v.Set("browser_name", "Chrome") }, []string{"Default browser: its package, name and ProgId"}},
 		{func(v url.Values) { v.Set("admin_account", "admin.") }, []string{"Administrator account"}},
 		{func(v url.Values) { v.Set("rustdesk_server", "rd.example.com:21116") }, []string{"The RustDesk server: a host"}},
+		{func(v url.Values) { v.Set("install_sha256", "abc") }, []string{"SHA-256 of the install script: 64 hexadecimal digits"}},
 		{func(v url.Values) { v.Set("log_days", "ninety") }, []string{"Days the logs are kept: a whole number"}},
 		{func(v url.Values) { v.Set("job_timeout", "0") }, []string{"A job&#39;s time limit"}},
 	} {
@@ -3490,6 +3494,43 @@ func TestSettingsEditor(t *testing.T) {
 	if code, _ := owner.post(base, v); code != http.StatusConflict || !strings.Contains(owner.last, `value="late"`) ||
 		!strings.Contains(owner.last, "what you typed is kept here") {
 		t.Fatalf("a stale form: %d", code)
+	}
+	// A Chocolatey install script's SHA-256 only once every computer's agent takes a state with it (level 6); one the
+	// draft has already is kept, the state's page saying which computers would refuse it
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, strings.Repeat("a1", 32), acme)
+	mirror := func() url.Values {
+		owner.get(base)
+		v := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+		v.Set("install_url", "https://mirror.example.com/install.ps1")
+		v.Set("install_sha256", strings.Repeat("cd", 32))
+		return v
+	}
+	if code, _ := owner.post(base, mirror()); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "Not every computer&#39;s agent takes a state with the install script&#39;s SHA-256 yet") {
+		t.Fatalf("a SHA-256 for an old agent: %d %.1500s", code, owner.last)
+	}
+	if settings().ChocolateyInstallSHA256 != "" {
+		t.Fatal("a SHA-256 saved for an old agent")
+	}
+	exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.InstallHashLevel, acme)
+	if code, _ := owner.post(base, mirror()); code != http.StatusOK || settings().ChocolateyInstallSHA256 != strings.Repeat("cd", 32) {
+		t.Fatalf("a SHA-256 once every agent takes it: %d", code)
+	}
+	exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.NetworksLevel, acme)
+	owner.get("/c/" + acme + "/state")
+	if !strings.Contains(owner.last, "1 of 1 computers have an agent that doesn&#39;t take the install script&#39;s SHA-256 yet") {
+		t.Fatalf("the state's page: %.3000s", owner.last)
+	}
+	owner.get(base)
+	if code, _ := owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings")); code != http.StatusOK ||
+		settings().ChocolateyInstallSHA256 != strings.Repeat("cd", 32) {
+		t.Fatalf("the SHA-256 the draft has, sent again: %d", code)
 	}
 	// A person sees nothing, and saves nothing
 	person := e.person(owner, "person@example.com", acme, "person")

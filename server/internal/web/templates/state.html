@@ -14,6 +14,7 @@
 {{if and .Next.Draft.Maintenance .Next.Old}}<p class="error" role="alert">{{t "maintenance.old" .Next.Old .Next.Computers}}</p>{{end}}
 {{if and .Next.Draft.AuditKeep .Next.OldAudit}}<p class="error" role="alert">{{t "state.auditold" .Next.OldAudit .Next.Computers}}</p>{{end}}
 {{if and .Networks .Next.OldNetworks}}<p class="error" role="alert">{{t "state.networksold" .Next.OldNetworks .Next.Computers}}</p>{{end}}
+{{if and .Next.Draft.Settings.ChocolateyInstallSHA256 .Next.OldInstallHash}}<p class="error" role="alert">{{t "state.installsha256old" .Next.OldInstallHash .Next.Computers}}</p>{{end}}
 <p>{{t "state.waiting" .Waiting}}</p>
 <form method="post" action="/c/{{.Company.ID}}/state/send"><input type="hidden" name="csrf" value="{{$.CSRF}}">
   <input type="hidden" name="seen" value="{{.Next.Seen}}">

@@ -102,6 +102,12 @@ func TestStateMembers(t *testing.T) {
 			s.Maintenance = verify.DefaultMaintenance()
 			s.Maintenance.Windows["../x"] = verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"}
 		},
+		"an install script's SHA-256 not hex": func(s *verify.State) {
+			s.Settings.ChocolateyInstallSHA256 = strings.Repeat("g", 64)
+		},
+		"an install script's SHA-256 short": func(s *verify.State) {
+			s.Settings.ChocolateyInstallSHA256 = strings.Repeat("a", 63)
+		},
 		"a day twice":                 func(s *verify.State) { s.Settings.UpdateDays = []string{"Monday", "Monday"} },
 		"a day in Polish":             func(s *verify.State) { s.Settings.UpdateDays = []string{"poniedziałek"} },
 		"an update at 24:00":          func(s *verify.State) { s.Settings.UpdateTime = "24:00" },
@@ -384,28 +390,63 @@ func TestFilesOf(t *testing.T) {
 	}
 }
 
+// The state's level 6: a Chocolatey mirror's install script's SHA-256 (decided 2026-12-29), in either case; left out
+// when there is none, so a state without it is one an agent of level 5 takes, and written out empty refused (one
+// spelling).
+func TestInstallHashLevel(t *testing.T) {
+	if verify.StateLevel != verify.InstallHashLevel || verify.InstallHashLevel != 6 {
+		t.Fatal("the level")
+	}
+	c := newCompany(t)
+	plain := state(t, c, 1)
+	raw := string(marshal(t, plain))
+	if strings.Contains(raw, "chocolatey_install_sha256") {
+		t.Fatalf("a state without the SHA-256: %s", raw)
+	}
+	if p, err := verify.ParseState([]byte(raw)); err != nil || p.Settings.NeedsInstallHashLevel() {
+		t.Fatalf("a state without the SHA-256: %v", err)
+	}
+	for _, h := range []string{strings.Repeat("ab", 32), strings.Repeat("AB", 32)} {
+		s := state(t, c, 1)
+		s.Settings.ChocolateyInstallURL = "https://mirror.example.com/install.ps1"
+		s.Settings.ChocolateyInstallSHA256 = h
+		p, err := verify.ParseState(marshal(t, s))
+		if err != nil || !p.Settings.NeedsInstallHashLevel() || p.Settings.ChocolateyInstallSHA256 != h {
+			t.Fatalf("%s: %v", h, err)
+		}
+	}
+	empty := strings.Replace(raw, `"rustdesk_server":""`, `"rustdesk_server":"","chocolatey_install_sha256":""`, 1)
+	if empty == raw {
+		t.Fatal("no rustdesk_server to write it after")
+	}
+	if _, err := verify.ParseState([]byte(empty)); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("an empty SHA-256 written out: %v", err)
+	}
+}
+
 // Each setting at fault is named, with the value at fault where there is one, for the panel to say which.
 func TestSettingsErrors(t *testing.T) {
 	cases := map[string]struct {
 		edit  func(s *verify.Settings)
 		value string
 	}{
-		"update_days":            {func(s *verify.Settings) { s.UpdateDays = []string{"Monday", "Monday"} }, "Monday"},
-		"update_time":            {func(s *verify.Settings) { s.UpdateTime = "24:00" }, ""},
-		"chocolatey_install_url": {func(s *verify.Settings) { s.ChocolateyInstallURL = "http://x" }, ""},
-		"chocolatey_sources":     {func(s *verify.Settings) { s.ChocolateySources = make([]verify.ChocolateySource, 21) }, ""},
-		"source_name":            {func(s *verify.Settings) { s.ChocolateySources[0].Name = "a b" }, "a b"},
-		"source_url":             {func(s *verify.Settings) { s.ChocolateySources[0].URL = "ftp://x" }, "chocolatey"},
-		"source_priority":        {func(s *verify.Settings) { s.ChocolateySources[0].Priority = 1001 }, "chocolatey"},
-		"source_user":            {func(s *verify.Settings) { s.ChocolateySources[0].User = " me" }, "chocolatey"},
-		"source_password_secret": {func(s *verify.Settings) { s.ChocolateySources[0].PasswordSecret = "Missing" }, "chocolatey"},
-		"running_process_map":    {func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"a/b"} }, "vlc"},
-		"remove_appx":            {func(s *verify.Settings) { s.RemoveAppx = append(s.RemoveAppx, "a b") }, "a b"},
-		"default_browser":        {func(s *verify.Settings) { s.DefaultBrowser.Name = "A & B" }, ""},
-		"admin_account":          {func(s *verify.Settings) { s.AdminAccount = "admin." }, ""},
-		"log_retention_days":     {func(s *verify.Settings) { s.LogRetentionDays = 0 }, ""},
-		"script_timeout_minutes": {func(s *verify.Settings) { s.ScriptTimeoutMinutes = 1441 }, ""},
-		"job_timeout_minutes":    {func(s *verify.Settings) { s.JobTimeoutMinutes = 0 }, ""},
+		"update_days":               {func(s *verify.Settings) { s.UpdateDays = []string{"Monday", "Monday"} }, "Monday"},
+		"update_time":               {func(s *verify.Settings) { s.UpdateTime = "24:00" }, ""},
+		"chocolatey_install_url":    {func(s *verify.Settings) { s.ChocolateyInstallURL = "http://x" }, ""},
+		"chocolatey_install_sha256": {func(s *verify.Settings) { s.ChocolateyInstallSHA256 = "abc" }, ""},
+		"chocolatey_sources":        {func(s *verify.Settings) { s.ChocolateySources = make([]verify.ChocolateySource, 21) }, ""},
+		"source_name":               {func(s *verify.Settings) { s.ChocolateySources[0].Name = "a b" }, "a b"},
+		"source_url":                {func(s *verify.Settings) { s.ChocolateySources[0].URL = "ftp://x" }, "chocolatey"},
+		"source_priority":           {func(s *verify.Settings) { s.ChocolateySources[0].Priority = 1001 }, "chocolatey"},
+		"source_user":               {func(s *verify.Settings) { s.ChocolateySources[0].User = " me" }, "chocolatey"},
+		"source_password_secret":    {func(s *verify.Settings) { s.ChocolateySources[0].PasswordSecret = "Missing" }, "chocolatey"},
+		"running_process_map":       {func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"a/b"} }, "vlc"},
+		"remove_appx":               {func(s *verify.Settings) { s.RemoveAppx = append(s.RemoveAppx, "a b") }, "a b"},
+		"default_browser":           {func(s *verify.Settings) { s.DefaultBrowser.Name = "A & B" }, ""},
+		"admin_account":             {func(s *verify.Settings) { s.AdminAccount = "admin." }, ""},
+		"log_retention_days":        {func(s *verify.Settings) { s.LogRetentionDays = 0 }, ""},
+		"script_timeout_minutes":    {func(s *verify.Settings) { s.ScriptTimeoutMinutes = 1441 }, ""},
+		"job_timeout_minutes":       {func(s *verify.Settings) { s.JobTimeoutMinutes = 0 }, ""},
 	}
 	if len(cases) != len(verify.SettingFields) {
 		t.Fatalf("%d cases for %d fields", len(cases), len(verify.SettingFields))
