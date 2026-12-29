@@ -154,9 +154,9 @@ reach Docker over IPv6 come in through Docker's proxy, all from one address, and
 an A record only, or give Docker's networks IPv6.
 
 The server gives a request 30 seconds to arrive and 90 to be answered. The panel's large downloads (an installer, the
-file a run left, the company's export) and a file given in its forms by someone signed in (a CSV file, a release
-certificate) take as long as they need over a slow link instead, at least 1 MB a minute: both times are extended as
-they go.
+file a run left, the company's export, a company's audit log as JSON lines or CSV) and a file given in its forms by
+someone signed in (a CSV file, a release certificate) take as long as they need over a slow link instead, at least
+1 MB a minute: both times are extended as they go.
 
 The database has these roles, the first two made at PostgreSQL's first start (`postgres/init.sh`):
 

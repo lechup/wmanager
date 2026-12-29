@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -1336,11 +1337,11 @@ func (s *Server) auditExport(w http.ResponseWriter, r *http.Request, ses auth.Se
 		return
 	}
 	// The entries as stored, with their stored hashes: a broken chain is exported too, which is when it is needed.
-	// Each is written as it is read, none of the chain held; the reading takes the request's context, which the
-	// server's ReadTimeout passing would end (a browser gone still ends it, the WriteTimeout too).
-	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+	// Each is written as it is read, none of the chain held, at the browser's pace (transfer.go): the connection's
+	// read and write deadlines, which would end the request's context and the reading with it at the server's
+	// ReadTimeout, and cut the answer at its WriteTimeout, are moved on as it goes (a browser gone still ends it).
 	asCSV := strings.HasSuffix(r.URL.Path, ".csv")
-	out := &auditOut{w: w, begin: func() {
+	out := &auditOut{w: newPacedWriter(w), begin: func() {
 		name, kind := "audit-"+c.ID+".jsonl", "application/jsonl; charset=utf-8"
 		if asCSV {
 			name, kind = "audit-"+c.ID+".csv", "text/csv; charset=utf-8"
@@ -1362,7 +1363,7 @@ func (s *Server) auditExport(w http.ResponseWriter, r *http.Request, ses auth.Se
 
 // auditOut is an export's answer, whose headers are set when its first bytes are written.
 type auditOut struct {
-	w     http.ResponseWriter
+	w     io.Writer
 	begin func()
 	begun bool
 }

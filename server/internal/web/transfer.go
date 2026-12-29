@@ -9,33 +9,39 @@ import (
 // A large download or upload of the panel's (an installer, the file a run left, a CSV file or a certificate given)
 // goes on over a slow link for as long as it takes, at least transferPace bytes in each transferIdle: the server's
 // read and write timeouts (30 and 90 seconds from the request's start, cmd/wmanager-server) are moved on while it
-// does, as for the agents' files (agentapi.SendIdle) and the company's export (exportWrite).
+// does, as for the agents' files (agentapi.SendIdle) and the company's export (exportWrite). So does the company's
+// audit log as JSON lines or CSV (auditExport), written as it is read.
 const (
 	transferIdle = time.Minute
 	transferPace = 1 << 20
 )
 
-// pacedWriter writes an answer transferPace bytes at a time, the connection's deadlines moved on before each: its
-// write deadline, and its read deadline, which the server's read of the connection while the answer is written (to
-// tell a browser gone) would otherwise meet at the read timeout and end the request's context with, and the
-// database reads of a run's file with it.
+// pacedWriter writes an answer transferPace bytes at a time, however it is given (one large write, or many small
+// ones), the connection's deadlines moved on before each: its write deadline, and its read deadline, which the
+// server's read of the connection while the answer is written (to tell a browser gone) would otherwise meet at the
+// read timeout and end the request's context with, and the database reads of a run's file or of the audit log with
+// it. Small writes don't move them on each: a browser takes transferPace bytes in each transferIdle, or is cut off.
 type pacedWriter struct {
-	w  io.Writer
-	rc *http.ResponseController
+	w    io.Writer
+	rc   *http.ResponseController
+	left int // what is written before the deadlines are moved on again
 }
 
-func newPacedWriter(w http.ResponseWriter) pacedWriter {
-	return pacedWriter{w: w, rc: http.NewResponseController(w)}
+func newPacedWriter(w http.ResponseWriter) *pacedWriter {
+	return &pacedWriter{w: w, rc: http.NewResponseController(w)}
 }
 
-func (p pacedWriter) Write(b []byte) (int, error) {
+func (p *pacedWriter) Write(b []byte) (int, error) {
 	written := 0
 	for len(b) > 0 {
-		part := b[:min(len(b), transferPace)]
-		p.rc.SetWriteDeadline(time.Now().Add(transferIdle))
-		p.rc.SetReadDeadline(time.Now().Add(transferIdle))
-		n, err := p.w.Write(part)
+		if p.left <= 0 {
+			p.rc.SetWriteDeadline(time.Now().Add(transferIdle))
+			p.rc.SetReadDeadline(time.Now().Add(transferIdle))
+			p.left = transferPace
+		}
+		n, err := p.w.Write(b[:min(len(b), p.left)])
 		written += n
+		p.left -= n
 		if err != nil {
 			return written, err
 		}
