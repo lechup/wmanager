@@ -358,7 +358,8 @@ Show and sign (1-2), quit (q)?
   - The release certificate's SHA-256 is compiled into it, and is to be published outside the releases too (in the
     README and `docs/releases.md`, with the first release signed for good), so the first download can be checked by
     hand with a command given there.
-  - After that it checks its own updates against the release's signed `SHA256SUMS`.
+  - After that it checks its own updates against the release's signed `SHA256SUMS`, taken only under the tag it
+    names, and takes no release older than the newest installed (only with `update -older`).
   - A new release key reaches it in a release signed with the old key, which names the next one
     ([A new release key](releases.md#a-new-release-key)).
 - **It shows everything before it signs:** there is no signing without showing. A state is shown as the differences

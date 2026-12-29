@@ -38,10 +38,10 @@ func newReleaseKey(t *testing.T) releaseKey {
 
 func sha(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
-// release makes a release's files signed with the key, with wmanager-sign's program for this computer, and the next
-// release certificate when one is given.
-func (k releaseKey) release(program []byte, next []byte) map[string][]byte {
-	files := map[string][]byte{"release-certificate.cer": k.cert, ownProgram(): program}
+// release makes a release's files signed with the key: its payload's ZIP, named by the tag, wmanager-sign's program
+// for this computer, and the next release certificate when one is given.
+func (k releaseKey) release(tag string, program []byte, next []byte) map[string][]byte {
+	files := map[string][]byte{"release-certificate.cer": k.cert, ownProgram(): program, "wmanager-" + tag + ".zip": []byte("the payload " + tag)}
 	if next != nil {
 		files[NextCert] = next
 	}
@@ -85,7 +85,7 @@ func TestUpdate(t *testing.T) {
 	os.WriteFile(p.exe, []byte("the program before"), 0o755)
 	program := func() string { b, _ := os.ReadFile(p.exe); return string(b) }
 
-	tag, files = "v2.0.0", old.release([]byte("program 2.0.0"), nil)
+	tag, files = "v2.0.0", old.release("v2.0.0", []byte("program 2.0.0"), nil)
 	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "knows no release certificate") {
 		t.Fatalf("without a certificate to trust: %v", err)
 	}
@@ -97,22 +97,132 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("again: %s", out)
 	}
 	// A program not as its SHA256SUMS names it
-	tag, files = "v2.0.1", old.release([]byte("program 2.0.1"), nil)
+	tag, files = "v2.0.1", old.release("v2.0.1", []byte("program 2.0.1"), nil)
 	files[ownProgram()] = []byte("something else")
 	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "isn't as its signed SHA256SUMS names it") || program() != "program 2.0.0" {
 		t.Fatalf("a changed program: %v", err)
 	}
 	// A new release key, named by a release signed with the old one
-	tag, files = "v2.1.0", old.release([]byte("program 2.1.0"), rotated.cert)
+	tag, files = "v2.1.0", old.release("v2.1.0", []byte("program 2.1.0"), rotated.cert)
 	if out := p.must("", "update"); !strings.Contains(out, "names the next release certificate") || program() != "program 2.1.0" {
 		t.Fatalf("the next certificate: %s", out)
 	}
-	tag, files = "v2.2.0", old.release([]byte("program 2.2.0"), nil) // the old key's: no more
+	tag, files = "v2.2.0", old.release("v2.2.0", []byte("program 2.2.0"), nil) // the old key's: no more
 	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "signed with another release certificate") {
 		t.Fatalf("the old key's release after the next one: %v", err)
 	}
-	tag, files = "v2.3.0", rotated.release([]byte("program 2.3.0"), nil)
+	tag, files = "v2.3.0", rotated.release("v2.3.0", []byte("program 2.3.0"), nil)
 	if out := p.must("", "update"); !strings.Contains(out, "updated to release v2.3.0") || program() != "program 2.3.0" {
 		t.Fatalf("the next key's release: %s", out)
+	}
+}
+
+// releaseServer is a test server standing for GitHub: the newest release's tag, and the files under each tag.
+func releaseServer(t *testing.T, p *person, latest *string, files map[string]map[string][]byte) {
+	t.Helper()
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			fmt.Fprintf(rw, `{"tag_name": %q, "draft": false}`, *latest)
+			return
+		}
+		tag, name, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/releases/"), "/")
+		if b, ok := files[tag][name]; ok {
+			rw.Write(b)
+			return
+		}
+		http.NotFound(rw, r)
+	}))
+	t.Cleanup(ts.Close)
+	p.releases, p.releasesHTTP, p.releasesAPI = ts.URL+"/releases", ts.Client(), ts.URL+"/latest"
+}
+
+// update doesn't go back: an older release's signed files under a newer tag aren't taken for it, and a release older
+// than the newest installed here (kept in the folder, or the program's own tag) only with -older.
+func TestUpdateNotBack(t *testing.T) {
+	if ownProgram() == "" {
+		t.Skip("no wmanager-sign for this computer in a release")
+	}
+	w := setup(t)
+	p := w.anna
+	k := newReleaseKey(t)
+	p.trustedRelease = sha(k.cert)
+	latest := "v2.0.0"
+	files := map[string]map[string][]byte{}
+	for _, tag := range []string{"v2.0.0", "v2.3.1", "v2.4.0-rc.1", "v2.4.0"} {
+		files[tag] = k.release(tag, []byte("program "+tag), nil)
+	}
+	releaseServer(t, p, &latest, files)
+	p.exe = filepath.Join(t.TempDir(), ownProgram())
+	os.WriteFile(p.exe, []byte("the program before"), 0o755)
+	program := func() string { b, _ := os.ReadFile(p.exe); return string(b) }
+
+	// v2.0.0's signed files served as v2.3.1's: not taken
+	honest := files["v2.3.1"]
+	files["v2.3.1"], latest = files["v2.0.0"], "v2.3.1"
+	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "its SHA256SUMS is not that of release v2.3.1") ||
+		program() != "the program before" {
+		t.Fatalf("another release's files under the tag: %v, %q", err, program())
+	}
+	files["v2.3.1"] = honest
+
+	// v2.3.1 installed, then GitHub names v2.0.0 (correctly signed): refused, the program kept
+	if out := p.must("", "update"); !strings.Contains(out, "updated to release v2.3.1") || program() != "program v2.3.1" {
+		t.Fatalf("v2.3.1: %q %s", program(), out)
+	}
+	if tag, _ := p.home.InstalledRelease(); tag != "v2.3.1" {
+		t.Fatalf("installed: %q", tag)
+	}
+	latest = "v2.0.0"
+	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "v2.0.0, is older than v2.3.1") || program() != "program v2.3.1" {
+		t.Fatalf("an older release: %v, %q", err, program())
+	}
+	// Taken on purpose with -older; the newest installed stays v2.3.1, and the older one is current from then on
+	if out := p.must("", "update", "-older"); !strings.Contains(out, "updated to release v2.0.0") || program() != "program v2.0.0" {
+		t.Fatalf("-older: %q %s", program(), out)
+	}
+	if tag, _ := p.home.InstalledRelease(); tag != "v2.3.1" {
+		t.Fatalf("installed after -older: %q", tag)
+	}
+	if out := p.must("", "update"); !strings.Contains(out, "the newest release's already (v2.0.0)") {
+		t.Fatalf("current after -older: %s", out)
+	}
+	// A release candidate of the next version, then the version: both newer, both taken
+	for _, tag := range []string{"v2.4.0-rc.1", "v2.4.0"} {
+		latest = tag
+		if out := p.must("", "update"); !strings.Contains(out, "updated to release "+tag) || program() != "program "+tag {
+			t.Fatalf("%s: %q %s", tag, program(), out)
+		}
+		if got, _ := p.home.InstalledRelease(); got != tag {
+			t.Fatalf("installed: %q, want %s", got, tag)
+		}
+	}
+	latest = "v2.4.0-rc.1"
+	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "is older than v2.4.0") {
+		t.Fatalf("the candidate after the version: %v", err)
+	}
+
+	// The program's own tag, compiled in, bounds it too with nothing kept in the folder
+	os.Remove(filepath.Join(p.home.Dir, "release-installed"))
+	os.WriteFile(p.exe, []byte("a v2.3.1 downloaded by hand"), 0o755)
+	Version = "v2.3.1"
+	t.Cleanup(func() { Version = "" })
+	latest = "v2.0.0"
+	if _, err := p.run("", "update"); err == nil || !strings.Contains(err.Error(), "is older than v2.3.1") {
+		t.Fatalf("older than the program's own tag: %v", err)
+	}
+}
+
+func TestCompareTags(t *testing.T) {
+	ordered := []string{"", "v0.9.0", "v1.0.0-1", "v1.0.0-2", "v1.0.0-10", "v1.0.0-alpha", "v1.0.0-alpha.1", "v1.0.0-alpha.beta",
+		"v1.0.0-beta", "v1.0.0-beta.2", "v1.0.0-beta.11", "v1.0.0-rc.1", "v1.0.0", "v1.0.1", "v1.2.0", "v1.10.0", "v2.0.0", "v10.0.0"}
+	for i, a := range ordered {
+		for j, b := range ordered {
+			if got := compareTags(a, b); (got < 0) != (i < j) || (got == 0) != (i == j) {
+				t.Errorf("compareTags(%q, %q) = %d", a, b, got)
+			}
+		}
+	}
+	if compareTags("v01.0.0", "v1.0.0") != 0 || compareTags("v1.0.0", "v99999999999999999999.0.0") >= 0 {
+		t.Error("numbers not compared as numbers")
 	}
 }

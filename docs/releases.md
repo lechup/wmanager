@@ -114,7 +114,8 @@ openssl x509 -in cert.pem -outform DER | sha256sum     # its SHA-256: what a com
 download of `wmanager-sign` can be checked by hand: none yet (the first release signed for good will name it). It is
 compiled into `wmanager-sign` too (`ReleaseCert` in `sign/internal/app/update.go`, set in a pull request once the
 key is made, decided 2026-12-01): `wmanager-sign update` takes only releases signed with it, and refuses until it is
-set.
+set. It takes no release older than the newest it installed ([Updating wmanager-sign](sign.md#updating-wmanager-sign)):
+after a release is withdrawn, a newer one follows, or administrators go back with `wmanager-sign update -older`.
 
 ### The first release signed for good
 

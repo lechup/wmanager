@@ -23,7 +23,9 @@ import (
 // release only signed with the release certificate it trusts. That one is compiled in (ReleaseCert, published in the
 // README and docs/releases.md: the first download is checked by hand against it), or the one a release signed with
 // it named next (next-release-certificate.cer in its SHA256SUMS), kept in its folder: a new release key reaches it
-// the way a new certificate reached the computers before.
+// the way a new certificate reached the computers before. It doesn't go back: a release's signed SHA256SUMS is taken
+// only under its own tag, and a release older than the newest installed here (or than this program's own tag, when
+// its build compiled one in) only with -older.
 
 // ReleaseCert is the SHA-256 of the release certificate wmanager-sign trusts for its own updates: "" until the
 // maintainer makes the release key (docs/releases.md), and updates are refused until then.
@@ -37,6 +39,101 @@ const NextCert = "next-release-certificate.cer"
 
 // releaseTag is a release's tag.
 var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
+
+// Version is this program's release tag when its build compiled one in (-ldflags
+// "-X github.com/lechup/wmanager/sign/internal/app.Version=<tag>"), "" otherwise: `update` takes no release older
+// than it.
+var Version = ""
+
+// compareTags orders two release tags (releaseTag) as versions: major, minor and patch as numbers; a tag with a
+// suffix (v2.1.0-rc1) before the same one without; two suffixes by their dot-separated parts, numbers as numbers and
+// before words, as semantic versioning orders them. "" is before every tag.
+func compareTags(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == "":
+		return -1
+	case b == "":
+		return 1
+	}
+	av, apre, _ := strings.Cut(a[1:], "-")
+	bv, bpre, _ := strings.Cut(b[1:], "-")
+	an, bn := strings.Split(av, "."), strings.Split(bv, ".")
+	for i := range an {
+		if c := compareNumbers(an[i], bn[i]); c != 0 {
+			return c
+		}
+	}
+	switch {
+	case apre == bpre:
+		return 0
+	case apre == "":
+		return 1
+	case bpre == "":
+		return -1
+	}
+	ap, bp := strings.Split(apre, "."), strings.Split(bpre, ".")
+	for i := 0; i < len(ap) && i < len(bp); i++ {
+		anum, bnum := isNumber(ap[i]), isNumber(bp[i])
+		c := 0
+		switch {
+		case anum && bnum:
+			c = compareNumbers(ap[i], bp[i])
+		case anum:
+			c = -1
+		case bnum:
+			c = 1
+		default:
+			c = strings.Compare(ap[i], bp[i])
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return len(ap) - len(bp)
+}
+
+// compareNumbers orders two numbers written in decimal, of any length.
+func compareNumbers(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	if len(a) != len(b) {
+		return len(a) - len(b)
+	}
+	return strings.Compare(a, b)
+}
+
+func isNumber(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
+// installedRelease is the newest release known to be installed here: the one kept in the folder, or this program's
+// own tag when it is newer; "" for none.
+func (a *App) installedRelease() (string, error) {
+	kept, err := a.Home.InstalledRelease()
+	if err != nil {
+		return "", err
+	}
+	if !releaseTag.MatchString(kept) {
+		kept = ""
+	}
+	if releaseTag.MatchString(Version) && compareTags(Version, kept) > 0 {
+		return Version, nil
+	}
+	return kept, nil
+}
+
+// keepInstalled keeps a release as the newest installed, when it is newer than the one kept.
+func (a *App) keepInstalled(tag string) error {
+	kept, err := a.Home.InstalledRelease()
+	if err != nil {
+		return err
+	}
+	if releaseTag.MatchString(kept) && compareTags(tag, kept) <= 0 {
+		return nil
+	}
+	return a.Home.SetInstalledRelease(tag)
+}
 
 // trustFile keeps the release certificate trusted after one named it next.
 const trustFile = "release-certificate"
@@ -89,8 +186,9 @@ func (a *App) getRelease(ctx context.Context, u string, max int64) ([]byte, erro
 
 // update is `wmanager-sign update`: the newest release's wmanager-sign, when it isn't this one, checked against its
 // SHA256SUMS signed with the release certificate trusted, put in place of this program; a next release certificate
-// it names is trusted from then on.
-func (a *App) update(ctx context.Context) error {
+// it names is trusted from then on. A release older than the newest installed here is refused unless older is set
+// (`update -older`, for a release withdrawn).
+func (a *App) update(ctx context.Context, older bool) error {
 	trusted := a.trustedRelease()
 	if trusted == "" {
 		return a.fail("err.notrust")
@@ -127,6 +225,15 @@ func (a *App) update(ctx context.Context) error {
 	if err != nil {
 		return a.fail("err.update", err.Error())
 	}
+	// The signature is over the sums only: they are the tag's when they name its payload's ZIP, as every release's
+	// do (tools/sign-release.sh). An older release's signed files under a newer tag aren't taken for it.
+	if _, ok := sums["wmanager-"+latest.Tag+".zip"]; !ok {
+		return a.fail("err.update", "its SHA256SUMS is not that of release "+latest.Tag)
+	}
+	installed, err := a.installedRelease()
+	if err != nil {
+		return err
+	}
 	// A new release key, named by this one
 	if want, ok := sums[NextCert]; ok {
 		next, err := a.getRelease(ctx, base+NextCert, verify.MaxSums)
@@ -153,8 +260,11 @@ func (a *App) update(ctx context.Context) error {
 	if have, err := os.ReadFile(exe); err == nil {
 		if h := sha256.Sum256(have); hex.EncodeToString(h[:]) == want {
 			a.say("update.current", latest.Tag)
-			return nil
+			return a.keepInstalled(latest.Tag)
 		}
+	}
+	if compareTags(latest.Tag, installed) < 0 && !older {
+		return a.fail("err.updateolder", latest.Tag, installed)
 	}
 	prog, err := a.getRelease(ctx, base+program, 128<<20)
 	if err != nil {
@@ -181,5 +291,5 @@ func (a *App) update(ctx context.Context) error {
 		return err
 	}
 	a.say("update.done", latest.Tag)
-	return nil
+	return a.keepInstalled(latest.Tag)
 }

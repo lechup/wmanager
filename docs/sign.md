@@ -191,6 +191,16 @@ README and [Releases](releases.md)) or one a release signed with it named next, 
 release certificate a release names is kept in its folder (`release-certificate`) and trusted from then on. Until a
 release certificate is compiled in, it refuses: the first download is checked by hand.
 
+It doesn't go back. The signature covers `SHA256SUMS` only, so the sums are taken as the tag's only when they name
+that tag's payload (`wmanager-<tag>.zip`, as every release's do): an older release's signed files uploaded under a
+newer tag are refused. The newest release it installed, or found running, is kept in its folder
+(`release-installed`), and a release older than that one (or than the program's own tag, when its build compiled
+one in: `app.Version`) is refused, naming both, with nothing installed. Whoever controls the GitHub repository's
+releases, but not the release key, can't make administrators run an older signed `wmanager-sign` again. Going back
+on purpose (the maintainer withdrew a release and said so) takes `wmanager-sign update -older`; the newest release
+kept stays, so the next plain `update` again takes only newer ones. Versions are ordered as semantic versioning
+orders them: major, minor and patch as numbers, `v2.1.0-rc1` before `v2.1.0`.
+
 ## Jobs and secrets
 
 A single job's draft (from the panel, stage 4a; when a computer runs it is stage 5) is signed the same way, with

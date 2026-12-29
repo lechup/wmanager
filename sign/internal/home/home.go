@@ -2,6 +2,7 @@
 // ($WMANAGER_SIGN_HOME, or wmanager-sign in the user's configuration folder):
 //
 //	server                         the server it was set up with last
+//	release-installed              the newest release whose wmanager-sign `update` installed or found running here
 //	servers/<host[_port]>/
 //	    token.json                 the sign API's token and when it ends
 //	    keys.json                  the signing keys made here: their ids, public keys and credential ids
@@ -123,6 +124,21 @@ func (h *Home) DefaultServer() (string, error) {
 // SetDefaultServer keeps the server set up last.
 func (h *Home) SetDefaultServer(server string) error {
 	return write(filepath.Join(h.Dir, "server"), []byte(server+"\n"))
+}
+
+// InstalledRelease is the newest release whose wmanager-sign `update` installed or found running here (its tag), ""
+// for none.
+func (h *Home) InstalledRelease() (string, error) {
+	b, err := os.ReadFile(filepath.Join(h.Dir, "release-installed"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(b)), err
+}
+
+// SetInstalledRelease keeps the newest release installed, whole or not at all.
+func (h *Home) SetInstalledRelease(tag string) error {
+	return write(filepath.Join(h.Dir, "release-installed"), []byte(tag+"\n"))
 }
 
 // Server is what wmanager-sign keeps of one server.
