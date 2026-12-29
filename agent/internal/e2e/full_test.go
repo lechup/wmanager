@@ -1863,11 +1863,11 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 // sambaPort (docs/testing.md: a port none of this computer's other projects takes), which the machine reaches at
 // shareHost, and a syslog receiver over TLS on the kit's network, as siemName.
 const (
-	sambaImage  = "ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.14-r0"
+	sambaImage  = "ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.15-r0@sha256:7cd928672b082107f7a7269c25ddb9db60b64abfef692adcea849e3b4b874411"
 	sambaName   = "wmanager-e2e-samba"
 	sambaPort   = "55445"
 	shareHost   = "10.0.2.100"
-	syslogImage = "alpine/socat:1.8.1.3"
+	syslogImage = "alpine/socat:1.8.1.3@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6"
 	syslogName  = "wmanager-e2e-syslog"
 	siemName    = "siem.e2e.test"
 	// v1.4's: the test's network (tests/trials/v14-lan), its router's cable at lanPort on Docker's bridge (UDP;

@@ -12,6 +12,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tag=v0.0.0-ci
+# The clean Ubuntu 24.04 of the token's signing (below), pinned by its digest
+ubuntu=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 failed=0
 ok() { echo "ok    $*"; }
 fail() { echo "FAIL  $*"; failed=$((failed + 1)); }
@@ -60,7 +62,7 @@ grep -q "test release $tag (not a publisher's)" <(openssl x509 -in "$work/releas
 # 2026-12-03, with the very packages that work in a clean Ubuntu 24.04: the runner image's own setup); Go from here
 goroot=$(go env GOROOT)
 docker run --rm -e CI=1 -e PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    -v "$root:$root:ro" -v "$goroot:/usr/local/go:ro" -v "$work/unsigned:/unsigned:ro" -w "$root" ubuntu:24.04 bash -c '
+    -v "$root:$root:ro" -v "$goroot:/usr/local/go:ro" -v "$work/unsigned:/unsigned:ro" -w "$root" "$ubuntu" bash -c '
         export DEBIAN_FRONTEND=noninteractive GOCACHE=/tmp/gocache GOPATH=/tmp/gopath
         apt-get -qq update > /dev/null && apt-get -qq install -y --no-install-recommends softhsm2 \
             libengine-pkcs11-openssl pkcs11-provider osslsigncode openssl git ca-certificates bsdutils > /dev/null

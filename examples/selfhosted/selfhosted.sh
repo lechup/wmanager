@@ -22,8 +22,8 @@
 #                                          each time): what the server tags for a company's installer (init does
 #                                          it too, and goes on without it when it can't)
 #
-# A company's name is Grafana's (letters, digits, . _ -; the panel's is a good one); file names and identifiers use it
-# in lower case with . and _ as -.
+# A company's name is Grafana's (2 to 35 letters, digits, . _ -; the panel's is a good one); file names and identifiers
+# use it in lower case with . and _ as -.
 # Then docker compose up -d (after add-company: docker compose restart grafana). init takes its answers from
 # GRAFANA_DOMAIN, PANEL_DOMAIN and ACME_EMAIL when they are set. Needs docker, openssl and python3, and curl for the
 # agent.
@@ -41,7 +41,8 @@ tenants=companies
 
 # The company's name in addresses, file names and Grafana identifiers
 slug() { printf '%s' "$1" | tr 'A-Z._' 'a-z--'; }
-valid_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$ && $1 =~ [A-Za-z] && $1 != *. ]]; }
+# 35 at most: its Grafana data source's uid, loki-<name>, has 40 at most (Grafana 12 refuses a longer one)
+valid_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,34}$ && $1 =~ [A-Za-z] && $1 != *. ]]; }
 
 # The database's passwords and connection strings, as Docker secrets: a folder only you can open, with files the
 # containers' own users can read. Kept when they are there.
@@ -240,7 +241,7 @@ EOF
 # A company of wmanager-server: the server passes its computers' logs to the tenant of its id
 cmd_add_company() {
     local name=$1 server_id=$2
-    valid_name "$name" || die "a company name: 2 to 40 letters, digits, . _ -, with a letter ('$name')"
+    valid_name "$name" || die "a company name: 2 to 35 letters, digits, . _ -, with a letter ('$name')"
     [[ -f .env && -f $tenants ]] || die "run ./selfhosted.sh init first"
     local id
     id=$(slug "$name")

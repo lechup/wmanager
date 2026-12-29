@@ -49,9 +49,11 @@ globex_id=0c000000-0000-4000-8000-0000000000bb
 ./selfhosted.sh list | tee list.txt
 grep -qx "acme $acme_id" companies && grep -q "^acme .*Loki tenant $acme_id" list.txt ||
     { cat acme.txt companies list.txt; echo "ERROR: add-company didn't keep the tenant of the id" >&2; exit 1; }
+# A name of 36 characters would make a data source uid of 41, which Grafana refuses
 ! ./selfhosted.sh add-company other 2>/dev/null && ! ./selfhosted.sh add-company other "$acme_id" 2>/dev/null &&
-    ! ./selfhosted.sh add-company other 0c000000-0000-4000-8000 2>/dev/null && ! ./selfhosted.sh add-company ACME "$globex_id" 2>/dev/null ||
-    { echo "ERROR: a company without an id, a tenant taken twice, a bad id or a name taken twice was taken" >&2; exit 1; }
+    ! ./selfhosted.sh add-company other 0c000000-0000-4000-8000 2>/dev/null && ! ./selfhosted.sh add-company ACME "$globex_id" 2>/dev/null &&
+    ! ./selfhosted.sh add-company "a$(printf '%035d' 0)" 0c000000-0000-4000-8000-0000000000cc 2>/dev/null ||
+    { echo "ERROR: a company without an id, a tenant taken twice, a bad id, a name taken twice or too long was taken" >&2; exit 1; }
 # An older kit's list, in caddy/, is taken over
 mkdir -p caddy && mv companies caddy/tenants && ./selfhosted.sh list > /dev/null
 [[ -f companies && ! -e caddy/tenants ]] || { echo "ERROR: the list in caddy/ wasn't taken over" >&2; exit 1; }
