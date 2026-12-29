@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,13 +29,19 @@ type lastResort struct {
 // watchLastResort starts the watch: on an interrupt or SIGTERM, and when the test's time (t.Deadline) is nearly up
 // (25 minutes before, or half of what is left when that is less: a machine's stop may take 15), the cleanups run,
 // latest first, and the test binary ends with exit status 1. The watch ends with the test's own cleanups.
+//
+// The signals come on a channel of signal.Notify, not signal.NotifyContext's context: that context also ends when
+// its stop is called, as the test's end must, and a select then took the end of a test that passed for an interrupt
+// (one time in two, the two cases being ready together).
 func watchLastResort(t *testing.T) *lastResort {
 	l := &lastResort{}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	var timeUp <-chan time.Time
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
-	if deadline, ok := t.Deadline(); ok {
+	deadline, hasDeadline := t.Deadline()
+	if hasDeadline {
 		left := time.Until(deadline)
 		timer.Reset(left - min(25*time.Minute, left/2))
 		timeUp = timer.C
@@ -43,19 +49,25 @@ func watchLastResort(t *testing.T) *lastResort {
 	done := make(chan struct{})
 	// Registered first, so it runs last: the watch stays on while the test's own cleanups run
 	t.Cleanup(func() {
-		close(done)
-		stop()
+		signal.Stop(signals)
 		timer.Stop()
+		close(done)
 	})
 	go func() {
 		why := ""
 		select {
 		case <-done:
 			return
-		case <-ctx.Done():
-			why = "interrupted"
+		case s := <-signals:
+			why = fmt.Sprintf("signal %q (%d) received", s, s)
 		case <-timeUp:
-			why = "the test's time (-timeout) is nearly up"
+			why = fmt.Sprintf("the test's deadline (-timeout) %s is %s away", deadline.Format(time.RFC3339),
+				time.Until(deadline).Round(time.Second))
+		}
+		select {
+		case <-done: // the test ended meanwhile, its cleanups run
+			return
+		default:
 		}
 		fmt.Fprintf(os.Stderr, "e2e: %s: stopping the machine, removing the test's containers and the kit\n", why)
 		l.runAll()
@@ -84,16 +96,24 @@ func (l *lastResort) runAll() {
 	}
 }
 
+// normalRuns is how many tests with a watch of their own TestLastResortHelper runs in its normal mode: a test's end
+// taken for an interrupt or the deadline, as when one of two cases ready together is picked at random, is then seen
+// (one in 2^20 left unseen)
+const normalRuns = 20
+
 // TestLastResort runs this test binary again as TestLastResortHelper: its cleanup must run exactly once when its
-// time runs out (not go test's panic, which runs none), when it gets a SIGTERM, and when it ends as usual.
+// time runs out (not go test's panic, which runs none), when it gets a SIGTERM, and when it ends as usual (then by
+// the test's own cleanup, the watch never taking over); the watch says what made it act.
 func TestLastResort(t *testing.T) {
 	for _, c := range []struct {
 		mode, timeout string
 		fails         bool
+		cleaned       int
+		says          string // the watch's words, "" for none
 	}{
-		{"timeout", "4s", true},
-		{"signal", "1m", true},
-		{"normal", "1m", false},
+		{"timeout", "4s", true, 1, "the test's deadline (-timeout) "},
+		{"signal", "1m", true, 1, `signal "terminated" (15) received`},
+		{"normal", "1m", false, normalRuns, ""},
 	} {
 		t.Run(c.mode, func(t *testing.T) {
 			if c.mode == "signal" && runtime.GOOS == "windows" {
@@ -123,8 +143,13 @@ func TestLastResort(t *testing.T) {
 			if strings.Contains(out.String(), "panic: test timed out") {
 				t.Errorf("go test's panic came first, no cleanup ran:\n%s", out.String())
 			}
-			if got, _ := os.ReadFile(filepath.Join(dir, "cleaned")); string(got) != "cleaned\n" {
-				t.Errorf("the cleanup ran %q, once expected:\n%s", got, out.String())
+			if got, _ := os.ReadFile(filepath.Join(dir, "cleaned")); string(got) != strings.Repeat("cleaned\n", c.cleaned) {
+				t.Errorf("the cleanup ran %q, %d expected:\n%s", got, c.cleaned, out.String())
+			}
+			if said := strings.Contains(out.String(), "e2e: "); c.says == "" && said {
+				t.Errorf("the watch took over a test that ended as usual:\n%s", out.String())
+			} else if c.says != "" && !strings.Contains(out.String(), "e2e: "+c.says) {
+				t.Errorf("the watch didn't say %q:\n%s", c.says, out.String())
 			}
 		})
 	}
@@ -136,16 +161,23 @@ func TestLastResortHelper(t *testing.T) {
 	if !ok {
 		t.Skip("run by TestLastResort")
 	}
-	l := watchLastResort(t)
-	l.add(t, func() {
-		f, err := os.OpenFile(filepath.Join(dir, "cleaned"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err == nil {
-			f.WriteString("cleaned\n")
-			f.Close()
-		}
-	})
-	os.WriteFile(filepath.Join(dir, "ready"), nil, 0o644)
-	if mode != "normal" {
-		time.Sleep(time.Minute) // a test hanging, until its time is up or a signal ends it
+	watched := func(t *testing.T) {
+		l := watchLastResort(t)
+		l.add(t, func() {
+			f, err := os.OpenFile(filepath.Join(dir, "cleaned"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			if err == nil {
+				f.WriteString("cleaned\n")
+				f.Close()
+			}
+		})
 	}
+	if mode == "normal" {
+		for i := range normalRuns {
+			t.Run(strconv.Itoa(i), watched)
+		}
+		return
+	}
+	watched(t)
+	os.WriteFile(filepath.Join(dir, "ready"), nil, 0o644)
+	time.Sleep(time.Minute) // a test hanging, until its time is up or a signal ends it
 }
