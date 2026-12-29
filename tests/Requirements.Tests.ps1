@@ -134,6 +134,7 @@ Describe 'Set-WmChocoSources' {
         $dir = Join-Path $TestDrive 'echo'
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         $exe = Join-Path $dir 'echo-args.exe'
+        # (its name put in with -creplace: -replace ignores case, and would rename the keyword class too)
         $class = 'EchoArgs' + [guid]::NewGuid().ToString('N')
         Add-Type -OutputType ConsoleApplication -OutputAssembly $exe -TypeDefinition (@'
 using System;
@@ -150,7 +151,7 @@ public static class CLASS
         return 0;
     }
 }
-'@ -replace 'CLASS', $class)
+'@ -creplace 'CLASS', $class)
         $script:savedChocoExe = $script:WmChocoExe
         $script:WmChocoExe = $exe
         $script:argsFile = Join-Path $dir 'args.txt'
