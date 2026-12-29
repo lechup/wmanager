@@ -55,6 +55,11 @@ const Every = time.Hour
 // ErrNotMember is a computer that isn't of a company of the account's (or no such computer).
 var ErrNotMember = errors.New("no such computer in the account's companies")
 
+// ErrTooLarge is a report that, with the parts it couldn't read kept as the server had them, is past a report's limits:
+// refused (the computer gives a whole one next time), as what is kept is the next report's to compare with.
+var ErrTooLarge = fmt.Errorf("a report larger than %d bytes or %d values with the parts it couldn't read kept as the server had them",
+	MaxSize, maxTokens)
+
 // Report is a computer's newest report.
 type Report struct {
 	FirstAt, ReportedAt time.Time
@@ -222,6 +227,7 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 	}
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var raw []byte
+		var stored string // the inventory as kept
 		var reported time.Time
 		var saidBefore *time.Time
 		first := now
@@ -242,8 +248,16 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 			}
 			// A part it couldn't read (a section, or a path in one: user_programs/C:\Users\jan) keeps what the
 			// server had of it, whatever of it the report has
+			restored := false
 			for part := range g.Errors {
-				restore(old, g.Inventory, strings.Split(part, "/"))
+				restored = restore(old, g.Inventory, strings.Split(part, "/")) || restored
+			}
+			// Within a report's limits still: Parse checked the report as given only, and each report's parts
+			// restored would otherwise add up, report after report
+			stored = canon(g.Inventory)
+			leaves := Leaves(g.Inventory)
+			if restored && (len(stored) > MaxSize || len(leaves) > maxTokens) {
+				return ErrTooLarge
 			}
 			type change struct {
 				path     []string
@@ -255,7 +269,7 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 			for _, l := range Leaves(old) {
 				was[key(l.Path)] = l
 			}
-			for _, l := range Leaves(g.Inventory) {
+			for _, l := range leaves {
 				k := key(l.Path)
 				o, ok := was[k]
 				delete(was, k)
@@ -301,11 +315,14 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 				return err
 			}
 		}
+		if !had {
+			stored = canon(g.Inventory)
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, said_at, inventory, now, errors)
 		                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		                       ON CONFLICT (computer_id) DO UPDATE SET first_at = $3, reported_at = $4, said_at = $5, inventory = $6,
 		                         now = $7, errors = $8`,
-			c.ID, c.Company, first, now, said, canon(g.Inventory), canon(g.Now), canon(g.Errors))
+			c.ID, c.Company, first, now, said, stored, canon(g.Now), canon(g.Errors))
 		if err != nil {
 			return err
 		}
@@ -361,16 +378,16 @@ func noteWaits(ctx context.Context, tx pgx.Tx, c computers.Computer, now map[str
 // MaxWaits is the most updates waiting kept of a computer (the payload gives at most 100).
 const MaxWaits = 200
 
-// restore puts what was under path in old under it in now, making the objects on the way (none: nothing done).
-func restore(old, now map[string]any, path []string) {
+// restore puts what was under path in old under it in now, making the objects on the way (none: nothing done, false).
+func restore(old, now map[string]any, path []string) bool {
 	v, ok := any(old), true
 	for _, k := range path {
 		m, isMap := v.(map[string]any)
 		if !isMap {
-			return
+			return false
 		}
 		if v, ok = m[k]; !ok {
-			return
+			return false
 		}
 	}
 	for _, k := range path[:len(path)-1] {
@@ -382,6 +399,7 @@ func restore(old, now map[string]any, path []string) {
 		now = next
 	}
 	now[path[len(path)-1]] = v
+	return true
 }
 
 // MostChanges is how many of a computer's newest changes Of gives.
