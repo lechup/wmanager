@@ -285,8 +285,9 @@ func TestShipEvents(t *testing.T) {
 
 // A send of the security events the server refuses for good (400, 413; the review of 2026-12-29): dropped, its
 // events and counts told as dropped with the next send (once: a send that carried them and is refused too carries
-// none), the bookmarks moved past it and the logs read again. A send's events are checked again by the clock as it is
-// given: one read while the clock was wrong (two years back) counted instead, the rest given, the send's id kept.
+// none), the bookmarks moved past it and the logs read again. A send refused (400) has its events checked again by
+// the server's clock and is given again at once: one read while the clock was wrong (two years back) counted instead,
+// the rest given, the send's id kept. Not before it is given: the agent's clock wrong now drops nothing.
 func TestShipEventsRefused(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)
@@ -328,20 +329,33 @@ func TestShipEventsRefused(t *testing.T) {
 	}
 	ship() // the first read: the bookmarks only
 
-	// Read while the clock was two years back, given once it is right: that event counted, the other given
+	// Read while the clock was two years back, given once it is right: not answered, kept as it was; refused, that
+	// event counted and the other given at once, the id the same
 	id := strings.Repeat("a1", 16)
 	pend(eventsPending{Send: id, Events: []agentproto.SecurityEvent{ev(101, now.Add(-2*365*24*time.Hour)), ev(102, now.Add(-time.Minute))},
 		Bookmarks: map[string]int64{"Security": 102}})
-	a.Client.Server = "https://127.0.0.1:1" // not answered: kept, without it, its id the same
+	a.Client.Server = "https://127.0.0.1:1"
 	ship()
-	if p := kept().Pending; p == nil || p.Send != id || len(p.Events) != 1 || p.Events[0].Record != 102 || p.Dropped["signin_failed"] != 1 {
-		t.Fatalf("checked again: %+v", p)
+	if p := kept().Pending; p == nil || p.Send != id || len(p.Events) != 2 || p.Dropped["signin_failed"] != 0 {
+		t.Fatalf("not answered: %+v", p)
 	}
 	a.Client.Server = server
 	ship()
 	evs, drops, _ := srv.SecurityEvents(pc)
 	if k := kept(); len(evs) != 1 || evs[102] == "" || drops["signin_failed"] != 1 || k.Pending != nil || k.Bookmarks["Security"] != 102 {
 		t.Fatalf("given: %v %v %+v", evs, drops, k)
+	}
+
+	// The agent's clock wrong now (two years ahead: a start before Windows set it), the server's right: given as it
+	// is, nothing dropped by the agent's clock
+	a.Clock = func() time.Time { return srv.Now().Add(2 * 365 * 24 * time.Hour) }
+	pend(eventsPending{Send: strings.Repeat("d4", 16), Events: []agentproto.SecurityEvent{ev(105, now.Add(-time.Minute))},
+		Bookmarks: map[string]int64{"Security": 102}})
+	ship()
+	a.Clock = nil
+	evs, drops, _ = srv.SecurityEvents(pc)
+	if k := kept(); evs[105] == "" || drops["signin_failed"] != 1 || k.Pending != nil {
+		t.Fatalf("the agent's clock wrong: %v %v %+v", evs, drops, k)
 	}
 
 	// Refused for good (a count over what the server takes): dropped, its event and counts carried to the next send

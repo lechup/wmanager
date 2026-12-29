@@ -1200,9 +1200,11 @@ read it (stopped by an administrator) isn't seen as such.
 
 At most 600 an hour are given, the rest counted by kind. A send is kept (`events.json`) before it is given: one the
 server didn't answer is given again as it was (its id, events, counts and stretches; the server counts it once), and
-the logs aren't read meanwhile; the bookmarks move once the server took it. Each time it is given its events are
-checked again by the clock then: one read while the clock was wrong, put right since, is counted by kind instead of
-given (the server would refuse the whole send for it). A send the server refuses for good (400, 413: one of its
+the logs aren't read meanwhile; the bookmarks move once the server took it. A send the server refuses (400) has its
+events checked again by the server's clock (its answer's time) and is given again at once: one read while the
+computer's clock was wrong, put right since, is counted by kind instead of given (the server refuses the whole send
+for it); not before, so that a clock wrong now (a start before Windows set it) drops nothing. A send the server
+refuses for good (400 again, 413: one of its
 events or counts the server's own check refuses, a server older than the agent, a send too large) is dropped, so it
 doesn't hold every send after it: its events and counts are told as dropped, by kind, with the next send (not again
 when that one is refused too), the bookmarks move past it and the logs are read again; the stretches lost it told
