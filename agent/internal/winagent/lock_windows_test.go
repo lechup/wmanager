@@ -2,13 +2,16 @@ package winagent
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -79,6 +82,37 @@ func TestFileLock(t *testing.T) {
 	}
 }
 
+// lockedBuffer keeps what a process writes, read while it runs.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// windowsPowerShellEnv is the test's environment for Windows PowerShell without PSModulePath: one inherited from
+// PowerShell 7 (the CI's shell, go test started from it) puts its modules first, and Windows PowerShell 5.1 then finds
+// no Import-PowerShellDataFile (lib\Lang.ps1's catalogs, loaded with lib\Common.ps1); without it, it takes its own.
+func windowsPowerShellEnv() []string {
+	var env []string
+	for _, e := range os.Environ() {
+		if k, _, _ := strings.Cut(e, "="); !strings.EqualFold(k, "PSModulePath") {
+			env = append(env, e)
+		}
+	}
+	return env
+}
+
 // The payload's lock taken by the payload (Enter-WmLock, the repository's lib\Common.ps1) and the agent, each keeping
 // the other out; the file the payload makes as the agent's check of its folder wants it; its holder's end lets it go.
 func TestRunLockWithPayload(t *testing.T) {
@@ -109,14 +143,17 @@ Exit-WmLock $lock
 	}
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	type run struct {
-		cmd   *exec.Cmd
-		in    io.WriteCloser
-		lines chan string
+		cmd    *exec.Cmd
+		in     io.WriteCloser
+		lines  chan string
+		errs   *lockedBuffer
+		waited chan struct{} // closed once the process ended and its output was read
 	}
 	start := func() *run {
 		t.Helper()
 		cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
 			"-Common", common, "-State", state)
+		cmd.Env = windowsPowerShellEnv()
 		in, err := cmd.StdinPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -125,30 +162,50 @@ Exit-WmLock $lock
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd.Stderr = os.Stderr
+		errs := &lockedBuffer{}
+		cmd.Stderr = errs
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		r := &run{cmd: cmd, in: in, lines: make(chan string, 10)}
+		r := &run{cmd: cmd, in: in, lines: make(chan string, 10), errs: errs, waited: make(chan struct{})}
 		go func() {
 			sc := bufio.NewScanner(out)
 			for sc.Scan() {
 				r.lines <- strings.TrimSpace(sc.Text())
 			}
 			close(r.lines)
+			cmd.Wait()
+			close(r.waited)
 		}()
-		t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+		t.Cleanup(func() { cmd.Process.Kill(); <-r.waited })
 		return r
+	}
+	// ended is how the payload's process ended, and what it wrote on its standard error (a failure says why)
+	ended := func(r *run) string {
+		select {
+		case <-r.waited:
+		case <-time.After(10 * time.Second):
+			r.cmd.Process.Kill()
+			<-r.waited
+		}
+		code := -1
+		if r.cmd.ProcessState != nil {
+			code = r.cmd.ProcessState.ExitCode()
+		}
+		return "exit code " + strconv.Itoa(code) + ", its standard error:\n" + r.errs.String()
 	}
 	said := func(r *run, want string) {
 		t.Helper()
 		select {
-		case line := <-r.lines:
+		case line, ok := <-r.lines:
+			if !ok {
+				t.Fatalf("the payload ended without saying %q: %s", want, ended(r))
+			}
 			if line != want {
-				t.Fatalf("the payload said %q, not %q", line, want)
+				t.Fatalf("the payload said %q, not %q: %s", line, want, ended(r))
 			}
 		case <-time.After(2 * time.Minute):
-			t.Fatalf("the payload didn't say %q", want)
+			t.Fatalf("the payload didn't say %q: %s", want, ended(r))
 		}
 	}
 
@@ -166,7 +223,7 @@ Exit-WmLock $lock
 	}
 	p.in.Write([]byte("\r\n"))
 	said(p, "let go")
-	p.cmd.Wait()
+	<-p.waited
 	release, err := fileLock(path, 10*time.Second, "the payload's lock", ErrRunning)
 	if err != nil {
 		t.Fatalf("not taken once the payload let it go: %v", err)
@@ -174,15 +231,15 @@ Exit-WmLock $lock
 	// The agent holds it: the payload's run finds it busy
 	q := start()
 	said(q, "busy")
-	if err := q.cmd.Wait(); err == nil || q.cmd.ProcessState.ExitCode() != 3 {
-		t.Errorf("the payload's run while the agent holds it: %v", err)
+	if <-q.waited; q.cmd.ProcessState.ExitCode() != 3 {
+		t.Errorf("the payload's run while the agent holds it: %s", ended(q))
 	}
 	release()
 	// A run of the payload that ends without letting it go: its end lets it go
 	k := start()
 	said(k, "held")
 	k.cmd.Process.Kill()
-	k.cmd.Wait()
+	<-k.waited
 	release, err = fileLock(path, 10*time.Second, "the payload's lock", ErrRunning)
 	if err != nil {
 		t.Fatalf("not taken once the payload's run ended: %v", err)
