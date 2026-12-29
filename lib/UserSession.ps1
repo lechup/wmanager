@@ -3,7 +3,8 @@
 # elevation), the user's environment with variables added (the secrets a script names: only in that process, never
 # on disk) and pipes for its output, which SYSTEM reads, so the log and Loki get it. Windows only; needs SYSTEM
 # (WTSQueryUserToken). C# 5, which Windows PowerShell 5.1 compiles, only when first needed (Initialize-WmUserSession):
-# lib\Managed.ps1 loads this file for every run, and most runs have nothing to run as a user.
+# lib\Managed.ps1 loads this file for every run, and most runs have nothing to run as a user. Its OutputReader also
+# reads the output of the scripts run as SYSTEM (Invoke-WmScriptProcess in lib\Managed.ps1).
 
 function Initialize-WmUserSession {
     if ('Wmanager.UserSession' -as [type]) { return }
@@ -35,6 +36,46 @@ namespace Wmanager
         public int ExitCode;
         public string Output;
         public string Errors;
+    }
+
+    // Reads a process's output in the background as it comes: Take gives what came, also while the pipe is still open.
+    // A program the script started and left running holds the pipe's writing end after the script has ended, so its
+    // end may never come; what the script wrote is still there.
+    public class OutputReader
+    {
+        readonly StringBuilder text = new StringBuilder();
+        readonly Task task;
+
+        public OutputReader(TextReader reader)
+        {
+            task = Task.Factory.StartNew(() =>
+            {
+                char[] buffer = new char[4096];
+                try
+                {
+                    int n;
+                    while ((n = reader.Read(buffer, 0, buffer.Length)) > 0)
+                        lock (text) { text.Append(buffer, 0, n); }
+                }
+                catch (IOException) { }               // (the pipe broken: what came is kept)
+                catch (ObjectDisposedException) { }
+            }, TaskCreationOptions.LongRunning);
+        }
+
+        // What came so far
+        public string Take()
+        {
+            lock (text) { return text.ToString(); }
+        }
+
+        // Waits at most waitMs in all for the ends of the readers' pipes (true: all ended)
+        public static bool WaitAll(OutputReader[] readers, int waitMs)
+        {
+            Task[] tasks = new Task[readers.Length];
+            for (int i = 0; i < readers.Length; i++) tasks[i] = readers[i].task;
+            try { return Task.WaitAll(tasks, waitMs); }
+            catch (AggregateException) { return true; }
+        }
     }
 
     public static class UserSession
@@ -227,11 +268,11 @@ namespace Wmanager
             return env;
         }
 
-        // Reads the pipe to its end in the background; the stream owns the handle from here on
-        static Task<string> StartReading(IntPtr pipe, Encoding encoding)
+        // Reads the pipe in the background as it comes; the stream owns the handle from here on
+        static OutputReader StartReading(IntPtr pipe, Encoding encoding)
         {
             FileStream stream = new FileStream(new SafeFileHandle(pipe, true), FileAccess.Read, 4096, false);
-            return new StreamReader(stream, encoding).ReadToEndAsync();
+            return new OutputReader(new StreamReader(stream, encoding));
         }
 
         // Runs commandLine as the user of the session, who must be sid (the working folder was made for them), hidden,
@@ -286,14 +327,14 @@ namespace Wmanager
                 if (!CreateProcessAsUser(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
                         CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, newBlock, directory, ref si, out pi))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessAsUser");
-                // The child has its ends; with ours closed, reading ends when the child (and what inherited them) ends
+                // The child has its ends; with ours closed, the pipes end when the child (and what inherited them) ends
                 CloseHandle(outWrite); outWrite = IntPtr.Zero;
                 CloseHandle(errWrite); errWrite = IntPtr.Zero;
                 CloseHandle(input); input = IntPtr.Zero;
 
                 Encoding encoding = Encoding.GetEncoding(codePage);
-                Task<string> outTask = StartReading(outRead, encoding); outRead = IntPtr.Zero;
-                Task<string> errTask = StartReading(errRead, encoding); errRead = IntPtr.Zero;
+                OutputReader outReader = StartReading(outRead, encoding); outRead = IntPtr.Zero;
+                OutputReader errReader = StartReading(errRead, encoding); errRead = IntPtr.Zero;
 
                 UserProcessResult result = new UserProcessResult();
                 if (WaitForSingleObject(pi.hProcess, (uint)timeoutMs) == WAIT_TIMEOUT)
@@ -309,8 +350,11 @@ namespace Wmanager
                     GetExitCodeProcess(pi.hProcess, out code);
                     result.ExitCode = code;
                 }
-                result.Output = outTask.Wait(10000) ? outTask.Result : "";
-                result.Errors = errTask.Wait(10000) ? errTask.Result : "";
+                // What it wrote is in the pipes by now: a program it left running, which keeps them open, costs a short
+                // wait, not its output
+                OutputReader.WaitAll(new OutputReader[] { outReader, errReader }, 3000);
+                result.Output = outReader.Take();
+                result.Errors = errReader.Take();
                 return result;
             }
             finally

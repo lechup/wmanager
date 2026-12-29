@@ -230,7 +230,8 @@ function Save-WmTabState {
 # (Initialize-WmWorkDir): not the group folder (state\managed is replaced with every new version, and a program left
 # running from it would block that), nor the system TEMP (any user may put a program there that cmd, or a program
 # started by a bare name, would run first). Returns ExitCode ($null after the timeout, when the process tree is
-# killed), Output and Errors; throws when its working folder can't be made (nothing runs then).
+# killed), Output and Errors (what it wrote, also when a program it left running keeps its pipes open); throws when its
+# working folder can't be made (nothing runs then).
 function Invoke-WmScriptProcess {
     param(
         [Parameter(Mandatory = $true)][string]$File,
@@ -250,12 +251,14 @@ function Invoke-WmScriptProcess {
     $psi.StandardOutputEncoding = $oem
     $psi.StandardErrorEncoding = $oem
     foreach ($k in $Environment.Keys) { $psi.EnvironmentVariables[$k] = [string]$Environment[$k] }
+    Initialize-WmUserSession   # its OutputReader (lib\UserSession.ps1)
 
     $p = [System.Diagnostics.Process]::Start($psi)
     try {
-        # Read both streams at the same time, otherwise a full buffer would block the script
-        $out = $p.StandardOutput.ReadToEndAsync()
-        $err = $p.StandardError.ReadToEndAsync()
+        # Both streams read at the same time (a full buffer would block the script), as they come: a program the script
+        # started and left running (an installer's tray program, an updater) holds them open after the script has ended
+        $out = New-Object Wmanager.OutputReader($p.StandardOutput)
+        $err = New-Object Wmanager.OutputReader($p.StandardError)
         $code = $null
         if ($p.WaitForExit($TimeoutMinutes * 60000)) {
             $p.WaitForExit()
@@ -264,10 +267,9 @@ function Invoke-WmScriptProcess {
             & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null
             $null = $p.WaitForExit(30000)
         }
-        $stdout = ''; $stderr = ''
-        try { if ($out.Wait(10000)) { $stdout = $out.Result } } catch { }
-        try { if ($err.Wait(10000)) { $stderr = $err.Result } } catch { }
-        return [pscustomobject]@{ ExitCode = $code; Output = $stdout; Errors = $stderr }
+        # What it wrote is in the pipes by now: their end is waited for a short while only
+        $null = [Wmanager.OutputReader]::WaitAll([Wmanager.OutputReader[]]@($out, $err), 3000)
+        return [pscustomobject]@{ ExitCode = $code; Output = $out.Take(); Errors = $err.Take() }
     } finally {
         $p.Dispose()
     }

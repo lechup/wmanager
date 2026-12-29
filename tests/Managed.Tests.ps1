@@ -139,6 +139,58 @@ Describe 'Invoke-WmScriptProcess' {
         { Invoke-WmScriptProcess -File $where -TimeoutMinutes 2 } | Should -Throw '*Access is denied*'
         Test-Path -LiteralPath $script:marker | Should -BeFalse
     }
+
+    It 'keeps what a script wrote when it leaves a program running that holds its output open, without waiting for it' {
+        $left = Join-Path $TestDrive 'left.pid'
+        $leaves = Join-Path $TestDrive 'leaves.ps1'
+        # Started without a window of its own, the program gets the script's output and error pipes (as an installer's
+        # tray program or an updater does)
+        [IO.File]::WriteAllText($leaves, @(
+            "'before'"
+            "`$p = Start-Process -FilePath (Join-Path `$env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 60' -NoNewWindow -PassThru"
+            "Set-Content -LiteralPath '$left' -Value `$p.Id"
+            "'after'"
+            "[Console]::Error.WriteLine('on stderr')"
+            'exit 3') -join "`r`n")
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            $r = Invoke-WmScriptProcess -File $leaves -TimeoutMinutes 2
+            $watch.Stop()
+            $r.ExitCode | Should -Be 3
+            $r.Output | Should -Match 'before'
+            $r.Output | Should -Match 'after'
+            $r.Errors | Should -Match 'on stderr'
+            $watch.Elapsed.TotalSeconds | Should -BeLessThan 15
+        } finally {
+            if (Test-Path -LiteralPath $left) { Stop-Process -Id ([int](Get-Content -LiteralPath $left)) -Force -ErrorAction SilentlyContinue }
+        }
+    }
+}
+
+Describe 'Wmanager.OutputReader' {
+    BeforeAll { Initialize-WmUserSession }
+
+    It 'gives what came while the pipe is still open, and all of it at its end' {
+        $server = New-Object System.IO.Pipes.AnonymousPipeServerStream([System.IO.Pipes.PipeDirection]::Out)
+        $client = New-Object System.IO.Pipes.AnonymousPipeClientStream([System.IO.Pipes.PipeDirection]::In, $server.ClientSafePipeHandle)
+        try {
+            $reader = New-Object Wmanager.OutputReader((New-Object System.IO.StreamReader($client)))
+            $bytes = [Text.Encoding]::UTF8.GetBytes("first line`r`n")
+            $server.Write($bytes, 0, $bytes.Length)
+            $server.Flush()
+            [Wmanager.OutputReader]::WaitAll([Wmanager.OutputReader[]]@($reader), 500) | Should -BeFalse   # still open
+            $deadline = (Get-Date).AddSeconds(10)
+            while ($reader.Take() -ne "first line`r`n" -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 50 }
+            $reader.Take() | Should -Be "first line`r`n"
+            $bytes = [Text.Encoding]::UTF8.GetBytes('last')
+            $server.Write($bytes, 0, $bytes.Length)
+            $server.Dispose()   # its end
+            [Wmanager.OutputReader]::WaitAll([Wmanager.OutputReader[]]@($reader), 10000) | Should -BeTrue
+            $reader.Take() | Should -Be "first line`r`nlast"
+        } finally {
+            $server.Dispose()
+        }
+    }
 }
 
 Describe 'Invoke-WmUserScript' {
