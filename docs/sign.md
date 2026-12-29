@@ -220,8 +220,10 @@ The script (2 lines):
        2 | Write-Output 'done'
 ```
 
-- Its groups become their computers when it is signed, from the state verified here; a computer or a secret that
-  state doesn't have is refused. Its id is made here, and it expires at most 7 days after signing.
+- Its groups become their computers when it is signed, from the state verified here, as everywhere a group counts
+  (`verify.State.ViewOf`): the default groups and each computer's own, regardless of case. A group no computer of
+  that state is in, a computer or a secret that state doesn't have is refused. Its id is made here, and it expires
+  at most 7 days after signing.
 - A **stop** names a signed job and some of its computers: it stops the job where it runs, and refuses it where it
   comes later. `wmanager-sign` fetches the job by its id, checks its signature against the company's chain (an
   administrator removed since may have signed it), and shows it whole before signing the stop.

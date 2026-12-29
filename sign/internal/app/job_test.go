@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,47 @@ func jobDraftOf(script string, computers, groups []string, secrets ...string) ma
 	}
 	return map[string]any{"computers": computers, "groups": groups, "script": script, "run_as": "system",
 		"secrets": secrets, "valid_for": 86400, "limit": 600}
+}
+
+// A job's groups become their computers as the state has them everywhere a group counts (verify.State.ViewOf): the
+// default groups and a computer's own, regardless of case. A group no computer has is still refused.
+func TestJobGroupsAsTheStateHasThem(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	o1 := verify.Computer{ID: computerID("OFFICE-01"), Name: "OFFICE-01", Groups: []string{"Finance"}}
+	o2 := verify.Computer{ID: computerID("OFFICE-02"), Name: "OFFICE-02", Groups: []string{"finance"}}
+	o3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
+	d := draft([]verify.Computer{o1, o2, o3}, map[string]string{})
+	d["default"] = []string{"all"}
+	srv.Draft(w.anna.account, acme, "state", d)
+	w.anna.must("1\n"+typedID(o1.ID)+"\n"+typedID(o2.ID)+"\n"+typedID(o3.ID)+"\nyes\n", "sign", "Acme")
+	script := srv.File(w.anna.account, acme, []byte("Write-Output 'x'\n"))
+	computersOf := func(out string) []string {
+		for _, l := range strings.Split(out, "\n") {
+			if _, names, ok := strings.Cut(l, "Computers ("); ok {
+				_, names, _ = strings.Cut(names, "): ")
+				list := strings.Split(names, ", ")
+				slices.Sort(list)
+				return list
+			}
+		}
+		return nil
+	}
+	for group, want := range map[string][]string{
+		"finance": {"OFFICE-01", "OFFICE-02"},
+		"FINANCE": {"OFFICE-01", "OFFICE-02"},
+		"all":     {"OFFICE-01", "OFFICE-02", "OFFICE-03"},
+		"Office":  {"OFFICE-03"},
+	} {
+		srv.Draft(w.anna.account, acme, "job", jobDraftOf(script, []string{}, []string{group}))
+		if got := computersOf(w.anna.must("1\nyes\n", "sign", "Acme")); !slices.Equal(got, want) {
+			t.Errorf("the group %s: %v, want %v", group, got, want)
+		}
+	}
+	srv.Draft(w.anna.account, acme, "job", jobDraftOf(script, []string{}, []string{"lab"}))
+	if _, err := w.anna.run("1\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "No computer of the state verified here is in the group lab") {
+		t.Fatalf("a group no computer has: %v", err)
+	}
 }
 
 func TestJobsAndStops(t *testing.T) {
