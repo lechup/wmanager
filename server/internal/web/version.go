@@ -187,6 +187,10 @@ func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, ses auth.Ses
 			show(&Flash{Key: "version.serverchanged", Status: http.StatusConflict})
 			return
 		}
+		files, ok := s.readVersionFiles(w, r, ses, srv.Release, srv.Version)
+		if !ok {
+			return
+		}
 		s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
 			if err := statements.SetRelease(d, srv.Release); err != nil {
 				return err
@@ -194,8 +198,7 @@ func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, ses auth.Ses
 			if err := statements.SetVersion(d, srv.Version); err != nil {
 				return err
 			}
-			s.fillVersions(r, d)
-			return nil
+			return files.fill(d)
 		})
 		return
 	}
@@ -204,25 +207,70 @@ func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		show(&Flash{Key: "version.badcert"})
 		return
 	}
+	files, ok := s.readVersionFiles(w, r, ses, hash, "") // another certificate's releases
+	if !ok {
+		return
+	}
 	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
 		if err := statements.SetRelease(d, hash); err != nil {
 			return err
 		}
-		s.fillVersions(r, d) // another certificate's releases
-		return nil
+		return files.fill(d)
 	})
 }
 
-// fillVersions names the files of the draft's versions, from the releases the server keeps signed with its release
-// certificate (none for a version it hasn't).
-func (s *Server) fillVersions(r *http.Request, d *verify.StateDraft) {
+// versionFiles are the files of the releases the server keeps, by version and release certificate (nil: it keeps
+// no such release), as a version's edit names them in the draft.
+type versionFiles map[[2]string]map[string]string
+
+// readVersionFiles reads the files of the versions an edit of the next state may name: each one the draft names now
+// and the one given ("" none), of the release certificate given ("" the draft's). They are read before the edit,
+// which holds its own transaction: a read of its own there would wait for a second connection while holding one, and
+// a read that fails is the server's error, not "no files". ok false: answered.
+func (s *Server) readVersionFiles(w http.ResponseWriter, r *http.Request, ses auth.Session, release, name string) (versionFiles, bool) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return nil, false
+	}
+	n, ok := s.nextOf(w, r, ses, c)
+	if !ok {
+		return nil, false
+	}
+	if release == "" {
+		release = n.Draft.Release
+	}
+	names := []string{n.Draft.Version.Name, name}
+	for _, v := range n.Draft.Version.Groups {
+		names = append(names, v.Name)
+	}
+	out := versionFiles{}
+	for _, v := range names {
+		key := [2]string{v, release}
+		if _, done := out[key]; done || v == "" {
+			continue
+		}
+		files, err := releases.FilesFor(r.Context(), s.Store, v, release)
+		if err != nil && !errors.Is(err, releases.ErrNoRelease) {
+			s.internal(w, r, err)
+			return nil, false
+		}
+		out[key] = files
+	}
+	return out, true
+}
+
+// fill names the files of the draft's versions, from the releases the server keeps signed with its release
+// certificate (none for a version it hasn't). A version not read before is of a draft changed since: ErrChanged.
+func (f versionFiles) fill(d *verify.StateDraft) error {
+	var err error
 	statements.FillVersionFiles(d, func(name, release string) map[string]string {
-		files, err := releases.FilesFor(r.Context(), s.Store, name, release)
-		if err != nil {
-			return nil
+		files, ok := f[[2]string{name, release}]
+		if !ok && name != "" {
+			err = statements.ErrChanged
 		}
 		return files
 	})
+	return err
 }
 
 func (s *Server) setVersion(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -232,12 +280,15 @@ func (s *Server) setVersion(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		show(&Flash{Key: "version.badname"})
 		return
 	}
+	files, ok := s.readVersionFiles(w, r, ses, "", name)
+	if !ok {
+		return
+	}
 	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
 		if err := statements.SetVersion(d, name); err != nil {
 			return err
 		}
-		s.fillVersions(r, d)
-		return nil
+		return files.fill(d)
 	})
 }
 
@@ -252,12 +303,15 @@ func (s *Server) setGroupVersion(w http.ResponseWriter, r *http.Request, ses aut
 		show(&Flash{Key: "version.badname"})
 		return
 	}
+	files, ok := s.readVersionFiles(w, r, ses, "", name)
+	if !ok {
+		return
+	}
 	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
 		if err := statements.SetGroupVersion(d, group, name); err != nil {
 			return err
 		}
-		s.fillVersions(r, d)
-		return nil
+		return files.fill(d)
 	})
 }
 

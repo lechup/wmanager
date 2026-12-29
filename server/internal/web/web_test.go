@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/pkglist"
@@ -4310,6 +4311,42 @@ func TestServerReleases(t *testing.T) {
 	if d := draft(); len(d.Version.Groups["pilot"].Files) != 2 {
 		t.Fatalf("the group's version's files: %v", d.Version.Groups)
 	}
+	// The files are read before the edit, which holds its own transaction: with one connection to the database the
+	// edit still answers (rather than holding it and waiting for a second)
+	cfg := e.panel.Store.Pool.Config()
+	cfg.MaxConns = 1
+	one, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(one.Close)
+	all := e.panel.Store
+	e.panel.Store, owner.c.Timeout = &store.Store{Pool: one}, 30*time.Second
+	v = seen()
+	v.Set("group", "office")
+	v.Set("name", "v1.2.0")
+	code, _ := owner.post(base+"/group", v)
+	e.panel.Store, owner.c.Timeout = all, 0
+	if d := draft(); code != http.StatusOK || len(d.Version.Groups["office"].Files) != 2 {
+		t.Fatalf("one connection: %d %v", code, d.Version.Groups)
+	}
+	// A read that fails is the server's error, not "no files": nothing is changed
+	db := storetest.Superuser(t, e.panel.Store)
+	v = seen()
+	v.Set("group", "lab")
+	v.Set("name", "v1.2.0")
+	if _, err := db.Exec(ctx, `ALTER TABLE release_files RENAME TO release_files_away`); err != nil {
+		t.Fatal(err)
+	}
+	code, _ = owner.post(base+"/group", v)
+	if _, err := db.Exec(ctx, `ALTER TABLE release_files_away RENAME TO release_files`); err != nil {
+		t.Fatal(err)
+	}
+	if d := draft(); code != http.StatusInternalServerError || len(d.Version.Files) != 2 || len(d.Version.Groups["pilot"].Files) != 2 ||
+		len(d.Version.Groups["office"].Files) != 2 || d.Version.Groups["lab"].Name != "" {
+		t.Fatalf("a failed read: %d %+v", code, d.Version)
+	}
+	owner.get(base)
 	v = seen()
 	v.Set("fingerprint", strings.Repeat("ab", 32))
 	owner.post(base+"/release", v)
