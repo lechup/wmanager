@@ -395,9 +395,10 @@ cmd_restore() {
         sql -c "DROP DATABASE IF EXISTS wmanager_new WITH (FORCE)"
         die "$file didn't restore; the database in use is as it was"
     fi
-    # Grafana too: it reads the computers' last contact, and a database in use can't be renamed
-    docker compose stop wmanager grafana
+    # Grafana too: it reads the computers' last contact, and a database in use can't be renamed. The start again set
+    # before the stop: a stop cut short (Ctrl-C, one of the two not stopping) leaves nothing stopped behind
     trap 'docker compose up -d wmanager grafana' EXIT
+    docker compose stop wmanager grafana
     # Sessions still on the two (a psql of yours, a backend of a client just stopped) are ended right before the
     # renames, which would otherwise wait 5 seconds for them and fail
     if ! sql <<'SQL'
