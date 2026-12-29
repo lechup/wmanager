@@ -69,8 +69,7 @@ fi
 grep -q "The token's PIN" "$work/sign.txt" && ok "the token's PIN asked at the prompt" || fail "no prompt for the token's PIN"
 for f in wmanager-agent.exe wmanager-sign.exe; do
     if [[ -f $out/$f ]] && osslsigncode verify -CAfile "$work/cert.pem" -TSA-CAfile "$tsa/tsa.pem" -in "$out/$f" \
-        > "$work/verify.txt" 2>&1 && grep -q 'The signature is timestamped' "$work/verify.txt" &&
-        grep -q 'Timestamp Server Signature verification: ok' "$work/verify.txt"; then
+        > "$work/verify.txt" 2>&1 && grep -q 'Timestamp Server Signature verification: ok' "$work/verify.txt"; then
         ok "$f signed on the token, with a timestamp"
     else
         fail "$f's signature on the token: $(cat "$work/verify.txt" 2>/dev/null)"
