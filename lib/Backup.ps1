@@ -210,8 +210,11 @@ function Restore-WmJournalEntry {
                 (Test-WmSameJournalValue $current.Value $Entry.Value)) { return $true }
             $k = Open-WmRegKey -Path $keyPath -Create
             $kind = [Microsoft.Win32.RegistryValueKind]$Entry.Kind
-            if ($kind -eq 'DWord') { $value = [int]::Parse([string]$Entry.Value) }
-            elseif ($kind -eq 'QWord') { $value = [long]::Parse([string]$Entry.Value) }
+            # The journal keeps a number as PowerShell's culture-invariant text (-1 for a DWord with its high bit set):
+            # read the same way, not with a culture whose minus sign is another (U+2212 in Swedish, Norwegian, ...)
+            $inv = [Globalization.CultureInfo]::InvariantCulture
+            if ($kind -eq 'DWord') { $value = [int]::Parse([string]$Entry.Value, $inv) }
+            elseif ($kind -eq 'QWord') { $value = [long]::Parse([string]$Entry.Value, $inv) }
             elseif ($kind -eq 'Binary') { $value = [Convert]::FromBase64String([string]$Entry.Value) }
             elseif ($kind -eq 'MultiString') { $value = [string[]]@($Entry.Value) }
             else { $value = [string]$Entry.Value }
