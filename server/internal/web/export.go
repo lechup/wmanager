@@ -50,12 +50,13 @@ type ExportPage struct {
 	ExportedBIOS int
 }
 
-// The export's limits: the computers and a computer's changes read at a time, the time to write each part, the
-// inventory's columns in its CSV and a value's length (a computer's report is its own words; a spreadsheet's cell
-// takes 32767 characters).
+// The export's limits: the computers, a computer's changes and the audit log's entries read at a time (the entries
+// as many as the audit log's own export reads), the time to write each part, the inventory's columns in its CSV and
+// a value's length (a computer's report is its own words; a spreadsheet's cell takes 32767 characters).
 var (
 	exportComputers = 100
 	exportChanges   = 5000
+	exportAudit     = 1000
 )
 
 const (
@@ -471,10 +472,10 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 			return err
 		}
 		n := 0
-		if err := audit.EachUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID), exportChanges,
+		if err := audit.EachUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID), exportAudit,
 			func(a *audit.Anchor) error { return audit.ExportJSON(out, a, nil) },
 			func(e audit.Record) error {
-				if n++; n%exportChanges == 0 {
+				if n++; n%exportAudit == 0 {
 					more()
 				}
 				return audit.ExportJSON(out, nil, []audit.Record{e})
