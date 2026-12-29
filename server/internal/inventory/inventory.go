@@ -55,11 +55,6 @@ const Every = time.Hour
 // ErrNotMember is a computer that isn't of a company of the account's (or no such computer).
 var ErrNotMember = errors.New("no such computer in the account's companies")
 
-// ErrTooLarge is a report that, with the parts it couldn't read kept as the server had them, is past a report's limits:
-// refused (the computer gives a whole one next time), as what is kept is the next report's to compare with.
-var ErrTooLarge = fmt.Errorf("a report larger than %d bytes or %d values with the parts it couldn't read kept as the server had them",
-	MaxSize, maxTokens)
-
 // Report is a computer's newest report.
 type Report struct {
 	FirstAt, ReportedAt time.Time
@@ -247,18 +242,24 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 				return err
 			}
 			// A part it couldn't read (a section, or a path in one: user_programs/C:\Users\jan) keeps what the
-			// server had of it, whatever of it the report has
-			restored := false
-			for part := range g.Errors {
-				restored = restore(old, g.Inventory, strings.Split(part, "/")) || restored
+			// server had of it, whatever of it the report has; within a report's limits still: Parse checked the
+			// report as given only, and each report's parts restored would otherwise add up, report after report.
+			// Past them the report is kept as given, without them (they show as removed, and as added once read)
+			if len(g.Errors) > 0 {
+				var with map[string]any
+				if err := json.Unmarshal([]byte(canon(g.Inventory)), &with); err != nil {
+					return err
+				}
+				restored := false
+				for part := range g.Errors {
+					restored = restore(old, with, strings.Split(part, "/")) || restored
+				}
+				if restored && len(canon(with)) <= MaxSize && len(Leaves(with)) <= maxTokens {
+					g.Inventory = with
+				}
 			}
-			// Within a report's limits still: Parse checked the report as given only, and each report's parts
-			// restored would otherwise add up, report after report
 			stored = canon(g.Inventory)
 			leaves := Leaves(g.Inventory)
-			if restored && (len(stored) > MaxSize || len(leaves) > maxTokens) {
-				return ErrTooLarge
-			}
 			type change struct {
 				path     []string
 				kind     string

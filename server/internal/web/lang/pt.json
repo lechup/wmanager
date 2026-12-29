@@ -155,6 +155,7 @@
  "editor.secretinuse": "Este segredo é a palavra-passe da origem de pacotes %s: altere primeiro a palavra-passe da origem nas definições.",
  "editor.secrettaken": "O estado já tem um segredo com este nome (os nomes distinguem-se sem ter em conta maiúsculas e minúsculas).",
  "editor.toolarge": "É demasiado grande.",
+ "editor.toomanygroupedits": "Demasiados grupos renomeados ou removidos aguardam o wmanager-sign: assine primeiro o estado com eles.",
  "error.badinput": "Verifique o que escreveu.",
  "error.code": "Código incorreto.",
  "error.exists": "Já existe.",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -212,9 +213,9 @@ func TestMarkSteps(t *testing.T) {
 	}
 }
 
-// A computer's step reports within the limit: steps taken in turn (each an audit entry) stop at MaxMarkStepsHour an
-// hour, nothing of the rest kept; the same step again (no entry) is taken past it; an hour on, the computer may
-// again.
+// A computer's step reports within the limit: steps taken in turn (each an audit entry) stop adding entries at
+// MaxMarkStepsHour an hour, each later one still shown as the last step; the same step again (no entry) is taken past
+// it; an hour on, the computer adds entries again.
 func TestMarkStepsBounded(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
@@ -247,28 +248,19 @@ func TestMarkStepsBounded(t *testing.T) {
 	var limit MarkStepLimit
 	at := time.Now()
 	steps := []string{"locking", "locked"}
-	shown := steps[(MaxMarkStepsHour-1)%2] // the step the row shows once the limit is reached
-	refused, last := 0, 0
 	for i := range 100 {
-		step := steps[i%2]
-		err := limit.Report(ctx, e.s, e.company, pc, h, step, strings.Repeat("x", MaxMarkDetail), at.Add(time.Duration(i)*time.Second))
-		// Steps in turn: each is an entry, up to the limit. Past it, the other step would be one (refused), while the
-		// step the row shows already is the same step again (taken, no entry)
-		switch taken := i < MaxMarkStepsHour || step == shown; {
-		case taken && err == nil:
-			last = i
-		case !taken && errors.Is(err, ErrMarkStepsTooMany):
-			refused++
-		default:
-			t.Fatalf("step %d (%s), taken %v: %v", i+1, step, taken, err)
+		// Steps in turn: each an entry, up to the limit; past it, each still the computer's last step, with none
+		if err := limit.Report(ctx, e.s, e.company, pc, h, steps[i%2], strings.Repeat("x", MaxMarkDetail-1)+strconv.Itoa(i%10),
+			at.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatalf("step %d: %v", i+1, err)
 		}
 	}
-	if n := entries(); n != MaxMarkStepsHour || refused == 0 {
-		t.Fatalf("%d lost.step entries, %d refused: want %d entries", n, refused, MaxMarkStepsHour)
+	if n := entries(); n != MaxMarkStepsHour {
+		t.Fatalf("%d lost.step entries, want %d", n, MaxMarkStepsHour)
 	}
-	// The last one taken is shown: nothing of the refused ones kept
-	if st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc); err != nil || st == nil || st.Step != shown ||
-		st.At.Sub(at.Add(time.Duration(last)*time.Second)).Abs() > time.Millisecond {
+	// The newest is shown, past the limit too
+	if st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc); err != nil || st == nil || st.Step != steps[99%2] ||
+		!strings.HasSuffix(st.Detail, "9") || st.At.Sub(at.Add(99*time.Second)).Abs() > time.Millisecond {
 		t.Fatalf("the last step: %+v %v", st, err)
 	}
 	// The same step again: no entry, taken

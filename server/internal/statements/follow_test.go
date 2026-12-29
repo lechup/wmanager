@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -58,13 +59,40 @@ func (e *env) keepGroups(draft string, serial int64, ids []string, groups map[st
 	}
 }
 
-// A rename made after the next state was sent stays with it once the draft sent is signed, the draft's go.
-func TestRenamesAfterSent(t *testing.T) {
+// The group edits a state kept does are those still waiting in the next state: one made after the draft was sent
+// stays waiting; one another draft kept before did isn't done again.
+func TestGroupEditsAfterSent(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	def := Defaults{Release: strings.Repeat("ab", 32), Version: "v1.0.0"}
 	x, y := groupComputers(t, e)
 	e.keepGroups("", 1, []string{x, y}, map[string][]string{x: {"A"}, y: {"Other"}})
+	if err := SetMemberRights(ctx, e.s, e.admin, e.company, e.person, MemberRights{Rights: []string{RightData},
+		Groups: []string{"A", "Other"}}); err != nil {
+		t.Fatal(err)
+	}
+	groups := func() []string {
+		t.Helper()
+		all, err := MemberRightsOf(ctx, e.s, e.admin, e.company)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all[e.person].Groups
+	}
+	waiting := func() []GroupEdit {
+		t.Helper()
+		var raw []byte
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT group_edits FROM next_states WHERE company_id = $1`, e.company).Scan(&raw)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var es []GroupEdit
+		if err := json.Unmarshal(raw, &es); err != nil {
+			t.Fatal(err)
+		}
+		return es
+	}
 	n, err := NextState(ctx, e.s, e.admin, e.company, def)
 	if err == nil {
 		n, err = RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "A", "B")
@@ -72,37 +100,100 @@ func TestRenamesAfterSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def)
+	first, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "Other", "C"); err != nil {
+	if n, err = RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "Other", "C"); err != nil {
 		t.Fatal(err)
 	}
-	e.keepGroups(sent, 2, []string{x, y}, map[string][]string{x: {"B"}, y: {"Other"}})
-	var raw []byte
-	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT renames FROM next_states WHERE company_id = $1`, e.company).Scan(&raw)
-	}); err != nil {
+	second, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var rs []Rename
-	if err := json.Unmarshal(raw, &rs); err != nil || !slices.Equal(rs, []Rename{{"Other", "C"}}) {
-		t.Fatalf("the next state's renames: %s %v", raw, err)
+	if n, err = RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "C", "D"); err != nil {
+		t.Fatal(err)
+	}
+	// The second draft kept: its two renames done, the third waiting
+	e.keepGroups(second, 2, []string{x, y}, map[string][]string{x: {"B"}, y: {"C"}})
+	if es := waiting(); len(es) != 1 || es[0].From != "C" || es[0].To != "D" || es[0].ID == "" {
+		t.Fatalf("waiting after the second draft: %+v", es)
+	}
+	if gs := groups(); !slices.Equal(gs, []string{"B", "C"}) {
+		t.Fatalf("after the second draft: %v", gs)
+	}
+	// A new group A given ahead; the first draft, kept after: its rename done already, not again
+	if err := SetMemberRights(ctx, e.s, e.admin, e.company, e.person, MemberRights{Rights: []string{RightData},
+		Groups: []string{"B", "C", "A"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.keepGroups(first, 3, []string{x, y}, map[string][]string{x: {"B"}, y: {"Other"}})
+	if gs := groups(); !slices.Equal(gs, []string{"B", "C", "A"}) {
+		t.Fatalf("after the first draft, kept late: %v", gs)
+	}
+	if es := waiting(); len(es) != 1 || es[0].To != "D" {
+		t.Fatalf("waiting after the first draft: %+v", es)
+	}
+	// Past MaxGroupEdits waiting: refused, nothing of it kept
+	for k := 0; len(waiting()) < MaxGroupEdits; k++ {
+		from, to := "D", "E" // (the next state has D since the third rename)
+		if k%2 == 1 {
+			from, to = "E", "D"
+		}
+		if n, err = NextState(ctx, e.s, e.admin, e.company, def); err == nil {
+			_, err = RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, from, to)
+		}
+		if err != nil {
+			t.Fatalf("rename %d: %v", k+1, err)
+		}
+	}
+	n, err = NextState(ctx, e.s, e.admin, e.company, def)
+	if err == nil {
+		_, err = RemoveNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "B")
+	}
+	if !errors.Is(err, ErrTooManyGroupEdits) || len(waiting()) != MaxGroupEdits {
+		t.Fatalf("past MaxGroupEdits: %v, %d waiting", err, len(waiting()))
+	}
+	if after, _ := NextState(ctx, e.s, e.admin, e.company, def); after.Seen != n.Seen {
+		t.Fatal("a removal refused changed the next state")
 	}
 }
 
-func TestNetRenames(t *testing.T) {
-	got := netRenames([]Rename{{"A", "B"}, {"x", "y"}, {"b", "C"}, {"C", "a"}})
-	if want := []Rename{{"A", "a"}, {"x", "y"}}; !slices.Equal(got, want) {
-		t.Fatalf("%v, want %v", got, want)
+// The edits done one after another, names regardless of case: a name used again after its group was renamed or
+// removed gets none of that group's rights (each of a review's cases, 2026-12-29), a rename onto a name given ahead
+// merges them, groups swapped swap them.
+func TestFollowNames(t *testing.T) {
+	rn := func(from, to string) GroupEdit { return GroupEdit{From: from, To: to} }
+	for _, c := range []struct {
+		name  string
+		gs    []string
+		edits []GroupEdit
+		want  []string
+		took  []int
+	}{
+		{"renamed", []string{"a", "X"}, []GroupEdit{rn("A", "B")}, []string{"B", "X"}, []int{0}},
+		{"a new A, not renamed", []string{"A"}, []GroupEdit{rn("A", "B")}, []string{"B"}, []int{0}},
+		{"a new A renamed", []string{"A"}, []GroupEdit{rn("A", "B"), rn("A", "C")}, []string{"B"}, []int{0}},
+		{"its new name removed, made again and renamed", []string{"A"},
+			[]GroupEdit{rn("A", "B"), rn("B", ""), rn("B", "C")}, []string{}, []int{0, 1}},
+		{"renamed twice", []string{"A"}, []GroupEdit{rn("A", "B"), rn("B", "C")}, []string{"C"}, []int{0, 1}},
+		{"onto a name given ahead", []string{"A", "B"}, []GroupEdit{rn("A", "B")}, []string{"B"}, []int{0}},
+		{"swapped, A's", []string{"A"}, []GroupEdit{rn("A", "T"), rn("B", "A"), rn("T", "B")}, []string{"B"}, []int{0, 2}},
+		{"swapped, B's", []string{"B"}, []GroupEdit{rn("A", "T"), rn("B", "A"), rn("T", "B")}, []string{"A"}, []int{1}},
+		{"removed", []string{"A", "X"}, []GroupEdit{rn("a", "")}, []string{"X"}, []int{0}},
+		{"not named", []string{"X"}, []GroupEdit{rn("A", "B")}, []string{"X"}, nil},
+	} {
+		if got, took := followNames(c.gs, c.edits); !slices.Equal(got, c.want) || !slices.Equal(took, c.took) {
+			t.Errorf("%s: %v %v, want %v %v", c.name, got, took, c.want, c.took)
+		}
 	}
 }
 
 // The rights given by a group's name follow the group (decided 2026-12-29): a rename made in the next state takes
-// them to the new name once the state signed from it is kept; a group gone from the state takes them with it; a group
-// given ahead keeps them until it is there; a name used again after its group went gets none. The people's units, the
-// API tokens' and the SSO rules' (the company's connection's, the owner's for the company only), each in the audit log.
+// them to the new name once the state signed from it is kept, a removal made there takes them away; a name only gone
+// from a state keeps them, as a group given ahead does until it is there; a name used again after its group was
+// removed gets none. The people's units, the API tokens' and the SSO rules' (the company's connection's, the owner's
+// for the company only), each change in the audit log.
 func TestRightsFollowGroups(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
@@ -224,10 +315,35 @@ func TestRightsFollowGroups(t *testing.T) {
 		t.Fatal("the person's data for B")
 	}
 
-	// B gone from the next state (and Planned not there yet): B's rights go, Planned's stay
-	keep("", map[string][]string{y: {"Other"}})
+	// B gone from a state, not removed (its computer in another group): its rights stay, as a group's given ahead
+	keep("", map[string][]string{x: {"Other"}, y: {"Other"}})
+	check("gone", []string{"B", "Planned"}, []string{"B"}, [][]string{{"B", "Planned"}, nil}, [][]string{{"B"}, {"A"}})
+	if entry("state.signed")["serial"] != float64(serial) {
+		t.Fatal("an entry of rights for a state that changed none")
+	}
+	if may(x) {
+		t.Fatal("the person's data for B, with no computer in it")
+	}
+	// B there again: its rights count
+	keep("", map[string][]string{x: {"B"}, y: {"Other"}})
+	if !may(x) || may(y) {
+		t.Fatal("the person's data for B there again")
+	}
+
+	// B removed in the next state, sent and signed: B's rights go, Planned's stay
+	if n, err = NextState(ctx, e.s, e.admin, e.company, def); err != nil {
+		t.Fatal(err)
+	}
+	if n, err = RemoveNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if draft, err = SendNext(ctx, e.s, e.admin, e.company, n.Seen, def); err != nil {
+		t.Fatal(err)
+	}
+	keep(draft, map[string][]string{x: {"Other"}, y: {"Other"}})
 	check("removed", []string{"Planned"}, []string{}, [][]string{{"Planned"}, nil}, [][]string{{}, {"A"}})
-	if d := entry("rights.group_removed"); d["group"] != "B" || d["to"] != nil || len(d["members"].([]any)) != 1 {
+	if d := entry("rights.group_removed"); d["group"] != "b" || d["to"] != nil || len(d["members"].([]any)) != 1 ||
+		len(d["tokens"].([]any)) != 1 || len(d["sso_connections"].([]any)) != 2 {
 		t.Fatalf("the removal's entry: %v", d)
 	}
 

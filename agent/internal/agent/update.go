@@ -112,11 +112,12 @@ func (a *Agent) prepareSelfUpdate(ctx context.Context) bool {
 		return false
 	}
 	if err := a.fetchReleaseFile(ctx, v.state, ver, AgentExe); err != nil {
+		wait := releaseWait(err)
 		if ctx.Err() == nil {
 			a.Log.Warn("the version's agent couldn't be fetched or checked; trying again later", "version", ver.Name,
-				"err", err, "in", releaseRetry)
+				"err", err, "in", wait.Round(time.Second))
 		}
-		a.releaseFor, a.releaseAt = ver.Name+"/agent", a.now().Add(releaseRetry)
+		a.releaseFor, a.releaseAt = ver.Name+"/agent", a.now().Add(wait)
 		return false
 	}
 	now := a.now()

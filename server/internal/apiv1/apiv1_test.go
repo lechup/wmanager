@@ -393,6 +393,62 @@ func TestSweepOnce(t *testing.T) {
 	}
 }
 
+// A token the server doesn't take (ended, from an address it may not come from, of a closed company) counts as the
+// address's, as one not known does: past FailsPerMinute of them a minute, 429 before the database is asked, the
+// token's own requests (its client's, at the right address) not used up.
+func TestTokensNotTaken(t *testing.T) {
+	e := setup(t)
+	spec := func(name string) apitokens.Spec {
+		return apitokens.Spec{Name: name, Rights: []string{"data"}, AllUnits: true}
+	}
+	ending := spec("ending")
+	ending.Expires = time.Now().Add(time.Hour)
+	fenced := spec("fenced")
+	fenced.Addresses = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	ended, elsewhere, closed := e.token(ending), e.token(fenced), e.token(spec("closed"))
+	minute := time.Now().Truncate(time.Minute).Add(30 * time.Second) // (all of a case's requests in one window)
+	for _, c := range []struct {
+		name, secret string
+		clock        time.Time
+		code         int
+		before       func()
+	}{
+		{"ended", ended, minute.Add(2 * time.Hour), http.StatusUnauthorized, nil},
+		{"from an address it may not come from", elsewhere, minute, http.StatusForbidden, nil},
+		{"of a closed company", closed, minute, http.StatusForbidden, func() {
+			e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, e.acme)
+			e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
+		}},
+	} {
+		if c.before != nil {
+			c.before()
+		}
+		a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return "198.51.100.7" },
+			Now: func() time.Time { return c.clock }}
+		h := a.Handler()
+		get := func() int {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, Prefix+"token", nil)
+			req.Header.Set("Authorization", "Bearer "+c.secret)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec.Code
+		}
+		for i := range FailsPerMinute {
+			if code := get(); code != c.code {
+				t.Fatalf("%s, request %d: %d, want %d", c.name, i+1, code, c.code)
+			}
+		}
+		a.Store = nil // past the limit: refused without the database (none to ask)
+		if code := get(); code != http.StatusTooManyRequests {
+			t.Fatalf("%s, past the limit: %d, want 429", c.name, code)
+		}
+		if len(a.windows) != 0 || len(a.fails) != 1 {
+			t.Fatalf("%s: %d tokens' windows, %d addresses'", c.name, len(a.windows), len(a.fails))
+		}
+	}
+}
+
 // Strings that are no token, or tokens the server doesn't know: no window of theirs kept; an address past
 // FailsPerMinute unknown ones is refused before the database is asked; a known token from elsewhere isn't held back.
 func TestUnknownTokens(t *testing.T) {

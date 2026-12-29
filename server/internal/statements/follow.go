@@ -3,6 +3,7 @@ package statements
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"slices"
 	"strings"
 
@@ -11,34 +12,59 @@ import (
 	"github.com/lechup/wmanager/verify"
 )
 
-// The rights given by a group's name follow the group (server-core/03, decided 2026-12-29): a person's units in the
-// panel (member_rights), an API token's (api_tokens) and an SSO rule's (sso_connections' mapping, the company's own
-// and the owner's for the company) name groups, which the newest state resolves by name. When a state is kept, a
-// group renamed in the next state it was signed from (RenameNextGroup, kept with the draft sent) takes its rights to
-// its new name, and a group the state before had and this one hasn't takes its rights with it, each in the company's
-// audit log; a name no state had yet (a group planned) stays, given ahead. So a name used again later, by another
-// group, gets none of the old group's rights.
+// The rights given by a group's name follow the group (server-core/03, decided 2026-12-29; what takes them away
+// decided again the same day): a person's units in the panel (member_rights), an API token's (api_tokens) and an SSO
+// rule's (sso_connections' mapping, the company's own and the owner's for the company) name groups, which the newest
+// state resolves by name. A group renamed or removed in the next state's editor (RenameNextGroup, RemoveNextGroup) is
+// kept with it as a GroupEdit, in their order, and with the draft sent from it; when the state signed from that draft
+// is kept, its edits still waiting are done to the rights' names one after another, each in the company's audit log.
+// Nothing else changes them: a name that is in no state (a group planned), or no longer in one (its computers moved
+// to other groups), keeps its rights, given ahead, until a group has it. A name used again after its group was
+// renamed or removed gets none of that group's rights, as they went with it.
 
-// Rename is a group's rename in the next state, kept with it and with the draft sent from it.
-type Rename struct {
+// GroupEdit is a group renamed (To its new name) or removed (To "") in the next state's editor: kept with it, and
+// with each draft sent from it, until a state signed from one of them is kept. ID tells it apart, so that the draft
+// kept does only those not done yet (another draft sent from the next state, kept before, may have done some).
+type GroupEdit struct {
+	ID   string `json:"id"`
 	From string `json:"from"`
-	To   string `json:"to"`
+	To   string `json:"to,omitempty"`
 }
 
-// MaxRenames is how many renames a next state keeps one after another: past them, only where they lead.
-const MaxRenames = 100
+// MaxGroupEdits is how many group edits the next state keeps waiting: past them, a rename or a removal is refused
+// (ErrTooManyGroupEdits) until a state signed from it is kept.
+const MaxGroupEdits = 100
 
-// netRenames is renames one after another as from each first name to its last (A to B then B to C is A to C).
-func netRenames(rs []Rename) []Rename {
-	var out []Rename
-	for _, r := range rs {
-		if i := slices.IndexFunc(out, func(x Rename) bool { return strings.EqualFold(x.To, r.From) }); i >= 0 {
-			out[i].To = r.To
-		} else {
-			out = append(out, r)
+// ErrTooManyGroupEdits is a rename or a removal of a group past MaxGroupEdits waiting.
+var ErrTooManyGroupEdits = errors.New("statements: too many groups renamed or removed wait for a state signed with them")
+
+// followNames is a list of groups' names after the edits, done one after another (names regardless of case; a name
+// renamed to one the list has already is there once), and which of the edits changed it.
+func followNames(gs []string, edits []GroupEdit) (out []string, took []int) {
+	out = slices.Clone(gs)
+	for i, e := range edits {
+		changed := false
+		var next []string
+		for _, g := range out {
+			if strings.EqualFold(g, e.From) {
+				changed = true
+				if e.To == "" {
+					continue
+				}
+				g = e.To
+			}
+			if !hasName(next, g) {
+				next = append(next, g)
+			}
+		}
+		if changed {
+			out, took = next, append(took, i)
 		}
 	}
-	return out
+	if out == nil {
+		out = []string{}
+	}
+	return out, took
 }
 
 // GroupNames are the groups a state has, as the editor names them (Groups): nil for no state.
@@ -71,47 +97,25 @@ func (c *groupChange) details() map[string]any {
 	return d
 }
 
-// followGroups moves the rights given by the names of the groups renamed (renames, those of the draft the state st
-// was signed from) and takes away those of the groups gone, from the state before (prev; nil: none, so no name is a
-// group's yet) to st, in the caller's transaction (the server's own): what changed, for the audit log.
-func followGroups(ctx context.Context, tx pgx.Tx, companyID string, prev, st *verify.State, renames []Rename) ([]*groupChange, error) {
-	if prev == nil {
+// followGroups does the group edits (those of the draft the state kept was signed from, not done yet: settleNext) to
+// the names in the rights, in the caller's transaction (the server's own): what each changed, in their order, for the
+// audit log (an edit that changed none isn't there).
+func followGroups(ctx context.Context, tx pgx.Tx, companyID string, edits []GroupEdit) ([]*groupChange, error) {
+	if len(edits) == 0 {
 		return nil, nil
 	}
-	before, after := GroupNames(prev), GroupNames(st)
-	moves := map[string]string{} // the old name, in lower case: the new
-	for _, r := range netRenames(renames) {
-		if hasName(before, r.From) && !hasName(after, r.From) && hasName(after, r.To) && !hasName(before, r.To) {
-			moves[strings.ToLower(r.From)] = r.To
-		}
-	}
-	changes := map[string]*groupChange{} // by the old name, in lower case
-	for _, g := range before {
-		if k := strings.ToLower(g); !hasName(after, g) {
-			changes[k] = &groupChange{From: g, To: moves[k], Members: []string{}, Tokens: []string{}, Conns: []string{}}
-		}
-	}
-	if len(changes) == 0 {
-		return nil, nil
+	changes := make([]*groupChange, len(edits))
+	for i, e := range edits {
+		changes[i] = &groupChange{From: e.From, To: e.To, Members: []string{}, Tokens: []string{}, Conns: []string{}}
 	}
 	// follow is a list of names as it is now: changed, and the changes it took part in
 	follow := func(gs []string) ([]string, []*groupChange) {
-		out, took := []string{}, []*groupChange{}
-		for _, g := range gs {
-			c := changes[strings.ToLower(g)]
-			switch {
-			case c == nil:
-			case c.To == "":
-				took = append(took, c)
-				continue
-			default:
-				took, g = append(took, c), c.To
-			}
-			if !hasName(out, g) {
-				out = append(out, g)
-			}
+		out, took := followNames(gs, edits)
+		var cs []*groupChange
+		for _, i := range took {
+			cs = append(cs, changes[i])
 		}
-		return out, took
+		return out, cs
 	}
 	type row struct {
 		id     string
@@ -222,6 +226,5 @@ func followGroups(ctx context.Context, tx pgx.Tx, companyID string, prev, st *ve
 			out = append(out, c)
 		}
 	}
-	slices.SortFunc(out, func(a, b *groupChange) int { return strings.Compare(strings.ToLower(a.From), strings.ToLower(b.From)) })
 	return out, nil
 }

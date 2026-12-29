@@ -417,10 +417,6 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		prev, err := NewestStateTx(ctx, tx, companyID) // (whose groups' rights follow to this one's: followGroups)
-		if err != nil {
-			return err
-		}
 		st, err := ch.VerifyState(signed, newest)
 		if err != nil {
 			if errors.Is(err, verify.ErrStatement) && newest.Serial > 0 {
@@ -456,10 +452,10 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			return err
 		}
 		fromNext := false
-		var renames []Rename // the groups renamed in the next state it was signed from, when it was
+		var sent []GroupEdit // the groups renamed and removed in the next state it was signed from, when it was
 		if draftID != "" {
 			var raw []byte
-			err := tx.QueryRow(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state' RETURNING from_next, renames`,
+			err := tx.QueryRow(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state' RETURNING from_next, group_edits`,
 				draftID, companyID).Scan(&fromNext, &raw)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoDraft
@@ -467,16 +463,17 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			if err != nil {
 				return err
 			}
-			if err := json.Unmarshal(raw, &renames); err != nil {
+			if err := json.Unmarshal(raw, &sent); err != nil {
 				return err
 			}
 		}
-		if err := settleNext(ctx, tx, companyID, st, fromNext, renames); err != nil {
+		edits, err := settleNext(ctx, tx, companyID, st, fromNext, sent)
+		if err != nil {
 			return err
 		}
 		// The rights given by the groups' names, before the audit log's head is taken (as an administrator's change of
 		// them takes their rows first)
-		followed, err := followGroups(ctx, tx, companyID, prev, st, renames)
+		followed, err := followGroups(ctx, tx, companyID, edits)
 		if err != nil {
 			return err
 		}

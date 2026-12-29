@@ -124,7 +124,8 @@ party id no web page can claim.
   `WMANAGER_BACKUP_KEEP_DAYS`, [Backup and restore](#backup-and-restore)). The company's list marks it,
   and the page shows the last step the computer told (`POST /api/agent/v1/mark-step`: locking, locked, shutdown,
   found, failed...; each in the audit log as `lost.step`, but the same step again within the hour; at most 16 such
-  entries of a computer's an hour, each server counting its own: a report past them is refused, 429, nothing kept).
+  entries of a computer's an hour, each server counting its own: a report past them is still shown as the last step,
+  with no entry and no event).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
   1000 computers, shown once and ended there), and from then on sign every request with their own key
   ([The agent's protocol](agent.md)). The page lists them with their last contact; Grafana shows the computers
@@ -216,10 +217,11 @@ fills in from the release kept with that certificate, and `wmanager-sign` checks
 An administrator's company page says when a release newer than the newest state's version is out, signed with its
 release certificate (decided 2026-11-30: no version reaches the computers without an administrator's signature).
 An enrolled computer gets a kept release's files with a signed request (`GET /api/agent/v1/releases/<tag>/<name>`:
-the ZIP, the agent, `SHA256SUMS`, its signature, the certificate), as a file of the state: for as long as it keeps
-coming (at least 1 MB a minute), one of the 2 files a computer is sent at once and of the 64 the server sends (429
-past them). A file of either kind cut short is a warning in the server's log saying why: the computer took no part
-within a minute, the file took longer than one of its size may, or the computer went away.
+the ZIP, the agent, `SHA256SUMS`, its signature, the certificate), as a file of the state, for as long as it keeps
+coming (at least 1 MB a minute), in places of its own so that a rollout doesn't hold up the state's files: 2 a
+computer at once and 128 on the whole server (429 past them; the agent asks again within minutes, spread). The three
+small files take none. A file of either kind cut short is a warning in the server's log saying why: the computer
+took no part within a minute, the file took longer than one of its size may, or the computer went away.
 
 ## People's rights in the panel
 
@@ -238,20 +240,24 @@ company's audit log (`member.rights`). The company's audit log itself is every m
 computers check, single jobs signed with the person's own key, are the signed state's ([The company's
 state](state.md#editing-in-the-panel), People), with units of their own.
 
-The rights given by a group's name follow the group (decided 2026-12-29). They are a person's units here, an API
-token's and an SSO rule's (the company's connection's, and the owner's rules for the company). When a state is kept:
+The rights given by a group's name follow the group (decided 2026-12-29, and the same day: they go only with a
+removal made in the editor). They are a person's units here, an API token's and an SSO rule's (the company's
+connection's, and the owner's rules for the company). "Rename" and "Remove" on the page "Groups" are kept with the
+next state, in their order, and with each draft sent from it (at most 100 waiting: past them the page asks to sign
+the state with them first). When a state signed from such a draft is kept, those of its renames and removals not
+done yet are done to the rights' names, one after another:
 
-- a group renamed in the next state it was signed from ("Rename" on the page "Groups", kept with the next state and
-  with the draft sent from it) takes its rights to its new name (`rights.group_renamed` in the audit log, with the
-  people, tokens and connections whose rights moved);
-- a group the state before had and this one hasn't takes its rights with it, wherever they were given
-  (`rights.group_removed`, the same): a group made later with that name, by another rename or anew, gets none;
-- a name no state had yet stays, given ahead to a group planned: it counts once a state has the group. The page of a
-  person's rights shows such a name checked and marked "not in the state" (saving the form again keeps it), and the
-  company's SSO page says which of a rule's units the state doesn't have.
+- a group renamed takes its rights to its new name (`rights.group_renamed` in the audit log, with the people, tokens
+  and connections whose rights moved), merged with those a name given ahead already had there;
+- a group removed takes its rights with it (`rights.group_removed`, the same);
+- so a name used again after its group was renamed or removed gets none of that group's rights;
+- nothing else changes them: a name no state has (a group planned) or no longer has (its computers moved to other
+  groups in the editor, or a state signed outside the panel) keeps its rights, given ahead, and they count once a
+  state has the group. The page of a person's rights shows such a name checked and marked "not in the state" (saving
+  the form again keeps it), and the company's SSO page says which of a rule's units the state doesn't have.
 
-A state signed from anything but the panel's next state (a draft of `wmanager-sign`'s own) renames nothing: a group
-gone from it takes its rights with it.
+Each draft sent has the renames and removals waiting then; a draft kept does only those still waiting, so another
+draft sent from the next state and kept after it doesn't do them again.
 
 ## API tokens
 

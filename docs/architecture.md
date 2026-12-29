@@ -429,8 +429,9 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
   their secrets (an administrator's job may still name it).
 - **Taking rights away** is a new state. A hacked server can withhold it, as it can an admin list that removes a key.
 - **The rights only the server checks follow the groups**: given by a group's name (a person's units in the panel, an
-  API token's, an SSO rule's), they move with a rename made in the next state and go with a group gone from the
-  state kept, so a name used again later gets none of them; a name no state has yet is given ahead
+  API token's, an SSO rule's), they move with a rename made in the next state's editor and go with a removal made
+  there, once the state signed from it is kept, so a name used again later gets none of them; a name no state has
+  (yet, or any more) keeps them, given ahead
   ([People's rights in the panel](server.md#peoples-rights-in-the-panel)).
 
 ### What a hacked server can and can't do

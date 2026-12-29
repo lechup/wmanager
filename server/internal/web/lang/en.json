@@ -155,6 +155,7 @@
  "editor.secretinuse": "This secret is the password of the package source %s: change the source's password in the settings first.",
  "editor.secrettaken": "The state has a secret of this name already (names are told apart regardless of case).",
  "editor.toolarge": "It is too large.",
+ "editor.toomanygroupedits": "Too many groups renamed or removed wait for wmanager-sign: sign the state with them first.",
  "error.badinput": "Check what you typed.",
  "error.code": "Wrong code.",
  "error.exists": "It exists already.",

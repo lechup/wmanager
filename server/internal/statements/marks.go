@@ -272,9 +272,6 @@ var ErrMarkStep = errors.New("statements: not a step of one of the computer's ma
 // over can't fill its company's audit log, which nothing cleans for two years at least, nor flood its receivers.
 const MaxMarkStepsHour = 16
 
-// ErrMarkStepsTooMany is a step report that would be past the computer's MaxMarkStepsHour: nothing of it kept.
-var ErrMarkStepsTooMany = errors.New("statements: more of the computer's steps this hour than the audit log takes")
-
 // MarkStepLimit counts each computer's step reports written to the audit log, for an hour from the first, in this
 // server's memory (as the sign-in's limits are; each server counts its own). Its zero value is ready.
 type MarkStepLimit struct {
@@ -314,8 +311,8 @@ func (l *MarkStepLimit) take(computerID string, now time.Time) bool {
 }
 
 // Report is ReportMarkStep within the limit: a report that would add an audit entry past the computer's
-// MaxMarkStepsHour is refused (ErrMarkStepsTooMany) and nothing of it kept (nor shown as the last step, nor an event
-// of the company's); the same step again within MarkStepAgain (no entry) is taken as ever.
+// MaxMarkStepsHour adds none (nor an event of the company's), but is kept as the computer's last step, shown in the
+// panel, as the same step again within MarkStepAgain is.
 func (l *MarkStepLimit) Report(ctx context.Context, s *store.Store, companyID, computerID string, mark [32]byte, step, detail string,
 	now time.Time) error {
 	return reportMarkStep(ctx, s, companyID, computerID, mark, step, detail, now, func() bool { return l.take(computerID, now) })
@@ -363,15 +360,14 @@ func reportMarkStep(ctx context.Context, s *store.Store, companyID, computerID s
 			return err
 		}
 		again := lastStep != nil && *lastStep == step && bytes.Equal(lastMark, mark[:]) && lastAt != nil && now.Sub(*lastAt) < MarkStepAgain
-		// Another step, or another mark's, is an entry: within the limit (steps taken in turn would add one each)
-		if !again && mayLog != nil && !mayLog() {
-			return ErrMarkStepsTooMany
-		}
+		// Another step, or another mark's, is an entry, within the limit (steps taken in turn would add one each);
+		// past it the row only, so that the panel shows the newest
+		logged := !again && (mayLog == nil || mayLog())
 		if _, err := tx.Exec(ctx, `UPDATE computers SET mark_step = $2, mark_step_mark = $3, mark_step_at = $4, mark_step_detail = $5
 		                           WHERE id = $1`, computerID, step, mark[:], now, detail); err != nil {
 			return err
 		}
-		if again {
+		if !logged {
 			return nil
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "computer:"+computerID, "lost.step",

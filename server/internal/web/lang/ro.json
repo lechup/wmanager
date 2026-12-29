@@ -155,6 +155,7 @@
  "editor.secretinuse": "Acest secret este parola sursei de pachete %s: schimbă mai întâi parola sursei în setări.",
  "editor.secrettaken": "Starea are deja un secret cu acest nume (numele se deosebesc indiferent de majuscule).",
  "editor.toolarge": "Este prea mare.",
+ "editor.toomanygroupedits": "Prea multe grupuri redenumite sau eliminate așteaptă wmanager-sign: semnează mai întâi starea cu ele.",
  "error.badinput": "Verificați ce ați introdus.",
  "error.code": "Cod greșit.",
  "error.exists": "Există deja.",

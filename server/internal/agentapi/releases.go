@@ -20,12 +20,14 @@ func (a *API) release(w http.ResponseWriter, r *http.Request, c computers.Comput
 		fail(w, http.StatusNotFound, "no such file of a release")
 		return
 	}
-	release, ok := a.sendSlot(c.ID) // as a file of the state: one of the computer's and the server's
-	if !ok {
-		fail(w, http.StatusTooManyRequests, "this computer, or the server, has files being sent already")
-		return
+	if !slices.Contains(releases.Small, name) { // one of the computer's and the server's places for releases
+		release, ok := a.releaseSlot(c.ID)
+		if !ok {
+			fail(w, http.StatusTooManyRequests, "this computer, or the server, has releases' files being sent already")
+			return
+		}
+		defer release()
 	}
-	defer release()
 	began := false
 	rc := http.NewResponseController(w)
 	out := &paced{w: w, rc: rc}

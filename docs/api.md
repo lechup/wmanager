@@ -12,8 +12,8 @@ An administrator makes a token with:
 - **its rights**: `data`, `actions`, `records` (below);
 - **its units**: all of the company's computers, or groups and single computers, as a person's
   ([People's rights in the panel](server.md#peoples-rights-in-the-panel)): a group's computers are those the
-  company's newest state puts in it, its default groups too, so they follow the state, and a group renamed or gone
-  in a state kept takes the token's unit with it;
+  company's newest state puts in it, its default groups too, so they follow the state, and a group renamed or
+  removed in the panel's editor takes the token's unit with it once the state signed from it is kept;
 - **the actions** approved in advance it may start (with the right `actions`; never `isolate` or `release`, which
   only people start);
 - **an end**, at most a year away;
@@ -48,9 +48,10 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
 
 - **At most 600 requests a minute** for each token (each server of several counts its own), refused before the token
   is even looked up once it is past them; past that, 429 with `Retry-After`. Each request it makes is counted on the
-  page "API tokens". A client address (an IPv6 address's /64) that gives 30 tokens the server doesn't know in a minute
-  gets 429 for every request until the minute ends, before the database is asked; a string without a token's form
-  (`wmapi_` and 43 characters) is answered 401 at once.
+  page "API tokens". A client address (an IPv6 address's /64) that gives 30 tokens the server doesn't take in a minute
+  (one it doesn't know, one ended, one from an address it may not come from, one of a closed company) gets 429 for
+  every request until the minute ends, before the database is asked; a string without a token's form (`wmapi_` and 43
+  characters) is answered 401 at once.
 - **Lists** come in pages, oldest first (computers, records, employees and sites by their id): `{"items": [...],
   "next": "..."}`. `?limit=` takes 1 to 1000 (100 by default); `?cursor=` takes a page's `next` for the page after; no
   `next` is the last page. The runs, alerts and events take `?computer=<id>` too.

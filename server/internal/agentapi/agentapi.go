@@ -56,8 +56,9 @@ const (
 	// own limit.
 	FailedEnrolls = 20
 	// FailedUploads is how many uploads (a request with a body taking one of the server's places: logs, an
-	// inventory...) an address may have a minute whose body couldn't be read or whose signature failed: past them its
-	// uploads are refused before anything is read. Only failures count, as for the enrollments.
+	// inventory...) an address may have a minute whose signature failed (or that was one taken already): past them
+	// its uploads are refused before anything is read. Only those count, as for the enrollments: a body cut short
+	// (a slow link, a computer gone to sleep) doesn't, so an office behind one address isn't held back by its own.
 	FailedUploads = 20
 )
 
@@ -94,6 +95,8 @@ type API struct {
 	helds       int                // states held being taken (POST held), on the whole server
 	sends       map[string]int     // files being sent, by computer
 	sending     int                // files being sent, on the whole server
+	relSends    map[string]int     // releases' files being sent, by computer
+	relSending  int                // releases' files being sent, on the whole server
 	logSends    int                // batches of logs being taken, on the whole server
 	eventSends  int                // sends of security events being taken, on the whole server
 	fileSends   int                // parts of actions' files being taken, on the whole server
@@ -344,9 +347,8 @@ type place struct {
 
 // upload is signed for a request whose body takes one of the server's places (its read in memory, before its
 // signature can be checked): taken once the computer is known, and only when no other upload of the kind of that
-// computer's is under way, so that a computer's id (no secret) holds one of them, not all; an address whose uploads
-// failed FailedUploads times this minute (a body not read whole, a signature that doesn't check) is refused before
-// anything (429).
+// computer's is under way, so that a computer's id (no secret) holds one of them, not all; an address whose uploads'
+// signatures didn't check FailedUploads times this minute is refused before anything (429).
 func (a *API) upload(p place, h signedHandler) http.HandlerFunc { return a.check(&p, h) }
 
 // take takes the computer's place of the kind and one of the server's: false, and the answer, when either is taken.
@@ -406,17 +408,14 @@ func (a *API) check(p *place, h signedHandler) http.HandlerFunc {
 			defer release() // (the handler's work too)
 		}
 		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			if p != nil {
-				a.failedUpload(from)
-			}
+		if err != nil { // (not counted: a slow link's, as well as one holding a place, which it holds once)
 			a.failErr(w, r, err)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body)) // what was signed, for the handler
 		d := agentproto.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
 		if a.server() == "" || !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(c.ID, d, now) {
-			if p != nil {
+			if p != nil && a.server() != "" {
 				a.failedUpload(from)
 			}
 			fail(w, http.StatusUnauthorized, errSignature)
@@ -863,23 +862,41 @@ const (
 	MaxSending = 64
 )
 
+// A release's file (its ZIP, the agent) is sent as a file of the state is, in places of its own: a rollout has every
+// computer fetch the same files within a few hours, which would hold up the state's files in theirs. SHA256SUMS, its
+// signature and the certificate (releases.Small, a few KB each) take none.
+const (
+	MaxReleaseSends   = 2   // a computer's at once (it fetches one at a time)
+	MaxReleaseSending = 128 // the server's
+)
+
 // sendSlot takes one of the computer's and the server's files being sent, or says there is none free.
 func (a *API) sendSlot(id string) (release func(), ok bool) {
+	return a.slot(&a.sends, &a.sending, MaxSends, MaxSending, id)
+}
+
+// releaseSlot takes one of the computer's and the server's releases' files being sent, or says there is none free.
+func (a *API) releaseSlot(id string) (release func(), ok bool) {
+	return a.slot(&a.relSends, &a.relSending, MaxReleaseSends, MaxReleaseSending, id)
+}
+
+// slot takes one of a computer's places (of most) in by and one of the server's (of all) in n.
+func (a *API) slot(by *map[string]int, n *int, most, all int, id string) (release func(), ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.sends == nil {
-		a.sends = map[string]int{}
+	if *by == nil {
+		*by = map[string]int{}
 	}
-	if a.sends[id] >= MaxSends || a.sending >= MaxSending {
+	if (*by)[id] >= most || *n >= all {
 		return nil, false
 	}
-	a.sends[id]++
-	a.sending++
+	(*by)[id]++
+	*n++
 	return func() {
 		a.mu.Lock()
-		a.sending--
-		if a.sends[id]--; a.sends[id] <= 0 {
-			delete(a.sends, id)
+		*n--
+		if (*by)[id]--; (*by)[id] <= 0 {
+			delete(*by, id)
 		}
 		a.mu.Unlock()
 	}, true
