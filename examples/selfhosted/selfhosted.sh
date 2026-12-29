@@ -15,7 +15,8 @@
 #   ./selfhosted.sh create-owner <e-mail>  the owner of wmanager-server, once it runs; asks for the password (or reads
 #                                          one line from a pipe)
 #   ./selfhosted.sh backup                 a dump of wmanager-server's database, and a tar of the files added with
-#                                          wmanager-sign add-file, into backups/ (only you can read them)
+#                                          wmanager-sign add-file, into backups/ (only you can read them); then those
+#                                          older than WMANAGER_BACKUP_KEEP_DAYS (30; 0 keeps all) deleted
 #   ./selfhosted.sh restore <file>         put a dump back: stops wmanager-server, replaces its database, starts it
 #   ./selfhosted.sh agent [vX.Y.Z]         the signed wmanager-agent.exe of this kit's release (../../VERSION) or the
 #                                          one given, from the release, checked against its SHA256SUMS (and again
@@ -232,6 +233,9 @@ EOF
         echo "# How long Loki keeps the computers' logs (its retention_period: e.g. 90d, 365d); each company chooses its"
         echo "# own period up to it in the panel"
         echo "WMANAGER_LOKI_KEEP=90d"
+        echo "# How long ./selfhosted.sh backup keeps the backups in backups/, in days (0 keeps all): what the server"
+        echo "# deleted stays in them until then"
+        echo "WMANAGER_BACKUP_KEEP_DAYS=30"
     } > .env)
     echo "Written .env (readable by you only). Grafana: https://$grafana, user admin, the password in .env."
     echo "Next: docker compose up -d, then ./selfhosted.sh create-owner <e-mail> (the panel: https://$panel); for each"
@@ -350,6 +354,27 @@ cmd_backup() {
     mv "$file.partial" "$file"
     echo "Written $file. Keep a copy off this server (it holds the secrets' values the server keeps)."
     echo "Written $files: the files added with wmanager-sign add-file. Keep it with the dump."
+    prune_backups "$file" "$files"
+}
+
+# The backups older than WMANAGER_BACKUP_KEEP_DAYS (the environment's, else .env's; 30 by default, 0 keeps all) are
+# deleted, never the two just written: what the server deleted stays in a backup until then (docs/server.md). A
+# .partial of a backup cut short goes after a day (a running backup holds backups/.lock: none is running).
+prune_backups() {
+    local keep=${WMANAGER_BACKUP_KEEP_DAYS:-} old n=0
+    if [[ -z $keep && -f .env ]]; then keep=$(sed -n 's/^WMANAGER_BACKUP_KEEP_DAYS=//p' .env | tail -1); fi
+    keep=${keep:-30}
+    [[ $keep =~ ^[0-9]{1,5}$ ]] || die "WMANAGER_BACKUP_KEEP_DAYS: a number of days, 0 to keep all ('$keep'); nothing deleted"
+    keep=$((10#$keep))
+    if (( keep > 0 )); then
+        while IFS= read -r -d '' old; do
+            [[ $old == "$1" || $old == "$2" ]] && continue
+            rm -f -- "$old" && n=$((n + 1))
+        done < <(find backups -maxdepth 1 -type f \( -name 'wmanager-*.dump' -o -name 'wmanager-*.files.tar' \) \
+            -mmin "+$((keep * 1440))" -print0)
+        echo "Backups are kept $keep days (WMANAGER_BACKUP_KEEP_DAYS): $n older files deleted. Copies kept elsewhere need the same limit."
+    fi
+    find backups -maxdepth 1 -type f -name '*.partial' -mmin +1440 -delete
 }
 
 sql() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres -q "$@"; }

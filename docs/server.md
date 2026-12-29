@@ -115,7 +115,8 @@ party id no web page can claim.
   applied and the newest that names it; the secrets of the signed jobs that named it, which stay when their runs go; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
   agent doesn't ask for marks yet (older than v1.2: the server notes the poll's `mark_after`), when it is Windows
   Home or its system drive has no BitLocker protection (a shutdown at each start instead of the lock), and that a
-  locked computer's wipe is complete only once the server's older backups are gone. The company's list marks it,
+  locked computer's wipe is complete only once the server's older backups are gone (the kit's after
+  `WMANAGER_BACKUP_KEEP_DAYS`, [Backup and restore](#backup-and-restore)). The company's list marks it,
   and the page shows the last step the computer told (`POST /api/agent/v1/mark-step`: locking, locked, shutdown,
   found, failed...; each in the audit log as `lost.step`).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
@@ -644,7 +645,8 @@ deletes what is older; the company's page says when it last did, and what Loki a
 the owner's years (5 by default; a setting of the owner's page), the computers' names in them with the company's runs.
 Hardware records, sites, the employees still there, the company's files and its statements aren't logs or output:
 they stay until removed (a record's "Who had it" loses the lines of a leaver deleted). A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
-in the server's (`retention.limits`). The backups keep what was deleted until they are themselves replaced
+in the server's (`retention.limits`). The backups keep what was deleted until they are themselves deleted: the kit's
+after `WMANAGER_BACKUP_KEEP_DAYS`, 30 days by default, and copies kept elsewhere by their own limit
 ([Backup and restore](#backup-and-restore)). Each hour the same run first deletes the companies closed 168 hours ago,
 whole ([Removing a company](#removing-a-company)).
 
@@ -814,7 +816,8 @@ stateDiagram-v2
      database restored from an older dump, or a new one, lacks the companies made after it, whose folders stay).
 
   The billing's counts stay, kept by month without the company ([Billing](#billing)); the server's backups keep the
-  company until they are themselves replaced ([Backup and restore](#backup-and-restore)); the audit heads the server
+  company until they are themselves deleted (the kit's after `WMANAGER_BACKUP_KEEP_DAYS`, 30 days by default:
+  [Backup and restore](#backup-and-restore)); the audit heads the server
   sent to its own Loki tenant (a chain's number and hash, no content) stay, kept for good. The company's own
   receivers got its events up to `closed`; their copies are theirs. The kit's Grafana keeps the company's data source
   and alert rules (`selfhosted.sh add-company`, its line in `companies`) until they are removed by hand: with no
@@ -1271,6 +1274,12 @@ each company's log and checks that the history still leads to it).
 
 The `.files.tar` next to each dump holds the files added with `wmanager-sign add-file` (the volume `files-data`).
 They are kept by their hash, so a restore puts those of the backup back next to any added since.
+
+**How long backups are kept.** After writing its two files, `backup` deletes the dumps and `.files.tar` in `backups/`
+older than `WMANAGER_BACKUP_KEEP_DAYS` days (from the environment, else from `.env`; 30 by default, `0` keeps them
+all), never the two it just wrote, and a `.partial` left by a backup cut short after a day. What the server deletes
+stays in the backups until then: a company removed, logs and output past their periods, a wiped computer's recovery
+keys and the secrets' values. Copies taken off the server need the same limit; a longer one keeps all that longer.
 
 `restore` restores the dump into a database of its own, as the owner of the tables and in one transaction. Only when
 that works does it stop the server and Grafana, end the sessions still connected (a `psql` of yours, a backend of a

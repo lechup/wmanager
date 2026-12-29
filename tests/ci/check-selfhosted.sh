@@ -293,6 +293,27 @@ else
 fi
 for _ in $(seq 1 60); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && break; sleep 1; done
 [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'the server up after the restores' || fail 'the server after the restores'
+# Backups older than WMANAGER_BACKUP_KEEP_DAYS (30 by default) go at the next backup, never the new one; a .partial
+# of a backup cut short after a day; with 0, all are kept
+old_backups() {
+    touch -d '40 days ago' backups/wmanager-20200101T000000Z.dump backups/wmanager-20200101T000000Z.files.tar
+    touch -d '2 days ago' backups/wmanager-20200102T000000Z.dump.partial
+    touch backups/wmanager-20200103T000000Z.dump.partial
+}
+old_backups
+if ./selfhosted.sh backup > backup2.txt 2>&1; then
+    new=$(sed -n 's/^Written \(backups\/[^ ]*\.dump\)\..*/\1/p' backup2.txt)
+    [[ ! -e backups/wmanager-20200101T000000Z.dump && ! -e backups/wmanager-20200101T000000Z.files.tar &&
+       ! -e backups/wmanager-20200102T000000Z.dump.partial && -e backups/wmanager-20200103T000000Z.dump.partial &&
+       -s $new && -s ${new%.dump}.files.tar && -s $dump && -s $files_tar ]] &&
+        ok 'backups older than 30 days deleted at the next backup, the newer kept' || fail "the backups kept: $(ls backups) $(cat backup2.txt)"
+else
+    fail "the second backup: $(cat backup2.txt)"
+fi
+old_backups
+WMANAGER_BACKUP_KEEP_DAYS=0 ./selfhosted.sh backup > backup3.txt 2>&1 && [[ -e backups/wmanager-20200101T000000Z.dump &&
+    -e backups/wmanager-20200101T000000Z.files.tar ]] && ok 'WMANAGER_BACKUP_KEEP_DAYS=0 keeps every backup' ||
+    fail "WMANAGER_BACKUP_KEEP_DAYS=0: $(ls backups) $(cat backup3.txt)"
 
 if (( failures > 0 )); then
     docker compose -p "$project" logs --tail 30

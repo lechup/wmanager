@@ -98,8 +98,9 @@ docker compose restart grafana
   also reads the computers' last contact from wmanager-server's database, with a role of its own
   ([Computers that are off](server.md#computers-that-are-off)).
 - **Back up** the server's database and the files added with `wmanager-sign add-file` (`./selfhosted.sh backup`,
-  [Backup and restore](server.md#backup-and-restore)), and the Docker volumes `loki-data` and `grafana-data` and the
-  folder (`.env`, `secrets/`, `companies`) if the logs matter.
+  which keeps them 30 days, `WMANAGER_BACKUP_KEEP_DAYS`: [Backup and restore](server.md#backup-and-restore)), and
+  the Docker volumes `loki-data` and `grafana-data` and the folder (`.env`, `secrets/`, `companies`) if the logs
+  matter.
 - **A kit set up before:** `./selfhosted.sh init` again keeps `.env` and adds what a newer kit needs (a secret, a data
   source, a dashboard); a list of companies an older kit kept in `caddy/` is taken over.
 
