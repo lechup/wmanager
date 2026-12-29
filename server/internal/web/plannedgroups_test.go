@@ -13,7 +13,8 @@ import (
 )
 
 // A person's group given ahead (no state has it yet) shows on their rights' page checked, marked as not in the state,
-// so that saving the form again keeps it; so do an SSO rule's units the state doesn't have, on the company's page.
+// so that saving the form again keeps it; so do an SSO rule's units the state doesn't have, on the company's page, and
+// an API token's, on the page of the tokens.
 func TestPlannedGroups(t *testing.T) {
 	e := setup(t)
 	owner := e.browser()
@@ -50,5 +51,18 @@ func TestPlannedGroups(t *testing.T) {
 	}
 	if code, body := owner.get(c + "/sso"); code != http.StatusOK || !strings.Contains(body, "not in the state: Planned") {
 		t.Fatalf("the SSO rule's units: %d %.4000s", code, body)
+	}
+
+	if err := e.panel.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `INSERT INTO api_tokens (company_id, name, hash, rights, all_units, groups, expires, created_at)
+		                                         VALUES ($1, 'sync', $2, '{data}', false, '{Planned}', now() + interval '1 day', now())`,
+			acme, make([]byte, 32))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := owner.get(c + "/tokens"); code != http.StatusOK ||
+		!strings.Contains(body, `<code>Planned</code> <span class="muted">(not in the state)</span>`) {
+		t.Fatalf("the token's units: %d %.4000s", code, body)
 	}
 }

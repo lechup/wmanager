@@ -243,7 +243,10 @@ done yet are done to the rights' names, one after another:
   the form again keeps it), and the company's SSO page says which of a rule's units the state doesn't have.
 
 Each draft sent has the renames and removals waiting then; a draft kept does only those still waiting, so another
-draft sent from the next state and kept after it doesn't do them again.
+draft sent from the next state and kept after it doesn't do them again. So an older draft kept after a newer one (its
+state undoing the newer one's changes) leaves the rights on the newer names, which its state may not have: like
+names given ahead, they count once a state has them again, and the page of a person's rights, the company's SSO
+page and the page "API tokens" mark them "not in the state".
 
 ## API tokens
 
