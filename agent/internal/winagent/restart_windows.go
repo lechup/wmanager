@@ -145,7 +145,7 @@ func (n *Notice) Show(nt agent.Notice) error {
 		return fmt.Errorf("the person's environment: %w", err)
 	}
 	var block []uint16
-	for _, kv := range env {
+	for _, kv := range powerShellEnv(env) {
 		u, _ := windows.UTF16FromString(kv)
 		block = append(block, u...)
 	}

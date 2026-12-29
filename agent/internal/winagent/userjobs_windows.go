@@ -81,7 +81,7 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	if err != nil {
 		return nil, fmt.Errorf("the person's environment: %w", err)
 	}
-	env = slices.DeleteFunc(env, func(kv string) bool { // the person's own can't stand in for the job's
+	env = slices.DeleteFunc(powerShellEnv(env), func(kv string) bool { // the person's own can't stand in for the job's
 		return strings.HasPrefix(strings.ToUpper(kv), "WMANAGER_")
 	})
 	env = append(env, "WMANAGER_JOB="+j.ID, "WMANAGER_COMPUTER="+os.Getenv("COMPUTERNAME"))

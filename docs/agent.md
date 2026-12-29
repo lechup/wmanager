@@ -81,6 +81,9 @@ in the agent's folder and runs its `Provision.ps1` (the computer's name, the lan
 `C:\ProgramData\wmanager` and asks what it asks (the computer's name, the administrator account's passwords). A state that names no files of its
 version stops it, saying to name a release the server keeps on the panel's version page and sign the next state;
 `wmanager-agent provision` (as an administrator) runs it again later, or again on a computer provisioned before.
+Windows PowerShell, which runs it (as it runs every script the agent starts), is given the console's environment
+without `PSModulePath`, so that the installer started from a PowerShell 7 window works: PowerShell 7's module path
+would hide Windows PowerShell's own cmdlets from it.
 
 ## Every request after it
 

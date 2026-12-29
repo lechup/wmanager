@@ -185,6 +185,7 @@ func runRemove(command string, limit time.Duration, what string) error {
 	ps := filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe")
 	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-EncodedCommand", base64.StdEncoding.EncodeToString(b))
+	cmd.Env = powerShellEnv(os.Environ())
 	cmd.WaitDelay = 10 * time.Second // its output's pipes too, held by a program it started
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
@@ -304,8 +305,10 @@ func checkNew(a *agent.Agent) string {
 	script := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; . '" +
 		strings.ReplaceAll(common, "'", "''") + "'; if (Test-Path -LiteralPath (Join-Path $script:WmManagedDir 'state.json')) { $null = Get-WmAgentView }"
 	sys, _ := windows.GetSystemDirectory()
-	out, err := exec.CommandContext(ctx, filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`), "-NoLogo", "-NoProfile",
-		"-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script).CombinedOutput()
+	cmd := exec.CommandContext(ctx, filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`), "-NoLogo", "-NoProfile",
+		"-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+	cmd.Env = powerShellEnv(os.Environ())
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "the payload doesn't read the state through it: " + strings.TrimSpace(string(out))
 	}
