@@ -21,7 +21,8 @@ var ErrBad = errors.New("the server's address is https://host or https://host:po
 // must write it (verify): https://host[:port] in lower case, the default port left out, one spelling for each
 // address. The host is a name whose last label starts with a letter (one of digits, "10.1", or in hex, "0x7f.1", is an
 // address some resolvers read loosely), an IPv4 address in its dotted form, or an IPv6 one in its short form (RFC
-// 5952, as netip writes it; no zone, no dotted part). A bare host gets https://.
+// 5952, as netip writes it; no zone, no dotted part, not an IPv4-mapped one, which netip writes dotted). A bare host
+// gets https://. What it gives, it gives again unchanged.
 func Normalize(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if !strings.Contains(raw, "://") {
@@ -36,7 +37,7 @@ func Normalize(raw string) (string, error) {
 	ip, ipErr := netip.ParseAddr(host)
 	switch {
 	case strings.Contains(host, ":"):
-		if ipErr != nil || !ip.Is6() || ip.Zone() != "" || strings.Contains(host, ".") {
+		if ipErr != nil || !ip.Is6() || ip.Is4In6() || ip.Zone() != "" || strings.Contains(host, ".") {
 			return "", ErrBad
 		}
 		host = "[" + ip.String() + "]"

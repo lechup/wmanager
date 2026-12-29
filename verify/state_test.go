@@ -241,7 +241,8 @@ func TestStateServer(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"https://wm.example.com:443", "https://wm.example.com.", "https://[0:0:0:0:0:0:0:1]",
-		"https://[2001:DB8::7]", "https://[::ffff:192.0.2.7]", "https://[fe80::1%25eth0]", "https://wm_example.com",
+		"https://[2001:DB8::7]", "https://[::ffff:192.0.2.7]", "https://[::ffff:c000:207]", "https://[fe80::1%25eth0]",
+		"https://wm_example.com",
 		"https://-wm.example.com", "https://wm..example.com", "https://0x7f.1", "https://10.1", "https://192.0.2.07",
 		"https://WM.example.com", "https://wm.example.com/", "https://user@wm.example.com", "https://wm.example.com:08443",
 		"https://wm.example.com:0", "http://wm.example.com", "wm.example.com", " https://wm.example.com", ""} {
@@ -251,7 +252,7 @@ func TestStateServer(t *testing.T) {
 	}
 	// Every address a state takes is Normalize's own, of hosts and ports spelled many ways
 	for _, host := range []string{"wm.example.com", "WM.Example.COM", "wm.example.com.", "192.0.2.7", "192.0.2.07", "[::1]",
-		"[0::1]", "[2001:DB8::7]", "[::ffff:192.0.2.7]", "0x7f.1", "wm_x.com", "xn--bcher-kva.example"} {
+		"[0::1]", "[2001:DB8::7]", "[::ffff:192.0.2.7]", "[::ffff:c000:207]", "0x7f.1", "wm_x.com", "xn--bcher-kva.example"} {
 		for _, port := range []string{"", ":443", ":8443", ":08443", ":0", ":65536"} {
 			for _, end := range []string{"", "/", "?", "#"} {
 				a := "https://" + host + port + end
