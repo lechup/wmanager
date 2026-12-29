@@ -593,6 +593,10 @@ func (s *Server) full(h handler) http.HandlerFunc {
 			s.fail(w, r, http.StatusForbidden, "error.forbidden")
 			return
 		}
+		if r.Method == http.MethodPost && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			// A file given (a CSV file, a certificate), signed in: it comes for as long as it takes (transfer.go)
+			r.Body = newPacedBody(w, r.Body)
+		}
 		if r.Method == http.MethodPost && !csrfOK(r) {
 			if isJSON(r) {
 				jsonOut(w, http.StatusForbidden, []byte(`{"error":"forbidden"}`))
@@ -1264,7 +1268,7 @@ func (s *Server) installer(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 	w.Header().Set("Content-Disposition", `attachment; filename="wmanager-agent-`+fileSafe(c.Name)+`.exe"`)
 	w.Header().Set("Content-Length", strconv.Itoa(len(tagged)))
-	w.Write(tagged)
+	newPacedWriter(w).Write(tagged) // up to MaxAgent: for as long as the browser takes (transfer.go)
 }
 
 // fileSafe is a name for a downloaded file's name: letters and digits of ASCII, others as "-".

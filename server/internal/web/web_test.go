@@ -1943,6 +1943,31 @@ func TestInstaller(t *testing.T) {
 	if code, _ := pc.enroll(tag.Token, "OFFICE-03", e.clock.now()); code != http.StatusOK {
 		t.Fatalf("enrolling with the installer's token: %d", code)
 	}
+	// An agent of some MB (a certificate of its signature with a large extension), its installer read slowly, for
+	// longer than the server's write timeout: it arrives whole
+	largeTmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "wmanager test release"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		ExtraExtensions: []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 32473, 1}, Value: bytes.Repeat([]byte("padding "), 3<<20/8)}}}
+	largeCert, err := x509.CreateCertificate(rand.Reader, largeTmpl, largeTmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	largePE, err := certtag.TestPE([][]byte{largeCert}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "wmanager-agent.exe"), largePE, 0o644)
+	owner.get("/c/" + acme)
+	form := url.Values{"days": {"7"}, "uses": {"1"}, "csrf": {csrfRe.FindStringSubmatch(owner.last)[1]}}
+	code, slow, err := newSlowPanel(owner).do(http.MethodPost, "/c/"+acme+"/installer", "application/x-www-form-urlencoded", []byte(form.Encode()))
+	if err != nil || code != http.StatusOK || len(slow) <= len(largePE) {
+		t.Fatalf("a large installer read slowly: %d, %d bytes, %v", code, len(slow), err)
+	}
+	if raw, ok, err := certtag.Get(slow); !ok || err != nil {
+		t.Fatalf("a large installer read slowly: its tag %v %v", ok, err)
+	} else if tag, err := agentproto.ParseTag(raw); err != nil || tag.Company != acme {
+		t.Fatalf("a large installer read slowly: %+v %v", tag, err)
+	}
 	// A person of the company makes none
 	person := e.person(owner, "person@example.com", acme, "person")
 	person.get("/c/" + acme)
@@ -3771,6 +3796,19 @@ func TestVersionEditor(t *testing.T) {
 			t.Fatalf("%s: %d", name, code)
 		}
 	}
+	// A file of some MB given slowly, for longer than the server's read timeout: read whole, and said not to be one
+	owner.get(base)
+	var slowForm bytes.Buffer
+	mw := multipart.NewWriter(&slowForm)
+	mw.WriteField("csrf", csrfRe.FindStringSubmatch(owner.last)[1])
+	mw.WriteField("seen", seenRe.FindStringSubmatch(owner.last)[1])
+	fw, _ := mw.CreateFormFile("certificate", "wmanager-agent.exe")
+	fw.Write(bytes.Repeat([]byte("MZ"), 3<<20/2))
+	mw.Close()
+	if code, page, err := newSlowPanel(owner).do(http.MethodPost, base+"/release", mw.FormDataContentType(), slowForm.Bytes()); err != nil ||
+		code != http.StatusBadRequest || !strings.Contains(string(page), "Not a certificate") {
+		t.Fatalf("a file given slowly: %d %v", code, err)
+	}
 	owner.get(base)
 	owner.post(base+"/release", formOfPage(t, owner.last, base+"/release"))
 	// The groups' own versions
@@ -4143,6 +4181,22 @@ func TestActionRuns(t *testing.T) {
 	}
 	if code, _ := owner.get(fileURL); code != http.StatusOK || owner.last != string(bundle) {
 		t.Fatalf("the download: %d %q", code, owner.last)
+	}
+	// One of some MB, in two parts, read slowly, for longer than the server's read and write timeouts: it arrives whole
+	// (its second part read from the database after the read timeout)
+	large := bytes.Repeat([]byte("PK a diagnostics bundle "), 3<<20/24)
+	if err := statements.PutActionFilePart(ctx, e.panel.Store, acme, pcs[0].id, run, 0, large[:2<<20], e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := statements.PutActionFilePart(ctx, e.panel.Store, acme, pcs[0].id, run, 1, large[2<<20:], e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	largeSum := sha256.Sum256(large)
+	if err := statements.EndActionFile(ctx, e.panel.Store, acme, pcs[0].id, run, int64(len(large)), hex.EncodeToString(largeSum[:])); err != nil {
+		t.Fatal(err)
+	}
+	if code, got, err := newSlowPanel(owner).do(http.MethodGet, fileURL, "", nil); err != nil || code != http.StatusOK || !bytes.Equal(got, large) {
+		t.Fatalf("a large file read slowly: %d, %d bytes of %d, %v", code, len(got), len(large), err)
 	}
 	// Past MaxActionFile, in parts of MaxActionFilePart: refused
 	big := make([]byte, statements.MaxActionFilePart)
