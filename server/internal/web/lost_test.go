@@ -215,7 +215,7 @@ func TestLostPanel(t *testing.T) {
 	}
 	owner.get(page)
 	if strings.Contains(owner.last, "Mark it lost") || !strings.Contains(owner.last, "Its recovery keys are deleted from the server") ||
-		!strings.Contains(owner.last, "the wipe worked in the trial") {
+		!strings.Contains(owner.last, "once older than its limit: 30 days by default") || !strings.Contains(owner.last, "the wipe worked in the trial") {
 		t.Fatalf("a wipe's page: %.6000s", owner.last)
 	}
 	if code, _ := owner.post(page+"/lost", url.Values{"action": {"lock"}, "message": {""}}); code != http.StatusOK ||
