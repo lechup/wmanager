@@ -141,6 +141,54 @@ Describe 'Invoke-WmScriptProcess' {
     }
 }
 
+Describe 'Invoke-WmUserScript' {
+    BeforeAll {
+        $script:WmUserWorkDir = Join-Path $TestDrive 'user-work'
+        $script:anna = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+    }
+    BeforeEach {
+        # lib\UserSession.ps1's Windows API (SYSTEM, a person's session) stands in; the folders are made without the ACL
+        # that keeps out the person running the tests (tests\Common.Tests.ps1 checks that one)
+        Mock Initialize-WmUserSession { }
+        Mock Get-WmSessionSid { $script:anna }
+        Mock Initialize-WmWorkDir { New-Item -ItemType Directory -Force -Path $Path | Out-Null; $Path }
+        Mock Invoke-WmUserProcess { [pscustomobject]@{ TimedOut = $false; ExitCode = 3; Output = 'out'; Errors = 'err' } }
+    }
+
+    It 'runs the script in a folder of wmanager''s own for that person, which they may change, never in their TEMP' {
+        $file = 'C:\ProgramData\wmanager\state\logon\all+logon+10-drive.ps1'
+        $r = Invoke-WmUserScript -SessionId 2 -File $file -Environment @{ WMANAGER_GROUP = 'all' } -TimeoutMinutes 5
+        $r.ExitCode | Should -Be 3
+        $r.Output | Should -Be 'out'
+        $r.Errors | Should -Be 'err'
+        $work = Join-Path $script:WmUserWorkDir $script:anna
+        Should -Invoke Invoke-WmUserProcess -Times 1 -Exactly -ParameterFilter {
+            $SessionId -eq 2 -and $Sid -eq $script:anna -and $Directory -eq $work -and $TimeoutMs -eq 300000 -and
+            $Environment['WMANAGER_GROUP'] -eq 'all' -and
+            $CommandLine -like "*\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$file`"" }
+        # The folder of the people's folders SYSTEM's and the administrators' only; the person's own theirs to change
+        Should -Invoke Initialize-WmWorkDir -Times 1 -Exactly -ParameterFilter { $Path -eq $script:WmUserWorkDir -and -not $Modify }
+        Should -Invoke Initialize-WmWorkDir -Times 1 -Exactly -ParameterFilter { $Path -eq $work -and ($Modify -join ',') -eq $script:anna }
+        Should -Invoke Invoke-WmUserProcess -Times 0 -ParameterFilter { $Directory -eq $env:TEMP -or -not $Directory }
+    }
+
+    It 'starts nothing when the person''s folder can''t be made, or the session has no user''s SID' {
+        Mock Initialize-WmWorkDir { throw 'Access is denied' }
+        { Invoke-WmUserScript -SessionId 2 -File 'C:\x.ps1' } | Should -Throw '*Access is denied*'
+        Mock Initialize-WmWorkDir { New-Item -ItemType Directory -Force -Path $Path | Out-Null; $Path }
+        Mock Get-WmSessionSid { '..\..\elsewhere' }
+        { Invoke-WmUserScript -SessionId 2 -File 'C:\x.ps1' } | Should -Throw "*has no user's SID*"
+        Should -Invoke Invoke-WmUserProcess -Times 0
+    }
+
+    It 'gives a run that reached its time limit no exit code' {
+        Mock Invoke-WmUserProcess { [pscustomobject]@{ TimedOut = $true; ExitCode = 0; Output = 'half'; Errors = '' } }
+        $r = Invoke-WmUserScript -SessionId 2 -File 'C:\x.ps1' -TimeoutMinutes 1
+        $r.ExitCode | Should -BeNullOrEmpty
+        $r.Output | Should -Be 'half'
+    }
+}
+
 Describe 'Invoke-WmLogonScripts' {
     BeforeAll {
         # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a

@@ -102,6 +102,18 @@ Describe 'Initialize-WmWorkDir' {
         } finally { Open-TestFolder $script:dir }
     }
 
+    It 'gives the person whose scripts work in it the right to change what is in it, nobody else' {
+        $sid = $script:me.Value
+        Initialize-WmWorkDir -Path $script:dir -Modify @($sid) | Should -Be $script:dir
+        (Get-Acl -LiteralPath $script:dir).AreAccessRulesProtected | Should -BeTrue
+        Get-TestAccess $script:dir | Sort-Object | Should -Be (@('S-1-5-18 FullControl', 'S-1-5-32-544 FullControl',
+            "$sid Modify, Synchronize") | Sort-Object)
+        # Theirs to write in (the person running the tests is that person here)
+        Set-Content -LiteralPath (Join-Path $script:dir 'out.txt') -Value 'x'
+        Remove-Item -LiteralPath (Join-Path $script:dir 'out.txt')
+        Remove-Item -LiteralPath $script:dir
+    }
+
     It 'refuses a file where the folder should be' {
         Set-Content -LiteralPath $script:dir -Value 'planted'
         { Initialize-WmWorkDir -Path $script:dir } | Should -Throw '*is not a folder*'

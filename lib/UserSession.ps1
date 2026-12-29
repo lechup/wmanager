@@ -187,6 +187,15 @@ namespace Wmanager
             return result;
         }
 
+        // The SID of the user signed in to the session
+        public static string SessionSid(int sessionId)
+        {
+            IntPtr token;
+            if (!WTSQueryUserToken(sessionId, out token)) throw new Win32Exception(Marshal.GetLastWin32Error(), "WTSQueryUserToken");
+            try { return SidOf(token); }
+            finally { CloseHandle(token); }
+        }
+
         [DllImport("kernel32.dll")]
         static extern int WTSGetActiveConsoleSessionId();
 
@@ -225,11 +234,14 @@ namespace Wmanager
             return new StreamReader(stream, encoding).ReadToEndAsync();
         }
 
-        // Runs commandLine as the user of the session, hidden, with the user's environment plus extra (which wins),
-        // in directory (the user's TEMP when empty). Waits timeoutMs at most; then kills the process tree.
-        public static UserProcessResult Run(int sessionId, string commandLine, Dictionary<string, string> extra, string directory,
-                                            int timeoutMs, int codePage)
+        // Runs commandLine as the user of the session, who must be sid (the working folder was made for them), hidden,
+        // with the user's environment plus extra (which wins), in directory: one given, never the user's TEMP (they set
+        // it: a path to another host would make the computer sign in there, as SYSTEM opens it). Waits timeoutMs at
+        // most; then kills the process tree.
+        public static UserProcessResult Run(int sessionId, string sid, string commandLine, Dictionary<string, string> extra,
+                                            string directory, int timeoutMs, int codePage)
         {
+            if (string.IsNullOrEmpty(directory)) throw new ArgumentException("no working folder given", "directory");
             IntPtr userToken = IntPtr.Zero, token = IntPtr.Zero, envBlock = IntPtr.Zero, newBlock = IntPtr.Zero;
             IntPtr outRead = IntPtr.Zero, outWrite = IntPtr.Zero, errRead = IntPtr.Zero, errWrite = IntPtr.Zero, input = IntPtr.Zero;
             PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
@@ -238,10 +250,12 @@ namespace Wmanager
                 if (!WTSQueryUserToken(sessionId, out userToken)) throw new Win32Exception(Marshal.GetLastWin32Error(), "WTSQueryUserToken");
                 if (!DuplicateTokenEx(userToken, MAXIMUM_ALLOWED, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out token))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "DuplicateTokenEx");
+                if (!string.Equals(SidOf(token), sid, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("session " + sessionId + " is no longer the session of " + sid +
+                                                        ": someone else signed in");
                 if (!CreateEnvironmentBlock(out envBlock, token, false)) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateEnvironmentBlock");
                 Dictionary<string, string> env = ReadEnvironment(envBlock);
                 if (extra != null) foreach (KeyValuePair<string, string> kv in extra) env[kv.Key] = kv.Value;
-                if (string.IsNullOrEmpty(directory) && env.ContainsKey("TEMP")) directory = env["TEMP"];
                 List<string> keys = new List<string>(env.Keys);
                 keys.Sort(StringComparer.OrdinalIgnoreCase);
                 StringBuilder block = new StringBuilder();
@@ -270,7 +284,7 @@ namespace Wmanager
                 si.hStdOutput = outWrite;
                 si.hStdError = errWrite;
                 if (!CreateProcessAsUser(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
-                        CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, newBlock, string.IsNullOrEmpty(directory) ? null : directory, ref si, out pi))
+                        CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, newBlock, directory, ref si, out pi))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessAsUser");
                 // The child has its ends; with ours closed, reading ends when the child (and what inherited them) ends
                 CloseHandle(outWrite); outWrite = IntPtr.Zero;
@@ -324,9 +338,27 @@ function Get-WmConsoleSession {
     return [Wmanager.UserSession]::GetConsoleSession()
 }
 
+# The SID of the person signed in to session $SessionId
+function Get-WmSessionSid {
+    param([Parameter(Mandatory = $true)][int]$SessionId)
+    Initialize-WmUserSession
+    return [Wmanager.UserSession]::SessionSid($SessionId)
+}
+
+# [Wmanager.UserSession]::Run (the tests stand in for it): $CommandLine as $Sid, the person of session $SessionId, in
+# $Directory, with $Environment (a Dictionary[string,string]) added to theirs
+function Invoke-WmUserProcess {
+    param([int]$SessionId, [string]$Sid, [string]$CommandLine, $Environment, [string]$Directory, [int]$TimeoutMs, [int]$CodePage)
+    return [Wmanager.UserSession]::Run($SessionId, $Sid, $CommandLine, $Environment, $Directory, $TimeoutMs, $CodePage)
+}
+
 # Runs a Windows PowerShell script as the user of session $SessionId, hidden, with $Environment added to the user's
-# own. Returns ExitCode ($null after the timeout, when the process tree is killed), Output and Errors, like
-# Invoke-WmScriptProcess.
+# own. Its working folder is wmanager's own for that person, state\user-work\<their SID>, which only they (with SYSTEM
+# and the administrators) may change, made here (Initialize-WmWorkDir, lib\Common.ps1): never the folder their TEMP
+# names, which they set (a path to another computer would make this one sign in there with its own account, as SYSTEM
+# opens it; one that isn't there would keep every script from starting). Returns ExitCode ($null after the timeout,
+# when the process tree is killed), Output and Errors, like Invoke-WmScriptProcess; throws when it can't start (its
+# folder too).
 function Invoke-WmUserScript {
     param(
         [Parameter(Mandatory = $true)][int]$SessionId,
@@ -341,7 +373,12 @@ function Invoke-WmUserScript {
     foreach ($k in $Environment.Keys) { $extra[[string]$k] = [string]$Environment[$k] }
     # A console process without a window writes in the OEM code page (852 on Polish Windows)
     $oem = [Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage
-    $r = [Wmanager.UserSession]::Run($SessionId, $command, $extra, '', $TimeoutMinutes * 60000, $oem)
+    $sid = [string](Get-WmSessionSid -SessionId $SessionId)
+    if ($sid -notmatch '^S-1-[0-9-]+$') { throw "session $SessionId has no user's SID ('$sid')" }
+    $null = Initialize-WmWorkDir -Path $script:WmUserWorkDir
+    $work = Initialize-WmWorkDir -Path (Join-Path $script:WmUserWorkDir $sid) -Modify @($sid)
+    $r = Invoke-WmUserProcess -SessionId $SessionId -Sid $sid -CommandLine $command -Environment $extra -Directory $work `
+                              -TimeoutMs ($TimeoutMinutes * 60000) -CodePage $oem
     $code = $null
     if (-not $r.TimedOut) { $code = $r.ExitCode }
     return [pscustomobject]@{ ExitCode = $code; Output = [string]$r.Output; Errors = [string]$r.Errors }

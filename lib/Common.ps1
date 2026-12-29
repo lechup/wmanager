@@ -25,6 +25,7 @@ $script:WmExitNotNow  = 75
 $script:WmBackupDir   = Join-Path $script:WmStateDir 'backup'
 $script:WmManagedDir  = Join-Path $script:WmStateDir 'managed'   # wmanager-agent's verified copy of the state (lib\Managed.ps1)
 $script:WmWorkDir     = Join-Path $script:WmStateDir 'script-work'   # the working folder of what runs as SYSTEM (Initialize-WmWorkDir)
+$script:WmUserWorkDir = Join-Path $script:WmStateDir 'user-work'     # a working folder per person, for what runs as them
 $script:WmJournalFile = Join-Path $script:WmBackupDir 'journal.jsonl'
 $script:WmJournalOn   = $false  # undo journal records only during provisioning (see lib\Backup.ps1)
 $script:WmJournalSeen = @{}     # value id -> $true
@@ -751,14 +752,16 @@ function New-WmPrivateDir {
     return $dir
 }
 
-# A working folder of wmanager's own for the programs it runs (state\script-work for what runs as SYSTEM): not the
-# system TEMP, where any user may make files that cmd, a program started by a bare name or a DLL looked for would find
-# first, and not under state\managed, which is replaced with every new state (a program left running there would block
-# that). SYSTEM's and the administrators' only: made with that ACL in one step when it isn't there, given it again
-# when it has another. Its path; an error when it is a link or a file (made by someone else than wmanager).
+# A working folder of wmanager's own for the programs it runs (state\script-work for what runs as SYSTEM,
+# state\user-work\<SID> for what runs as a person): not the system TEMP, where any user may make files that cmd, a
+# program started by a bare name or a DLL looked for would find first, nor a person's own TEMP, which they set, and not
+# under state\managed, which is replaced with every new state (a program left running there would block that).
+# SYSTEM's and the administrators' only, and $Modify's (the person whose scripts work in it) to change: made with that
+# ACL in one step when it isn't there, given it again when it has another. Its path; an error when it is a link or a
+# file (made by someone else than wmanager).
 function Initialize-WmWorkDir {
-    param([Parameter(Mandatory = $true)][string]$Path)
-    $acl = New-WmExplicitAcl -Directory
+    param([Parameter(Mandatory = $true)][string]$Path, [string[]]$Modify = @())
+    $acl = New-WmExplicitAcl -Directory -Modify $Modify
     if (-not (Test-Path -LiteralPath $Path)) {
         [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null
         return $Path
@@ -780,9 +783,10 @@ function Initialize-WmWorkDir {
     return $Path
 }
 
-# The security descriptor used by Set-WmExplicitAcl (also for creating a folder with it directly).
+# The security descriptor used by Set-WmExplicitAcl (also for creating a folder with it directly): Full Control for
+# $FullControl, Modify for $Modify, Read & Execute for $ReadExecute, nothing inherited.
 function New-WmExplicitAcl {
-    param([switch]$Directory, [string[]]$FullControl = $script:WmAdminSids, [string[]]$ReadExecute = @())
+    param([switch]$Directory, [string[]]$FullControl = $script:WmAdminSids, [string[]]$ReadExecute = @(), [string[]]$Modify = @())
     $isDir = [bool]$Directory
     if ($isDir) {
         $acl = New-Object System.Security.AccessControl.DirectorySecurity
@@ -794,6 +798,7 @@ function New-WmExplicitAcl {
     $acl.SetAccessRuleProtection($true, $false)
     $grants = @()
     foreach ($s in $FullControl) { $grants += ,@($s, [System.Security.AccessControl.FileSystemRights]::FullControl) }
+    foreach ($s in $Modify) { $grants += ,@($s, [System.Security.AccessControl.FileSystemRights]::Modify) }
     foreach ($s in $ReadExecute) { $grants += ,@($s, [System.Security.AccessControl.FileSystemRights]::ReadAndExecute) }
     foreach ($g in $grants) {
         $sid = New-Object System.Security.Principal.SecurityIdentifier($g[0])
@@ -905,13 +910,13 @@ function Set-WmFolderAcl {
     $agent = @(Get-WmAgentPaths)
     # Private: the backups (other users' settings), the management copy (group scripts), the state's settings kept
     # (the sources' addresses and users), the key of the scripts' marks, the Wi-Fi profiles' files, the WireGuard keys
-    # and the OpenVPN logins (v1.1), the working folder of what runs as SYSTEM (what it leaves there); the agent's copy
-    # is its own, as it made it. Left out of the reset too: reset, they would be readable by Users until made private
-    # again (a handle opened meanwhile kept)
+    # and the OpenVPN logins (v1.1), the working folder of what runs as SYSTEM (what it leaves there) and those of the
+    # people (each one's own: its ACL, protected, stays); the agent's copy is its own, as it made it. Left out of the
+    # reset too: reset, they would be readable by Users until made private again (a handle opened meanwhile kept)
     $privates = @(@($script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile,
                     (Join-Path $script:WmStateDir 'script-mark.key'), (Join-Path $script:WmStateDir 'wifi-profiles'),
                     (Join-Path $script:WmStateDir 'wireguard'), (Join-Path $script:WmStateDir 'openvpn'),
-                    (Join-Path $script:WmStateDir 'private-new'), $script:WmWorkDir) |
+                    (Join-Path $script:WmStateDir 'private-new'), $script:WmWorkDir, $script:WmUserWorkDir) |
                   Where-Object { $_ -and (Test-Path -LiteralPath $_) })
     $privates = @(foreach ($private in $privates) { if (-not @($agent | Where-Object { $_ -ieq $private }).Count) { $private } })
     if ($agent.Count -eq 0 -and $privates.Count -eq 0) {

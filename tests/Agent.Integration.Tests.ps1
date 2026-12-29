@@ -307,21 +307,26 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         Remove-Item -LiteralPath $result -ErrorAction SilentlyContinue
         Set-Content -LiteralPath (Join-Path $dir 'user.ps1') -Value @(
             '"user: $(whoami)"'
+            '"folder: $((Get-Location).Path)"'
             '"variable: $env:WMANAGER_SECRET_CI"'
             '"stdin: [$([Console]::In.ReadLine())]"'
             '[Console]::Error.WriteLine("on stderr")'
             'exit 7')
         Set-Content -LiteralPath (Join-Path $dir 'probe.ps1') -Value @(
+            ". '$(Join-Path $root 'lib\Common.ps1')'"
             ". '$(Join-Path $root 'lib\UserSession.ps1')'"
+            "Initialize-WmLanguage -Lang 'en'"
             "`$out = '$result'"
             '$s = @(Get-WmUserSessions)'
             '"sessions: $($s.Count)" | Set-Content $out'
             'foreach ($x in $s) { "session $($x.SessionId) $($x.Domain)\$($x.User) $($x.LogonId)" | Add-Content $out }'
             'if ($s.Count -gt 0) {'
-            "    `$r = Invoke-WmUserScript -SessionId `$s[0].SessionId -File '$(Join-Path $dir 'user.ps1')' -Environment @{ WMANAGER_SECRET_CI = 'ci-logon-4711' } -TimeoutMinutes 2"
-            '    "exit: $($r.ExitCode)" | Add-Content $out'
-            '    "output: $($r.Output.Trim() -replace ''\s*\r?\n\s*'', '' | '')" | Add-Content $out'
-            '    "errors: $($r.Errors.Trim())" | Add-Content $out'
+            '    try {'
+            "        `$r = Invoke-WmUserScript -SessionId `$s[0].SessionId -File '$(Join-Path $dir 'user.ps1')' -Environment @{ WMANAGER_SECRET_CI = 'ci-logon-4711' } -TimeoutMinutes 2"
+            '        "exit: $($r.ExitCode)" | Add-Content $out'
+            '        "output: $($r.Output.Trim() -replace ''\s*\r?\n\s*'', '' | '')" | Add-Content $out'
+            '        "errors: $($r.Errors.Trim())" | Add-Content $out'
+            '    } catch { "failed: $_" | Add-Content $out }'
             '}'
             '"end" | Add-Content $out')
         $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -345,5 +350,7 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         # Its input is empty: what reads it gets nothing at once instead of waiting
         $text | Should -Match 'stdin: \[\]'
         $text | Should -Not -Match 'user: nt authority'
+        # Its working folder wmanager's own for that person (state\user-work\<SID>), not the folder their TEMP names
+        $text | Should -Match ('folder: ' + [regex]::Escape((Join-Path $script:WmStateDir 'user-work')) + '\\S-1-5-[0-9-]+ ')
     }
 }
