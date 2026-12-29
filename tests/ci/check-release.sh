@@ -26,6 +26,12 @@ for _ in $(seq 1 100); do [[ -s $work/tsa/url ]] && break; sleep 0.1; done
 [[ -s $work/tsa/url ]] || { echo "ERROR: the test's timestamp service didn't start" >&2; exit 1; }
 tsa_url=$(cat "$work/tsa/url")
 git clone -q --no-local "$root" "$work/repo"
+# The copy's main: one root commit of HEAD's tree (its files byte for byte, HEAD's dates), whatever the checkout's
+# history: CI's is shallow (actions/checkout's depth 1), and a shallow history can't be pushed into the draft mode's
+# bare origin below. Nothing fetched; the on-main and tag checks there are against this main
+copy_root=$(cd "$work/repo" && GIT_AUTHOR_DATE=$(git log -1 --format=%aI) GIT_COMMITTER_DATE=$(git log -1 --format=%cI) \
+    git -c user.name=ci -c user.email=ci@example.test commit-tree -m "CI's copy of $(git rev-parse --short HEAD)" 'HEAD^{tree}')
+git -C "$work/repo" checkout -q -B ci-main "$copy_root"
 # The tag signed, as a release's must be (git tag -s, an SSH key: a throwaway one, the maintainer's in its place)
 ssh-keygen -q -t ed25519 -N '' -C 'ci tag key' -f "$work/tagkey"
 ssh-keygen -q -t ed25519 -N '' -C 'another key' -f "$work/otherkey"
