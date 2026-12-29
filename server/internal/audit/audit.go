@@ -198,32 +198,92 @@ func ReadUnchecked(ctx context.Context, s *store.Store, who store.Who, chain str
 	return out, a, err
 }
 
-// EachUnchecked reads a chain as ReadUnchecked does, from the same snapshot, but holds none of it: it gives the
-// chain's anchor (nil when it was never cut) to anchor, then each entry, in order, to entry as it is read. An error
-// either returns ends the read with it.
-func EachUnchecked(ctx context.Context, s *store.Store, who store.Who, chain string, anchor func(*Anchor) error,
+// EachUnchecked reads a chain as ReadUnchecked does, but n entries at a time, each page in a transaction of its own
+// and given out after it, so that none of the chain is held, nor a transaction while the entries are written: first
+// the chain's anchor (nil when it was never cut) to anchor, then each entry, in order, to entry. The anchor, the
+// newest entry and the first page are read in one snapshot, and the entries up to that newest one only: the chain
+// only grows, so they are what ReadUnchecked would have read then, byte for byte. A cut that takes entries not read
+// yet, or entries gone otherwise, ends it with ErrChangedWhileRead; an error either function returns, with it.
+func EachUnchecked(ctx context.Context, s *store.Store, who store.Who, chain string, n int, anchor func(*Anchor) error,
 	entry func(Record) error) error {
-	return s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
-		a, err := anchorOf(ctx, tx, chain)
-		if err != nil {
+	n = max(n, 1)
+	var a *Anchor
+	var head, after int64 // the newest entry who may read (0: none), the last one given
+	var page []Record
+	var last int64
+	err := s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
+		var err error
+		if a, err = anchorOf(ctx, tx, chain); err != nil {
 			return err
 		}
-		if err := anchor(a); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(seq), 0) FROM audit_log WHERE chain = $1`, chain).Scan(&head); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT entry, hash FROM audit_log WHERE chain = $1 ORDER BY seq`, chain)
-		if err != nil {
-			return err
-		}
-		var raw, stored []byte
-		_, err = pgx.ForEachRow(rows, []any{&raw, &stored}, func() error {
-			r := Record{Raw: raw}
-			json.Unmarshal(raw, &r.Entry) // best effort, as ReadUnchecked: the raw entry and its stored hash are what count
-			copy(r.Hash[:], stored)
-			return entry(r)
-		})
+		page, last, err = uncheckedPage(ctx, tx, chain, 0, head, n)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	if err := anchor(a); err != nil {
+		return err
+	}
+	for {
+		for _, r := range page {
+			if err := entry(r); err != nil {
+				return err
+			}
+		}
+		if len(page) > 0 {
+			after = last
+		}
+		if after >= head {
+			return nil
+		}
+		if len(page) < n { // the rest up to head, there when it began, is gone
+			return fmt.Errorf("%w: entries %d to %d", ErrChangedWhileRead, after+1, head)
+		}
+		if err := s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
+			now, err := anchorOf(ctx, tx, chain)
+			if err != nil {
+				return err
+			}
+			if now != nil && now.Seq > after {
+				return fmt.Errorf("%w: cut up to entry %d", ErrChangedWhileRead, now.Seq)
+			}
+			page, last, err = uncheckedPage(ctx, tx, chain, after, head, n)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+}
+
+// ErrChangedWhileRead means entries of a chain read a page at a time (EachUnchecked) went before they were read.
+var ErrChangedWhileRead = errors.New("audit: the chain changed while it was read")
+
+// uncheckedPage reads at most n entries of a chain after entry after, up to entry upTo, as stored (ReadUnchecked),
+// with the number of the last.
+func uncheckedPage(ctx context.Context, tx pgx.Tx, chain string, after, upTo int64, n int) ([]Record, int64, error) {
+	rows, err := tx.Query(ctx, `SELECT seq, entry, hash FROM audit_log WHERE chain = $1 AND seq > $2 AND seq <= $3
+	                            ORDER BY seq LIMIT $4`, chain, after, upTo, n)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Record
+	var last int64
+	for rows.Next() {
+		var raw, stored []byte
+		if err := rows.Scan(&last, &raw, &stored); err != nil {
+			return nil, 0, err
+		}
+		r := Record{Raw: raw}
+		json.Unmarshal(raw, &r.Entry) // best effort, as ReadUnchecked: the raw entry and its stored hash are what count
+		copy(r.Hash[:], stored)
+		out = append(out, r)
+	}
+	return out, last, rows.Err()
 }
 
 // AnchorOf reads a chain's anchor in the transaction (nil: never cut).
