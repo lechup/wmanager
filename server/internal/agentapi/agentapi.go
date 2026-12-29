@@ -95,6 +95,8 @@ type API struct {
 	helds       int                // states held being taken (POST held), on the whole server
 	sends       map[string]int     // files being sent, by computer
 	sending     int                // files being sent, on the whole server
+	relSends    map[string]int     // releases' files being sent, by computer
+	relSending  int                // releases' files being sent, on the whole server
 	logSends    int                // batches of logs being taken, on the whole server
 	eventSends  int                // sends of security events being taken, on the whole server
 	fileSends   int                // parts of actions' files being taken, on the whole server
@@ -860,23 +862,41 @@ const (
 	MaxSending = 64
 )
 
+// A release's file (its ZIP, the agent) is sent as a file of the state is, in places of its own: a rollout has every
+// computer fetch the same files within a few hours, which would hold up the state's files in theirs. SHA256SUMS, its
+// signature and the certificate (releases.Small, a few KB each) take none.
+const (
+	MaxReleaseSends   = 2   // a computer's at once (it fetches one at a time)
+	MaxReleaseSending = 128 // the server's
+)
+
 // sendSlot takes one of the computer's and the server's files being sent, or says there is none free.
 func (a *API) sendSlot(id string) (release func(), ok bool) {
+	return a.slot(&a.sends, &a.sending, MaxSends, MaxSending, id)
+}
+
+// releaseSlot takes one of the computer's and the server's releases' files being sent, or says there is none free.
+func (a *API) releaseSlot(id string) (release func(), ok bool) {
+	return a.slot(&a.relSends, &a.relSending, MaxReleaseSends, MaxReleaseSending, id)
+}
+
+// slot takes one of a computer's places (of most) in by and one of the server's (of all) in n.
+func (a *API) slot(by *map[string]int, n *int, most, all int, id string) (release func(), ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.sends == nil {
-		a.sends = map[string]int{}
+	if *by == nil {
+		*by = map[string]int{}
 	}
-	if a.sends[id] >= MaxSends || a.sending >= MaxSending {
+	if (*by)[id] >= most || *n >= all {
 		return nil, false
 	}
-	a.sends[id]++
-	a.sending++
+	(*by)[id]++
+	*n++
 	return func() {
 		a.mu.Lock()
-		a.sending--
-		if a.sends[id]--; a.sends[id] <= 0 {
-			delete(a.sends, id)
+		*n--
+		if (*by)[id]--; (*by)[id] <= 0 {
+			delete(*by, id)
 		}
 		a.mu.Unlock()
 	}, true

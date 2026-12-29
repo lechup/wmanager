@@ -4,12 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -73,5 +77,28 @@ func TestPrepareRelease(t *testing.T) {
 	os.WriteFile(kept, []byte("changed"), 0o600)
 	if c, err := Verify(a.Dir, a.Managed); err != nil || c.ReleaseZip != "" {
 		t.Fatalf("a changed ZIP named: %+v %v", c, err)
+	}
+}
+
+// A release the server was too busy to send (429, as in a rollout) is asked for again within minutes, spread; one
+// that failed otherwise, in an hour.
+func TestReleaseWait(t *testing.T) {
+	busy := fmt.Errorf("SHA256SUMS: %w", &client.Error{Status: http.StatusTooManyRequests, Message: "busy"})
+	seen := map[time.Duration]bool{}
+	for range 50 {
+		d := releaseWait(busy)
+		if d < releaseBusy/2 || d > releaseBusy*3/2 {
+			t.Fatalf("busy: %v", d)
+		}
+		seen[d] = true
+	}
+	if len(seen) < 2 {
+		t.Fatal("busy: the same wait each time")
+	}
+	for _, err := range []error{&client.Error{Status: http.StatusNotFound, Message: "no such file of a release"},
+		errors.New("the release's certificate isn't the one the state names")} {
+		if d := releaseWait(err); d != releaseRetry {
+			t.Fatalf("%v: %v", err, d)
+		}
 	}
 }

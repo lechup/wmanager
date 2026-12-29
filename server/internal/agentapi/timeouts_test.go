@@ -54,8 +54,8 @@ func TestPollPastReadTimeout(t *testing.T) {
 
 // A release's file read late, its sending held past the server's ReadTimeout and WriteTimeout, comes whole: each part
 // is read from the database with the request's context, which the ReadTimeout's passing would end, and the write
-// deadline is moved on after each part. It takes one of the computer's places for files being sent, as a file of the
-// state does: past MaxSends at once, 429.
+// deadline is moved on after each part. It takes one of the computer's places for releases' files (not the state's
+// files'): past MaxReleaseSends at once, 429; its SHA256SUMS takes none.
 func TestReleasePastTimeouts(t *testing.T) {
 	s := storetest.New(t)
 	pc := enrolled(t, s, 1)[0]
@@ -97,9 +97,9 @@ func TestReleasePastTimeouts(t *testing.T) {
 		}
 		return c, err
 	}}}
-	path := Prefix + "releases/v9.9.9/wmanager-agent.exe"
-	get := func() *http.Response {
+	get := func(name string) *http.Response {
 		t.Helper()
+		path := Prefix + "releases/v9.9.9/" + name
 		req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
 		req.Header.Set("Authorization", pc.authorization(http.MethodGet, path, nil, true))
 		resp, err := client.Do(req)
@@ -109,12 +109,24 @@ func TestReleasePastTimeouts(t *testing.T) {
 		return resp
 	}
 	var held []*http.Response
-	for range MaxSends { // their answers begun, the most of them still to read: their places held
-		held = append(held, get())
+	for range MaxReleaseSends { // their answers begun, the most of them still to read: their places held
+		held = append(held, get("wmanager-agent.exe"))
 	}
-	if resp := get(); resp.StatusCode != http.StatusTooManyRequests {
+	if resp := get("wmanager-agent.exe"); resp.StatusCode != http.StatusTooManyRequests {
 		resp.Body.Close()
 		t.Fatalf("a release's file past the computer's places: %d, want 429", resp.StatusCode)
+	}
+	if resp := get("SHA256SUMS"); resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		t.Fatalf("a release's SHA256SUMS while its files are sent: %d, want 200", resp.StatusCode)
+	} else {
+		resp.Body.Close()
+	}
+	a.mu.Lock()
+	stateSends := a.sending
+	a.mu.Unlock()
+	if stateSends != 0 {
+		t.Fatalf("releases' files in %d of the state's files' places", stateSends)
 	}
 	time.Sleep(500 * time.Millisecond) // past both timeouts before the most of them is read
 	// Read side by side: one waiting unread while the other is read for longer than SendIdle would be cut, rightly
@@ -139,7 +151,7 @@ func TestReleasePastTimeouts(t *testing.T) {
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) { // (the handlers' ends)
 		a.mu.Lock()
-		sending := a.sending
+		sending := a.relSending
 		a.mu.Unlock()
 		if sending == 0 {
 			break

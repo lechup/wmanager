@@ -1227,8 +1227,10 @@ GET  /api/agent/v1/releases/<tag>/<name>        a release the server keeps (stag
                                                 SHA256SUMS, SHA256SUMS.sig, release-certificate.cer
 ```
 
-A release's file is sent as a file of the state is: for as long as it keeps coming (at least 1 MB a minute), one of
-the 2 files the server sends a computer at once (429 past them, the agent asks again later).
+A release's file is sent as a file of the state is, for as long as it keeps coming (at least 1 MB a minute), in
+places of its own: 2 a computer at once and 128 on the whole server (429 past them, the agent asks again within 2.5
+to 7.5 minutes), so a rollout doesn't hold up the state's files. `SHA256SUMS`, its signature and the certificate take
+none.
 
 The server takes the parts of a run running on that computer, in their order (part 0 begins the file anew), at most
 50 MB in all and two parts at once on the whole server; the end completes it only when the size and SHA-256 are its
@@ -1579,7 +1581,8 @@ administrators and SYSTEM write; the ZIPs of other versions go) only when:
 - `SHA256SUMS` is signed with that certificate's key (`SHA256SUMS.sig`, `verify.VerifyRelease`);
 - the ZIP is the one the state names, and the one `SHA256SUMS` names.
 
-One that doesn't check is tried again an hour later (the log says why). `wmanager-agent verify` names the kept ZIP
+One that doesn't check is tried again an hour later (the log says why); one the server was too busy to send (429)
+within 2.5 to 7.5 minutes, spread. `wmanager-agent verify` names the kept ZIP
 (`release_zip`) as long as it is whole, and the payload's scheduled update installs it as its self-update installed
 one before (`lib\SelfUpdate.ps1`: unpacked, the new version's `Update-Packages.ps1 -SelfInstall` copies itself in),
 the version named in its logs.
