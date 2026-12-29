@@ -6,7 +6,10 @@
 # roles; the owner made with selfhosted.sh, a sign-in, its headers, the audit heads in Loki, a backup and a restore.
 #
 # Usage: tests/ci/check-selfhosted.sh            (needs docker with compose, curl, openssl and python3)
-set -euo pipefail
+set -Eeuo pipefail
+# A command that ends the script (set -e) says so, with its line: the checks' own failures go through fail() and go
+# on; a command's failure in a command substitution or a subshell ($BASH_SUBSHELL), which doesn't end it, says nothing
+trap 'rc=$?; ((BASH_SUBSHELL)) || echo "FAIL  stopped at tests/ci/check-selfhosted.sh line $LINENO${FUNCNAME[0]:+ (in ${FUNCNAME[0]})}: $BASH_COMMAND (exit $rc)" >&2' ERR
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
@@ -249,7 +252,7 @@ sleep 1
 if ./selfhosted.sh restore "$dump" > locked.txt 2>&1; then fail 'a restore while a backup runs'
 elif grep -q 'a backup is running' locked.txt; then ok 'a restore refuses while a backup runs'
 else fail "a restore while a backup runs: $(cat locked.txt)"; fi
-kill "$locker" 2>/dev/null; wait "$locker" 2>/dev/null || true
+kill "$locker" 2>/dev/null || true; wait "$locker" 2>/dev/null || true
 # A session that stays connected to the database (an operator's psql) is ended for the swap, not a reason to fail
 docker compose -p "$project" exec -T postgres psql -U postgres -d wmanager -c 'SELECT pg_sleep(300)' > /dev/null 2>&1 & held=$!
 for _ in $(seq 1 30); do
@@ -258,7 +261,7 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
-    kill "$held" 2>/dev/null; wait "$held" 2>/dev/null || true
+    kill "$held" 2>/dev/null || true; wait "$held" 2>/dev/null || true   # ended already by the restore, as it should
     for _ in $(seq 1 60); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && break; sleep 1; done
     [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'after a restore the owner still signs in' || fail 'sign-in after the restore'
     # The dump's data in use, the database before it kept aside
@@ -279,7 +282,7 @@ if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
            "SELECT count(*) FROM pg_policies WHERE tablename = 'computers' AND policyname = 'computers_monitor'") == 1 ]] &&
         ok "after a restore Grafana reads the computers again" || fail "Grafana after the restore: $(sql_value 'SELECT count(*) FROM computers')"
 else
-    kill "$held" 2>/dev/null; wait "$held" 2>/dev/null || true
+    kill "$held" 2>/dev/null || true; wait "$held" 2>/dev/null || true   # ended already by the restore, as it should
     fail "restore: $(cat restore.txt)"
 fi
 # A second restore: the first one's fallback dropped only now, the database before it kept as wmanager_old; the server

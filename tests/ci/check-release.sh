@@ -12,7 +12,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
-trap 'kill "${tsa_pid:-}" 2>/dev/null; rm -rf "$work"' EXIT
+trap 'kill "${tsa_pid:-}" 2>/dev/null || true; rm -rf "$work"' EXIT
 tag=v0.0.0-ci
 # The clean Ubuntu 24.04 of the token's signing (below), pinned by its digest
 ubuntu=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09

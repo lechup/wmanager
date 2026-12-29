@@ -7,7 +7,7 @@
 set -euo pipefail
 
 work=$(mktemp -d)
-trap 'kill "${tsa_pid:-}" 2>/dev/null; rm -rf "$work"' EXIT
+trap 'kill "${tsa_pid:-}" 2>/dev/null || true; rm -rf "$work"' EXIT
 cd "$(dirname "$0")/../.."
 python3 tests/ci/tsa.py "$work/tsa" & tsa_pid=$!
 
