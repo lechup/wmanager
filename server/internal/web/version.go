@@ -1,11 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"os"
@@ -57,21 +60,16 @@ type ReleaseInfo struct {
 
 // serverRelease reads the agent folder's certificate and version, each once, so that what the page shows of the
 // certificate is of the hash it names: the SHA-256 of its DER (inside a PEM, if one), as wmanager-sign hashes one;
-// an empty version when VERSION isn't a release's tag.
+// no release when the file isn't a certificate (CheckAgentDir says so in the server's log), an empty version when
+// VERSION isn't a release's tag.
 func (s *Server) serverRelease() ReleaseInfo {
 	var info ReleaseInfo
 	if s.AgentDir == "" {
 		return info
 	}
-	if raw, err := os.ReadFile(filepath.Join(s.AgentDir, "release-certificate.cer")); err == nil && len(raw) < 64<<10 {
-		if b, _ := pem.Decode(raw); b != nil && b.Type == "CERTIFICATE" {
-			raw = b.Bytes
-		}
-		h := sha256.Sum256(raw)
-		info.Release = hex.EncodeToString(h[:])
-		if c, err := x509.ParseCertificate(raw); err == nil {
-			info.Subject, info.Until = c.Subject.String(), c.NotAfter
-		}
+	if der, c, err := s.agentCertificate(); err == nil && c != nil {
+		info.Release = verify.CertHash(der)
+		info.Subject, info.Until = c.Subject.String(), c.NotAfter
 	}
 	if v, err := os.ReadFile(filepath.Join(s.AgentDir, "VERSION")); err == nil && len(v) < 100 {
 		if name := strings.TrimSpace(string(v)); verify.CheckVersion(name) == nil {
@@ -79,6 +77,43 @@ func (s *Server) serverRelease() ReleaseInfo {
 		}
 	}
 	return info
+}
+
+// agentCertificate reads the agent folder's release-certificate.cer: its DER, given as DER or as one PEM block with
+// nothing but white space after it, and the certificate it is; nil and no error when the folder has none. Bytes that
+// aren't a certificate are an error, not a release: their hash would be one no certificate has, a state naming it one
+// whose computers take no release.
+func (s *Server) agentCertificate() ([]byte, *x509.Certificate, error) {
+	raw, err := os.ReadFile(filepath.Join(s.AgentDir, "release-certificate.cer"))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil, nil
+	case err != nil:
+		return nil, nil, err
+	case len(raw) >= 64<<10:
+		return nil, nil, errors.New("larger than 64 KiB")
+	}
+	if b, rest := pem.Decode(raw); b != nil {
+		if b.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
+			return nil, nil, errors.New("not one PEM certificate")
+		}
+		raw = b.Bytes
+	}
+	c, err := x509.ParseCertificate(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return raw, c, nil
+}
+
+// CheckAgentDir says, for the server's log at its start, what is wrong with the agent folder's release certificate:
+// nil when there is no folder, no file or a certificate.
+func (s *Server) CheckAgentDir() error {
+	if s.AgentDir == "" {
+		return nil
+	}
+	_, _, err := s.agentCertificate()
+	return err
 }
 
 func (s *Server) versionPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {

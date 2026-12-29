@@ -2494,9 +2494,10 @@ func TestNextStatePage(t *testing.T) {
 	}
 	// With it: its certificate's hash and version, and sent
 	e.panel.AgentDir = t.TempDir()
-	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	cert := testCertificate(t, "wmanager test release")
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), cert, 0o644)
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
-	sum := sha256.Sum256([]byte("a certificate"))
+	sum := sha256.Sum256(cert)
 	owner.get("/c/" + acme + "/state")
 	if !strings.Contains(owner.last, hex.EncodeToString(sum[:])) || !strings.Contains(owner.last, "v1.2.3") ||
 		strings.Contains(owner.last, "names no release certificate") {
@@ -2559,7 +2560,7 @@ func TestStateEditors(t *testing.T) {
 	e := setup(t)
 	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", time.Second
 	e.panel.AgentDir = t.TempDir()
-	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), testCertificate(t, "wmanager test release"), 0o644)
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
 	owner := e.browser()
 	owner.enroll("owner@example.com")
@@ -2984,7 +2985,7 @@ func TestComputersReport(t *testing.T) {
 func TestScriptsEditor(t *testing.T) {
 	e := setup(t)
 	e.panel.AgentDir = t.TempDir()
-	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), testCertificate(t, "wmanager test release"), 0o644)
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
 	owner := e.browser()
 	owner.enroll("owner@example.com")
@@ -3634,6 +3635,42 @@ func testCertificate(t *testing.T, name string) []byte {
 	return cert
 }
 
+// The server's release is the SHA-256 of its certificate's DER, given as DER or PEM; a file that is no certificate (cut
+// short, an error page saved under its name, a PEM with more after its block) is no release.
+func TestServerRelease(t *testing.T) {
+	cert := testCertificate(t, "wmanager test release")
+	sum := sha256.Sum256(cert)
+	want := hex.EncodeToString(sum[:])
+	block := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert})
+	s := &Server{AgentDir: t.TempDir()}
+	if got := s.serverRelease(); got.Release != "" || s.CheckAgentDir() != nil {
+		t.Fatalf("no file: %+v %v", got, s.CheckAgentDir())
+	}
+	for name, c := range map[string]struct {
+		content []byte
+		ok      bool
+	}{
+		"empty":            {nil, false},
+		"text":             {[]byte("<html>Not found</html>"), false},
+		"cut short":        {cert[:len(cert)/2], false},
+		"another PEM":      {pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: cert}), false},
+		"two PEM blocks":   {append(slices.Clone(block), block...), false},
+		"text after":       {append(slices.Clone(block), "and more"...), false},
+		"DER":              {cert, true},
+		"PEM":              {block, true},
+		"PEM, text before": {append([]byte("Certificate:\n    Subject: CN=wmanager test release\n"), block...), true},
+	} {
+		os.WriteFile(filepath.Join(s.AgentDir, "release-certificate.cer"), c.content, 0o644)
+		got, err := s.serverRelease(), s.CheckAgentDir()
+		switch {
+		case c.ok && (got.Release != want || got.Subject != "CN=wmanager test release" || err != nil):
+			t.Errorf("%s: %+v %v", name, got, err)
+		case !c.ok && (got.Release != "" || got.Subject != "" || err == nil):
+			t.Errorf("%s: taken as a release: %+v %v", name, got, err)
+		}
+	}
+}
+
 func TestVersionEditor(t *testing.T) {
 	e := setup(t)
 	serverCert := testCertificate(t, "wmanager test release")
@@ -3772,6 +3809,22 @@ func TestVersionEditor(t *testing.T) {
 	if d := draft(); d.Version.Name != "v2.0.0" {
 		t.Fatalf("%+v", d.Version)
 	}
+	// The agent folder's certificate file not a certificate: no release of the server's, nothing set by its button
+	owner.get(base)
+	useServer = formOfPage(t, owner.last, base+"/release")
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("<html>Not found</html>"), 0o644)
+	if err := e.panel.CheckAgentDir(); err == nil {
+		t.Fatal("a file that is no certificate isn't said")
+	}
+	before := draft()
+	if code, _ := owner.post(base+"/release", useServer); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "The server has no agent of a release") || strings.Contains(owner.last, `name="use"`) {
+		t.Fatalf("the server's release, no certificate: %d\n%.3000s", code, owner.last)
+	}
+	if d := draft(); d.Release != before.Release || d.Version.Name != before.Version.Name {
+		t.Fatalf("set though no certificate: %s %+v", d.Release, d.Version)
+	}
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), serverCert, 0o644)
 	// An agent whose VERSION isn't a release's tag: said, not taken as the state's
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("latest\n"), 0o644)
 	owner.get(base)
