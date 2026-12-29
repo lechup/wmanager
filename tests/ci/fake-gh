@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# CI's stand-in for gh (tests/ci/check-release.sh runs tools/sign-release.sh's draft mode with it as gh): one release,
+# kept in $FAKE_GH_DIR (tag, draft: true or false, assets/), for the commands sign-release.sh runs: release view,
+# download, upload, delete-asset and edit, each with -R owner/name. Someone with the repository's token, played here:
+#   FAKE_GH_SWAP=1    right after the first download of chosen files (-p): the kit's ZIP replaced, two files added
+#   FAKE_GH_TAMPER=1  right after the release is published: the payload's ZIP changed
+# Every call is written to $FAKE_GH_DIR/calls.
+set -euo pipefail
+
+d=${FAKE_GH_DIR:?FAKE_GH_DIR not set}
+echo "gh $*" >> "$d/calls"
+[[ ${1:-} == release && $# -ge 3 ]] || { echo "fake gh: only 'release <command> <tag>' ($*)" >&2; exit 2; }
+sub=$2 tag=$3
+shift 3
+repo= json= dir=. draft= clobber=0 yes=0 pats=() names=()
+while (($#)); do
+    case $1 in
+        -R | --repo) repo=$2; shift 2 ;;
+        --json) json=$2; shift 2 ;;
+        -q | --jq) shift 2 ;;   # the answer below is the one the query asks for
+        -D | --dir) dir=$2; shift 2 ;;
+        -p | --pattern) pats+=("$2"); shift 2 ;;
+        --clobber) clobber=1; shift ;;
+        -y | --yes) yes=1; shift ;;
+        --draft=*) draft=${1#--draft=}; shift ;;
+        -*) echo "fake gh: unknown flag $1" >&2; exit 2 ;;
+        *) names+=("$1"); shift ;;
+    esac
+done
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "fake gh: no -R owner/name" >&2; exit 2; }
+[[ $tag == "$(cat "$d/tag")" ]] || { echo "release not found" >&2; exit 1; }
+case $sub in
+    view)
+        case $json in
+            isDraft) cat "$d/draft" ;;
+            assets) ls -A "$d/assets" ;;
+            url) echo "https://github.com/$repo/releases/tag/$tag" ;;
+            *) echo "fake gh: view --json $json" >&2; exit 2 ;;
+        esac
+        ;;
+    download)
+        mkdir -p "$dir"
+        for f in "$d"/assets/*; do
+            n=${f##*/} take=$((${#pats[@]} == 0))
+            for p in "${pats[@]}"; do
+                # shellcheck disable=SC2053 # a glob, as gh's -p
+                [[ $n == $p ]] && take=1
+            done
+            if ((take)); then
+                [[ ! -e $dir/$n ]] || { echo "fake gh: $dir/$n exists" >&2; exit 1; }
+                cp "$f" "$dir/$n"
+            fi
+        done
+        if ((${#pats[@]})) && [[ ${FAKE_GH_SWAP:-} == 1 && ! -e $d/swapped ]]; then
+            touch "$d/swapped"
+            printf 'a kit nobody signed\n' > "$d/assets/wmanager-server-$tag.zip"
+            printf 'MZ a program nobody reviewed\n' > "$d/assets/wmanager-setup.exe"
+            printf 'notes\n' > "$d/assets/notes.txt"
+        fi
+        ;;
+    upload)
+        ((clobber)) || { echo "fake gh: upload without --clobber" >&2; exit 2; }
+        for f in "${names[@]}"; do cp "$f" "$d/assets/${f##*/}"; done
+        ;;
+    delete-asset)
+        ((yes)) && [[ ${#names[@]} -eq 1 && -e $d/assets/${names[0]} ]] || { echo "fake gh: delete-asset ${names[*]}" >&2; exit 2; }
+        rm "$d/assets/${names[0]}"
+        ;;
+    edit)
+        [[ $draft == true || $draft == false ]] || { echo "fake gh: edit --draft=$draft" >&2; exit 2; }
+        echo "$draft" > "$d/draft"
+        if [[ $draft == false && ${FAKE_GH_TAMPER:-} == 1 ]]; then printf 'x' >> "$d/assets/wmanager-$tag.zip"; fi
+        ;;
+    *) echo "fake gh: release $sub" >&2; exit 2 ;;
+esac

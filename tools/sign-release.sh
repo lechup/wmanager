@@ -4,8 +4,11 @@
 #
 # Usage:
 #   tools/sign-release.sh <tag>                  the draft release CI built for the tag: its unsigned files downloaded,
-#                                                built again here and compared byte for byte, signed, uploaded, and the
-#                                                release published
+#                                                built again here and compared byte for byte, signed; then every file
+#                                                of the release uploaded from here, anything else in the draft deleted,
+#                                                the draft checked to be exactly these files, the release published, and
+#                                                what it then offers downloaded and checked again (not the same: made a
+#                                                draft again)
 #   tools/sign-release.sh <tag> <in> <out>       signs the unsigned files in <in> (tools/build-release.sh's) into
 #                                                <out>, nothing downloaded or published: to look at a release first,
 #                                                and CI's check
@@ -18,6 +21,8 @@
 # this release only, "wmanager test release <tag> (not a publisher's)", which no company should trust.
 # WMANAGER_NEXT_RELEASE_CERT (PEM) names the next release certificate (a new release key): written as
 # next-release-certificate.cer, in SHA256SUMS signed with this key, so wmanager-sign trusts it from then on.
+# The draft is the GitHub repository's of origin (WMANAGER_RELEASE_REPO=owner/name names another), whatever folder
+# this runs in.
 #
 # Writes, besides the files of the release:
 #   wmanager-agent.exe, wmanager-sign.exe   signed with Authenticode
@@ -43,10 +48,17 @@ files=("wmanager-$tag.zip" "wmanager-server-$tag.zip" wmanager-agent.exe wmanage
 
 if [[ $# -eq 1 ]]; then
     command -v gh >/dev/null || die "gh not found"
+    repo=${WMANAGER_RELEASE_REPO:-}
+    if [[ -z $repo ]]; then
+        origin=$(git -C "$root" remote get-url origin) || die "no origin here: name the repository, WMANAGER_RELEASE_REPO=owner/name"
+        repo=$(sed -E 's#^(https://|ssh://)?([^@/]+@)?github\.com[:/]##; s#/$##; s#\.git$##' <<< "$origin")
+    fi
+    [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "not a GitHub repository: '$repo' (WMANAGER_RELEASE_REPO=owner/name)"
     in=$work/ci out=$work/signed
-    gh release view "$tag" --json isDraft -q .isDraft | grep -qx true || die "$tag is not a draft release (CI makes one on the tag)"
-    echo "The draft's files, as CI built them:"
-    gh release download "$tag" -D "$in" -p 'wmanager-*' -p unsigned.sha256
+    gh release view "$tag" -R "$repo" --json isDraft -q .isDraft | grep -qx true ||
+        die "$tag is not a draft release of $repo (CI makes one on the tag)"
+    echo "The draft's files, as CI built them ($repo):"
+    gh release download "$tag" -R "$repo" -D "$in" -p 'wmanager-*' -p unsigned.sha256
     (cd "$in" && sha256sum -c --quiet unsigned.sha256) || die "the draft's files don't match its own unsigned.sha256"
     echo "Built again here, from the tag:"
     git -C "$root" fetch -q --tags origin
@@ -132,10 +144,33 @@ if [[ -n ${pass:-} ]]; then rm -f "$pass"; fi   # the passphrase or PIN no longe
 (cd "$root" && go run ./tools/checkrelease "$out") || die "the signed release doesn't check"
 echo "Signed: $out (the release certificate's SHA-256: $(sha256sum < "$out/release-certificate.cer" | cut -d' ' -f1))"
 
+# The release as GitHub has it, downloaded into $1, is exactly the files signed here, byte for byte
+same_as_signed() {
+    local f
+    gh release download "$tag" -R "$repo" -D "$1" || return 1
+    [[ $(cd "$1" && ls -A | LC_ALL=C sort) == "$(cd "$out" && ls -A | LC_ALL=C sort)" ]] || return 1
+    for f in "$out"/*; do cmp -s "$f" "$1/${f##*/}" || return 1; done
+    (cd "$root" && go run ./tools/checkrelease "$1") > /dev/null
+}
+
 if [[ $# -eq 1 ]]; then
-    gh release upload "$tag" --clobber "$out"/wmanager-agent.exe "$out"/wmanager-sign.exe "$out"/release-certificate.cer \
-        "$out"/SHA256SUMS "$out"/SHA256SUMS.sig "${extra[@]/#/$out/}"
-    gh release delete-asset "$tag" unsigned.sha256 -y
-    gh release edit "$tag" --draft=false
-    echo "Published: $(gh release view "$tag" --json url -q .url)"
+    # Every file of the release from here, the ZIPs and the Linux program too: the draft's could have been replaced
+    # since they were compared (by anyone with the repository's token), and nothing else stays in it
+    (cd "$out" && gh release upload "$tag" -R "$repo" --clobber *)
+    declare -A signed=()
+    for f in "$out"/*; do signed[${f##*/}]=1; done
+    gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' > "$work/assets"
+    while IFS= read -r a; do
+        [[ -z $a || -n ${signed[$a]:-} ]] && continue
+        echo "Deleting $a from the draft: not a file signed here"
+        gh release delete-asset "$tag" "$a" -R "$repo" -y < /dev/null
+    done < "$work/assets"
+    same_as_signed "$work/draft" || die "the draft isn't exactly the files signed here (changed meanwhile?): nothing published"
+    gh release edit "$tag" -R "$repo" --draft=false
+    # What the world now gets, checked as the agent will
+    if ! same_as_signed "$work/published"; then
+        gh release edit "$tag" -R "$repo" --draft=true || true
+        die "the PUBLISHED release isn't the files signed here: made a draft again; look at it before anything else"
+    fi
+    echo "Published: $(gh release view "$tag" -R "$repo" --json url -q .url)"
 fi

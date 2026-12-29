@@ -4,7 +4,8 @@
 # self-signed test certificate): the programs with Authenticode, SHA256SUMS and its signature, which checkrelease
 # refuses once a byte changes; then the self-hosting kit fetching that agent (selfhosted.sh agent, from the release
 # here through file://), and refusing one that doesn't match its SHA256SUMS. Also signed with a key on a token
-# (check-release-token.sh, a SoftHSM one).
+# (check-release-token.sh, a SoftHSM one), and the draft's mode publishing exactly the files signed (a stand-in for
+# gh: tests/ci/fake-gh).
 # Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, unzip, curl)
 set -euo pipefail
 
@@ -149,6 +150,58 @@ if WMANAGER_RELEASE_TEST=1 WMANAGER_NEXT_RELEASE_CERT="$work/given.pem" "$work/r
 else
     fail "the next release certificate: $(cat next.txt)"
 fi
+# The draft's mode (tools/sign-release.sh <tag>) against a stand-in for gh (tests/ci/fake-gh) holding CI's draft, in a
+# clone of a bare origin here (main and the tag on it) whose build-release.sh hands over the build made above (the
+# byte-for-byte comparison is the same)
+signer=$work/signer
+git init -q --bare "$work/origin.git"
+git -C "$work/repo" push -q "$work/origin.git" HEAD:refs/heads/main "refs/tags/$tag"
+git clone -q "$work/origin.git" "$signer"
+cat > "$signer/tools/build-release.sh" <<EOF
+#!/usr/bin/env bash
+# check-release.sh's stand-in: the build made above, of the tag
+set -euo pipefail
+[[ \$1 == "$tag" ]] && mkdir -p "\$2" && cp "$work/unsigned"/* "\$2"/ && echo "Done (the build made above)"
+EOF
+mkdir -p "$work/bin" && cp "$root/tests/ci/fake-gh" "$work/bin/gh"
+release=("wmanager-$tag.zip" "wmanager-server-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64
+    release-certificate.cer SHA256SUMS SHA256SUMS.sig)
+draft() {   # a new draft, as CI makes one
+    rm -rf "$work/gh" && mkdir -p "$work/gh/assets" && cp "$work/unsigned"/* "$work/gh/assets/"
+    echo true > "$work/gh/draft" && echo "$tag" > "$work/gh/tag"
+}
+publish() {
+    PATH="$work/bin:$PATH" FAKE_GH_DIR=$work/gh WMANAGER_RELEASE_REPO=ci/wmanager WMANAGER_RELEASE_TEST=1 \
+        "$signer/tools/sign-release.sh" "$tag"
+}
+names() { (cd "$1" && ls -A | LC_ALL=C sort | tr '\n' ' '); }
+draft
+# Someone with the repository's token swaps the kit's ZIP and adds two files while the maintainer builds and signs
+if FAKE_GH_SWAP=1 publish > publish.txt 2>&1 && [[ -e $work/gh/swapped && $(cat "$work/gh/draft") == false ]] &&
+    cmp -s "$work/gh/assets/wmanager-server-$tag.zip" "$work/unsigned/wmanager-server-$tag.zip" &&
+    [[ $(names "$work/gh/assets") == "$(printf '%s\n' "${release[@]}" | LC_ALL=C sort | tr '\n' ' ')" ]] &&
+    (cd "$root" && go run ./tools/checkrelease "$work/gh/assets") > /dev/null 2>&1; then
+    ok "the draft's mode publishes the files signed here only (a ZIP swapped meanwhile put back, files added deleted)"
+else
+    fail "the draft's mode: $(cat publish.txt) [$(names "$work/gh/assets")]"
+fi
+# The release changed once published: seen, and made a draft again
+draft
+if FAKE_GH_TAMPER=1 publish > tamper.txt 2>&1; then
+    fail "a release changed once published went unseen: $(cat tamper.txt)"
+elif grep -q "the PUBLISHED release isn't the files signed here" tamper.txt && [[ $(cat "$work/gh/draft") == true ]]; then
+    ok "a release changed once published is seen, and made a draft again"
+else
+    fail "a release changed once published: $(cat tamper.txt)"
+fi
+# A release published already isn't signed again
+draft
+echo false > "$work/gh/draft"
+if publish > nodraft.txt 2>&1; then
+    fail "a release that isn't a draft signed: $(cat nodraft.txt)"
+elif grep -q "is not a draft release" nodraft.txt; then ok "only a draft is signed"
+else fail "a release that isn't a draft: $(cat nodraft.txt)"; fi
+
 # Without a key: nothing signed
 WMANAGER_RELEASE_CERT= WMANAGER_RELEASE_KEY= "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$work/nokey" > nokey.txt 2>&1 &&
     fail "signed without a key" || ok "no key, nothing signed"

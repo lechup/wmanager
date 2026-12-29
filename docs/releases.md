@@ -70,9 +70,14 @@ compares on every change (`tests/ci/check-release.sh`).
 
    It downloads the draft's files, builds them again from the tag here and compares them byte for byte (nothing is
    signed when one differs: the build isn't reproducible, or CI built something else). Then it signs the programs
-   with Authenticode, writes `release-certificate.cer`, `SHA256SUMS` and `SHA256SUMS.sig`, checks the result as the
-   agent will (`tools/checkrelease`), uploads them, and publishes the release. The key's passphrase is asked once,
-   never on a command line.
+   with Authenticode, writes `release-certificate.cer`, `SHA256SUMS` and `SHA256SUMS.sig`, and checks the result as
+   the agent will (`tools/checkrelease`). It uploads every file of the release from here, the ZIPs and the Linux
+   program too (the draft's could have been replaced since they were compared, by anyone with the repository's
+   token), deletes anything else in the draft, checks that the draft is exactly these files, and publishes it; then
+   it downloads what the release offers and checks it again, byte for byte and as the agent will: a release that
+   isn't the files signed here is made a draft again, to be looked at. The key's passphrase is asked once, never on
+   a command line. The draft is origin's GitHub repository's (`WMANAGER_RELEASE_REPO=owner/name` names another),
+   wherever the script is started.
 
 `tools/sign-release.sh <tag> <unsigned-folder> <output-folder>` signs files built with `tools/build-release.sh`
 without GitHub, to look at a release first. `WMANAGER_RELEASE_TEST=1` signs with a self-signed test certificate made
