@@ -8,7 +8,9 @@
 //
 //	go run ./tools/edgetitles -edge <version> <Locales folder>
 //
-// The texts are found by their English ones in en-US.pak, as their ids change between Edge's versions.
+// The texts are found by their English ones in en-US.pak, as their ids change between Edge's versions; several ids
+// of one English text are taken only when each language has them the same. A language the file has and the folder
+// hasn't is refused, unless -force.
 package main
 
 import (
@@ -52,6 +54,7 @@ type Locale struct {
 
 func main() {
 	edge := flag.String("edge", "", "the version of Edge the Locales folder is from")
+	force := flag.Bool("force", false, "write it though languages of the file there would go")
 	flag.Parse()
 	if *edge == "" || flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: go run ./tools/edgetitles -edge <version> <Locales folder>")
@@ -59,7 +62,7 @@ func main() {
 	}
 	t, err := read(flag.Arg(0), *edge)
 	if err == nil {
-		err = write(out, t)
+		err = write(out, t, *force)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "edgetitles:", err)
@@ -73,21 +76,19 @@ func read(dir, edge string) (Titles, error) {
 	if err != nil {
 		return Titles{}, err
 	}
-	ids := map[string]uint32{}
+	ids := map[string][]uint32{}
 	for name, text := range english {
-		found := idsOf(en, func(s string) bool { return s == text })
-		if len(found) != 1 {
-			return Titles{}, fmt.Errorf("en-US.pak: %d texts %q, not one", len(found), text)
+		if ids[name] = idsOf(en, func(s string) bool { return s == text }); len(ids[name]) == 0 {
+			return Titles{}, fmt.Errorf("en-US.pak: no text %q", text)
 		}
-		ids[name] = found[0]
 	}
 	more := idsOf(en, func(s string) bool {
 		return strings.HasPrefix(s, "{1, plural,") && strings.Contains(s, "{0} and 1 more page}")
 	})
-	if len(more) != 1 {
-		return Titles{}, fmt.Errorf("en-US.pak: %d texts of \"and N more pages\", not one", len(more))
+	if len(more) == 0 {
+		return Titles{}, errors.New(`en-US.pak: no text of "and N more pages"`)
 	}
-	ids["more"] = more[0]
+	ids["more"] = more
 	files, err := filepath.Glob(filepath.Join(dir, "*.pak"))
 	if err != nil {
 		return Titles{}, err
@@ -102,8 +103,29 @@ func read(dir, edge string) (Titles, error) {
 		if err != nil {
 			return Titles{}, err
 		}
-		l := Locale{Join: res[ids["join"]], Edge: res[ids["edge"]], InPrivate: res[ids["inprivate"]],
-			Guest: res[ids["guest"]], More: res[ids["more"]]}
+		// One English text under several ids: those this language has must be one text in it too
+		text := func(name string) (string, error) {
+			v := ""
+			for _, id := range ids[name] {
+				switch t, ok := res[id]; {
+				case !ok:
+				case v == "":
+					v = t
+				case t != v:
+					return "", fmt.Errorf("%s: the ids %v of %s differ", filepath.Base(f), ids[name], name)
+				}
+			}
+			return v, nil
+		}
+		var l Locale
+		for _, x := range []struct {
+			name string
+			to   *string
+		}{{"join", &l.Join}, {"edge", &l.Edge}, {"inprivate", &l.InPrivate}, {"guest", &l.Guest}, {"more", &l.More}} {
+			if *x.to, err = text(x.name); err != nil {
+				return Titles{}, err
+			}
+		}
 		if err := l.check(); err != nil {
 			return Titles{}, fmt.Errorf("%s: %w", filepath.Base(f), err)
 		}
@@ -143,7 +165,8 @@ func idsOf(res map[uint32]string, want func(string) bool) []uint32 {
 
 // readPak reads a Chromium resource pack of version 5 as Edge writes it: after the version and the encoding (1,
 // UTF-8), its counts of resources and aliases as 32-bit numbers, then each resource's id and offset (32 bits each),
-// one more entry ending the last. Resources that aren't UTF-8 text are left out.
+// one more entry ending the last, then each alias's id and the index of the entry it shares (32 bits each), the
+// resources' data right after them. Resources that aren't UTF-8 text are left out.
 func readPak(path string) (map[uint32]string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -152,12 +175,16 @@ func readPak(path string) (map[uint32]string, error) {
 	if len(b) < 16 || binary.LittleEndian.Uint32(b) != 5 || b[4] != 1 {
 		return nil, fmt.Errorf("%s: not a resource pack of version 5 in UTF-8", path)
 	}
-	n := int(binary.LittleEndian.Uint32(b[8:]))
-	table := 16
-	if n <= 0 || table+8*(n+1) > len(b) {
-		return nil, fmt.Errorf("%s: %d resources don't fit it", path, n)
+	n, na := int(binary.LittleEndian.Uint32(b[8:])), int(binary.LittleEndian.Uint32(b[12:]))
+	const table = 16
+	aliases := table + 8*(n+1)
+	data := aliases + 8*na
+	if n <= 0 || n > len(b)/8 || na < 0 || na > len(b)/8 || data > len(b) ||
+		int(binary.LittleEndian.Uint32(b[table+4:])) != data {
+		return nil, fmt.Errorf("%s: %d resources and %d aliases don't fit it", path, n, na)
 	}
-	res := make(map[uint32]string, n)
+	res := make(map[uint32]string, n+na)
+	texts := make([]string, n)
 	for i := range n {
 		e := b[table+8*i:]
 		id, from, to := binary.LittleEndian.Uint32(e), binary.LittleEndian.Uint32(e[4:]), binary.LittleEndian.Uint32(e[12:])
@@ -165,13 +192,23 @@ func readPak(path string) (map[uint32]string, error) {
 			return nil, fmt.Errorf("%s: resource %d out of the file", path, id)
 		}
 		if v := b[from:to]; utf8.Valid(v) && !bytes.ContainsRune(v, 0) {
-			res[id] = string(v)
+			res[id], texts[i] = string(v), string(v)
+		}
+	}
+	for i := range na {
+		a := b[aliases+8*i:]
+		id, index := binary.LittleEndian.Uint32(a), int(binary.LittleEndian.Uint32(a[4:]))
+		if index >= n {
+			return nil, fmt.Errorf("%s: alias %d of entry %d, out of the table", path, id, index)
+		}
+		if texts[index] != "" {
+			res[id] = texts[index]
 		}
 	}
 	return res, nil
 }
 
-func write(path string, t Titles) error {
+func write(path string, t Titles, force bool) error {
 	b, err := json.MarshalIndent(t, "", " ") // its languages in order, a line each text
 	if err != nil {
 		return err
@@ -179,8 +216,18 @@ func write(path string, t Titles) error {
 	b = append(b, '\n')
 	if old, err := os.ReadFile(path); err == nil {
 		var was Titles
-		if json.Unmarshal(old, &was) == nil && len(t.Locales) < len(was.Locales)*9/10 {
-			return errors.New("more than a tenth of the languages there would go: refused")
+		if err := json.Unmarshal(old, &was); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		var gone []string
+		for name := range was.Locales {
+			if _, ok := t.Locales[name]; !ok {
+				gone = append(gone, name)
+			}
+		}
+		slices.Sort(gone)
+		if len(gone) > 0 && !force {
+			return fmt.Errorf("the languages %s would go: refused (-force writes it)", strings.Join(gone, ", "))
 		}
 	}
 	tmp := path + ".new"

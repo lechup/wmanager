@@ -14,7 +14,8 @@ import (
 
 // The browsers' page titles (docs/v1.5.md, "The browsers' page titles", trial 54): for Edge, Chrome and Firefox only,
 // the foreground window's title with the browser's own suffix taken off, at most 200 characters, never an address.
-// A private window is left out, and so is any window not told to be a normal one: the rule fails closed.
+// A private window is left out, and so is any window not told to be a normal one: the rule fails closed. A title
+// the browser didn't build (no suffix of its own: a tool's window, another browser on its engine) is left out too.
 
 // MaxTitle is the longest page title kept, in characters.
 const MaxTitle = 200
@@ -60,70 +61,86 @@ func PageOf(w Window, chromeTitles bool, edgeProfiles []string) Page {
 	}
 	switch strings.ToLower(baseName(w.Program)) {
 	case Edge:
-		if app, ok := siteApp(id, "MSEdge"); ok {
-			return Page{App: app}
+		if p, ok := browserApp(id, "MSEdge"); ok {
+			return p
 		}
-		if !strings.EqualFold(id, "MSEdge") { // another channel's, an installed web app's: not tried
+		if !strings.EqualFold(id, "MSEdge") { // another channel's: not tried
 			return Page{}
 		}
 		return Page{Title: edgeTitle(w.Title, edgeProfiles)}
 	case Chrome:
-		if app, ok := siteApp(id, "Chrome"); ok {
-			return Page{App: app}
+		if p, ok := browserApp(id, "Chrome"); ok {
+			return p
 		}
 		if !chromeTitles || !strings.EqualFold(id, "Chrome") {
 			return Page{}
 		}
-		return Page{Title: clean(cutProduct(w.Title, "Google Chrome"))}
+		return Page{Title: cutProduct(w.Title, "Google Chrome")}
 	case Firefox:
 		// Its ID is its installation's; a private window's has ";PrivateBrowsingAUMID" added, so any ID with a
 		// part added is left out
 		if strings.Contains(id, ";") {
 			return Page{}
 		}
-		return Page{Title: clean(cutProduct(w.Title, "Mozilla Firefox"))}
+		return Page{Title: cutProduct(w.Title, "Mozilla Firefox")}
 	}
 	return Page{}
 }
 
-// siteApp tells a site opened as an app (--app=<address>) by its AppUserModel ID, the browser's, a dot and the
-// address: its name is the address's host alone (MSEdge.example.net_/ is example.net).
-func siteApp(id, browser string) (string, bool) {
-	prefix, rest, ok := strings.Cut(id, ".")
-	if !ok || !strings.EqualFold(prefix, browser) || rest == "" {
-		return "", false
+// The host of a site opened as an app, as Chromium writes it in the ID ("example.net", a port allowed)
+var appHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$`)
+
+// browserApp tells a window whose AppUserModel ID is the browser's with more after a dot: a site opened as an app
+// (--app=<address>: the browser's, a dot, the address's host, "_" and its path, MSEdge.example.net_/), counted under
+// its host alone; anything else so (another profile's window, an installed web app, not tried) is left out. ok is
+// false for an ID that isn't of this kind.
+func browserApp(id, browser string) (p Page, ok bool) {
+	prefix, rest, found := strings.Cut(id, ".")
+	if !found || !strings.EqualFold(prefix, browser) {
+		return Page{}, false
 	}
-	host := rest
-	if i := strings.IndexByte(host, '/'); i >= 0 {
-		host = host[:i]
+	host, _, found := strings.Cut(rest, "_/")
+	if host = strings.ToLower(host); !found || !appHost.MatchString(host) || len(host) > MaxTitle {
+		return Page{}, true
 	}
-	host = strings.TrimSuffix(host, "_")
-	if host == "" || strings.ContainsFunc(host, func(r rune) bool { return r <= ' ' || r == ';' }) {
-		return "", true // an app, its name not told: counted under the browser alone
-	}
-	return truncate(strings.ToLower(host), MaxTitle), true
+	return Page{App: host}, true
 }
 
-// The separators the browsers put before their names, in each language (a hyphen, an en dash, an em dash, a colon)
+// productSep is the separator a browser puts before its name, in each language (a hyphen, an en dash, an em dash,
+// a colon, a space)
 var productSep = regexp.MustCompile(`\s*(?:[-–—:]|\s)\s*$`)
 
-// cutProduct takes "<sep><product>" off a title's end; a title that is the product's name alone has no page.
+// cutProduct takes "<sep><product>" off a title's end; a title without it the browser didn't build, and a title
+// that is the product's name alone has no page: both give "".
 func cutProduct(title, product string) string {
 	t := strings.TrimSpace(strings.ReplaceAll(title, "\u200b", ""))
-	if strings.EqualFold(t, product) {
-		return ""
-	}
 	cut, ok := strings.CutSuffix(t, product)
 	if !ok {
-		return t
+		return ""
 	}
-	if loc := productSep.FindStringIndex(cut); loc != nil && loc[0] < len(cut) {
-		return cut[:loc[0]]
+	loc := productSep.FindStringIndex(cut)
+	if loc == nil {
+		return ""
 	}
-	return t
+	return clean(cut[:loc[0]])
 }
 
-// clean makes a title fit to keep: control characters out, spaces trimmed, at most MaxTitle characters.
+// An address as a page's title: a page without a title of its own (a PDF, an image, a page loading) shows its
+// address; and a local file's path
+var (
+	addressScheme = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://`)
+	addressBare   = regexp.MustCompile(`(?i)^(?:www\.)?[^\s/]+\.[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$`)
+	addressHost   = regexp.MustCompile(`(?i)^[^\s/]+:\d+(?:[/?#]\S*)?$`)
+	addressPath   = regexp.MustCompile(`(?i)^(?:[a-z]:[\\/]|\\\\|/)`)
+)
+
+func looksLikeAddress(t string) bool {
+	return addressScheme.MatchString(t) || addressBare.MatchString(t) || addressHost.MatchString(t) ||
+		addressPath.MatchString(t)
+}
+
+// clean makes a title fit to keep: control characters out, spaces trimmed, at most MaxTitle characters; an address
+// is left out ("").
 func clean(t string) string {
 	t = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '\u200b' || r == utf8.RuneError {
@@ -131,7 +148,10 @@ func clean(t string) string {
 		}
 		return r
 	}, t)
-	return truncate(strings.TrimSpace(t), MaxTitle)
+	if t = strings.TrimSpace(t); looksLikeAddress(t) {
+		return ""
+	}
+	return truncate(t, MaxTitle)
 }
 
 func truncate(s string, n int) string {
@@ -154,10 +174,12 @@ func baseName(path string) string {
 var edgeTitlesJSON []byte
 
 type edgeTexts struct {
-	suffixes []string         // "<sep>Microsoft Edge", the zero-width space taken out, longest first
-	joins    []string         // the separators before the profile's name
-	marks    []string         // the private and guest marks' "<sep>[...]", longest first
-	more     []*regexp.Regexp // "<page> and N more pages" in each plural form, the page the first group
+	suffixes []string // "<sep>Microsoft Edge", the zero-width space taken out, longest first
+	joins    []string // the separators before the profile's name
+	marks    []string // the private and guest marks' "<sep>[...]", longest first
+	// "<page> and N more pages" in each plural form, the page the first group: more at the title's end (the profile
+	// already taken off), moreAny with any profile after it (its name not known)
+	more, moreAny []*regexp.Regexp
 }
 
 var edgeTitles = loadEdgeTitles()
@@ -193,15 +215,15 @@ func loadEdgeTitles() edgeTexts {
 	longestFirst := func(a, b string) int { return len(b) - len(a) }
 	slices.SortFunc(e.suffixes, longestFirst)
 	slices.SortFunc(e.marks, longestFirst)
-	// After the count, the profile's part may follow: "<join><profile>", whatever the profile's name
 	joins := make([]string, len(e.joins))
 	for i, j := range e.joins {
 		joins[i] = regexp.QuoteMeta(j)
 	}
-	profile := `(?:(?:` + strings.Join(joins, "|") + `).*)?`
+	anyProfile := `(?:(?:` + strings.Join(joins, "|") + `).*)?`
 	for _, form := range slices.Sorted(maps.Keys(forms)) {
-		if re := moreRegexp(form, profile); re != nil {
-			e.more = append(e.more, re)
+		if p := morePattern(form); p != "" {
+			e.more = append(e.more, regexp.MustCompile(`^(.+?)`+p+`$`))
+			e.moreAny = append(e.moreAny, regexp.MustCompile(`^(.+?)`+p+anyProfile+`$`))
 		}
 	}
 	return e
@@ -242,40 +264,52 @@ func pluralForms(icu string) []string {
 	}
 }
 
-// moreRegexp makes a plural form ("{0} i jeszcze # strona") a pattern of a title, its page the first group: the
-// count any number, the form's last word any one (Edge's translations change it between versions: trial 54 saw "i
-// jeszcze 2 strony" where Edge 159 has "strona"), and after it the profile's part (profile, a pattern).
-func moreRegexp(form, profile string) *regexp.Regexp {
+var formCount = regexp.MustCompile(`#|\p{Nd}+`)
+
+// morePattern makes a plural form ("{0} i jeszcze # strona") the pattern of what follows the page: the count any
+// number in any script's digits, and each word after it with its ending free (Edge's translations change an ending
+// between versions: trial 54 saw "i jeszcze 2 strony" where Edge 159 has "strona"), its stem kept so a page's own
+// "and 3 more people" isn't taken for it. "" for a form that has no page first or nothing but a count.
+func morePattern(form string) string {
 	before, after, ok := strings.Cut(form, "{0}")
-	if !ok || before != "" || strings.Contains(after, "{") {
-		return nil // every language has the page first; a form that doesn't is left out
+	if !ok || before != "" || strings.Contains(after, "{") || strings.TrimSpace(after) == "" {
+		return "" // every language has the page first; a form that doesn't is left out
 	}
-	at := regexp.MustCompile(`#|\d+`).FindStringIndex(after)
+	at := formCount.FindStringIndex(after)
 	if at == nil { // one more page in words ("and one more page"): the form as it is
-		if strings.TrimSpace(after) == "" {
-			return nil
-		}
-		return regexp.MustCompile(`^(.+?)` + regexp.QuoteMeta(after) + profile + `$`)
+		return regexp.QuoteMeta(after)
 	}
 	pre, post := after[:at[0]], after[at[1]:]
 	if strings.TrimSpace(pre) == "" && strings.TrimSpace(post) == "" {
-		return nil // a bare number: too easily a page's own
+		return "" // a bare number: too easily a page's own
 	}
-	p := regexp.QuoteMeta(pre) + `\d+`
-	if post != "" {
-		words := strings.Fields(post)
-		lead := post[:len(post)-len(strings.TrimLeft(post, " \u00a0"))]
-		if len(words) > 1 {
-			p += regexp.QuoteMeta(lead+strings.Join(words[:len(words)-1], " ")) + `[\s\x{00a0}\x{202f}]+\S+`
-		} else {
-			p += regexp.QuoteMeta(lead) + `\S+`
+	p := regexp.QuoteMeta(pre) + `\p{Nd}+`
+	for post != "" {
+		space := len(post) - len(strings.TrimLeft(post, " \u00a0\u202f"))
+		if space > 0 {
+			p += `[\s\x{00a0}\x{202f}]+`
+			post = post[space:]
+			continue
 		}
+		word := post
+		if i := strings.IndexAny(post, " \u00a0\u202f"); i >= 0 {
+			word, post = post[:i], post[i:]
+		} else {
+			post = ""
+		}
+		p += wordPattern(word)
 	}
-	re, err := regexp.Compile(`^(.+?)` + p + profile + `$`)
-	if err != nil {
-		return nil
+	return p
+}
+
+// wordPattern is a word with its last two letters free (any up to four in their place): "strona" also matches
+// "strony" and "stron", "pages" "page".
+func wordPattern(w string) string {
+	r := []rune(w)
+	if len(r) <= 2 {
+		return regexp.QuoteMeta(w)
 	}
-	return re
+	return regexp.QuoteMeta(string(r[:len(r)-2])) + `[^\s\x{00a0}\x{202f}]{0,4}`
 }
 
 // edgeTitle is an Edge window's page title: its suffix off, a private or guest window left out ("").
@@ -299,22 +333,26 @@ func edgeTitle(title string, profiles []string) string {
 	if strings.HasSuffix(t, "]") { // a mark in square brackets no language listed has: left out
 		return ""
 	}
-	for _, re := range edgeTitles.more { // the count of the other tabs, and the profile after it
-		if m := re.FindStringSubmatch(t); m != nil {
-			return clean(m[1])
-		}
-	}
-profiles: // one tab: the profile's name alone, when it is one of the account's profiles
+	// The profile's name, one of the account's: taken off, then the count of the other tabs at the end
 	for _, p := range profiles {
 		if p = strings.TrimSpace(p); p == "" {
 			continue
 		}
 		for _, j := range edgeTitles.joins {
 			if rest, ok := strings.CutSuffix(t, j+p); ok && rest != "" {
-				t = rest
-				break profiles
+				return clean(cutMore(rest, edgeTitles.more))
 			}
 		}
 	}
-	return clean(t)
+	// Its name not known: the count of the other tabs with whatever profile after it
+	return clean(cutMore(t, edgeTitles.moreAny))
+}
+
+func cutMore(t string, res []*regexp.Regexp) string {
+	for _, re := range res {
+		if m := re.FindStringSubmatch(t); m != nil {
+			return m[1]
+		}
+	}
+	return t
 }

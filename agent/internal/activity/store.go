@@ -38,8 +38,21 @@ func (st Store) Save(date string, days []Day) error {
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return err
 	}
+	// Written whole to disk before it takes the date's name: a power cut leaves the old file or the new one
 	tmp := st.path(date) + ".new"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, st.path(date))
@@ -86,6 +99,7 @@ func (st Store) Dates() ([]string, error) {
 }
 
 // Prune removes the dates older than KeepDays before today (the computer's date), and what a write cut short left.
+// A date after today stays: the clock may be the one that is wrong, and the days are sent and removed (part 44c).
 func (st Store) Prune(today string) error {
 	t, err := time.Parse(time.DateOnly, today)
 	if err != nil {

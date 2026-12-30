@@ -62,6 +62,11 @@ type Gatherer struct {
 	mu   sync.Mutex
 	days map[dayKey]*day
 	last map[uint32]taken // each session's last sample taken
+	// each employee's end of the time last counted active, by the wall clock: one employee's sessions together count
+	// no more than the time that passed
+	counted map[string]time.Time
+	// elapsed is the time that passed from one sample to the next: the monotonic clock's (Time.Sub); the tests' own
+	elapsed func(from, to time.Time) time.Duration
 }
 
 type dayKey struct{ date, employee string }
@@ -83,29 +88,42 @@ type taken struct {
 
 // NewGatherer sums by the days of loc (the computer's own zone, time.Local).
 func NewGatherer(loc *time.Location) *Gatherer {
-	return &Gatherer{loc: loc, days: map[dayKey]*day{}, last: map[uint32]taken{}}
+	return &Gatherer{loc: loc, days: map[dayKey]*day{}, last: map[uint32]taken{}, counted: map[string]time.Time{},
+		elapsed: func(from, to time.Time) time.Duration { return to.Sub(from) }}
 }
 
-// Take adds a sample of a session of an employee's, made at at; locked is the service's own knowledge of the
-// session's lock. It counts the time since the session's last sample taken, at most Step, for the sample's program
-// and page when the sample is active. A sample under MinGap after the last taken is dropped (false): the helper may
-// not send more often than every 5 seconds, and feeding it faster gains nothing.
+// Take adds a sample of a session of an employee's, made at at (time.Now(), its monotonic reading kept); locked is
+// the service's own knowledge of the session's lock. It counts the time since the session's last sample taken, at
+// most Step, for the sample's program and page when the sample is active. A sample under MinGap after the last taken
+// is dropped (false): the helper may not send more often than every 5 seconds, and feeding it faster gains nothing.
+// The time that passed is the monotonic clock's, so a wall clock set forward or back counts no more; the hours it
+// goes to are the wall clock's. One employee's sessions together count no more than the time that passed.
 func (g *Gatherer) Take(session uint32, employee string, locked bool, at time.Time, s Sample) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	prev, ok := g.last[session]
-	if ok && prev.employee == employee && at.Sub(prev.at) < MinGap {
-		return false
+	same := ok && prev.employee == employee
+	var passed time.Duration
+	if same {
+		if passed = g.elapsed(prev.at, at); passed >= 0 && passed < MinGap {
+			return false
+		}
 	}
 	g.last[session] = taken{employee, at}
-	if !ok || prev.employee != employee || !at.After(prev.at) || !s.Active(locked) {
-		return true // the first of a session counts no time before it
+	if !same || passed < 0 || !s.Active(locked) {
+		return true // the first of a session, or after a clock set back without a monotonic reading: no time before it
 	}
-	from := prev.at
-	if at.Sub(from) > Step {
-		from = at.Add(-Step)
+	to := at.Round(0) // the wall clock alone
+	from := to.Add(-min(passed, Step))
+	if c, ok := g.counted[employee]; ok && c.After(from) {
+		if c.Sub(to) > 2*Step { // counted ahead of the wall clock: it was set back
+			delete(g.counted, employee)
+		} else if from = c; !from.Before(to) {
+			return true // another session of theirs counted this time already
+		}
 	}
-	g.split(employee, from, at, func(d *day, hour int, ms int64) {
+	g.counted[employee] = to
+	g.split(employee, from, to, func(d *day, hour int, ms int64) {
 		d.ActiveMs += ms
 		d.HoursMs[hour] += ms
 		d.addProgram(programKey{s.Program, s.Kind, s.App}, s.Name, ms)
@@ -123,14 +141,19 @@ func (g *Gatherer) Ended(session uint32) {
 	delete(g.last, session)
 }
 
-// NotGathered adds the time from from to to of an employee's session that had no helper in it.
-func (g *Gatherer) NotGathered(employee string, from, to time.Time) {
-	if !to.After(from) {
+// MaxNotGathered is the most one call of NotGathered counts.
+const MaxNotGathered = time.Hour
+
+// NotGathered adds the time passed before at (the monotonic clock's, at most MaxNotGathered) of an employee's session
+// that had no helper in it.
+func (g *Gatherer) NotGathered(employee string, at time.Time, passed time.Duration) {
+	if passed <= 0 {
 		return
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.split(employee, from, to, func(d *day, _ int, ms int64) { d.NotGathered += ms })
+	to := at.Round(0)
+	g.split(employee, to.Add(-min(passed, MaxNotGathered)), to, func(d *day, _ int, ms int64) { d.NotGathered += ms })
 }
 
 // split hands each hour of the computer's clock from from to to its part, in milliseconds.

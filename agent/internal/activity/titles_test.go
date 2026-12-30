@@ -2,6 +2,7 @@ package activity
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,31 @@ func TestPageOf(t *testing.T) {
 		{"another program", Window{`C:\Windows\notepad.exe`, "list.txt - Notepad", "Microsoft.WindowsNotepad"}, true, nil, Page{}},
 		{"a long title", Window{firefoxExe, strings.Repeat("ż", 300) + " — Mozilla Firefox", ff}, false, nil, Page{Title: strings.Repeat("ż", MaxTitle)}},
 		{"control characters", Window{firefoxExe, "a\tb\x00c — Mozilla Firefox", ff}, false, nil, Page{Title: "abc"}},
+		// Titles the browser didn't build: left out (the review of #300)
+		{"firefox private, its own ID", Window{firefoxExe, "Example — Mozilla Firefox Private Browsing", ff}, false, nil, Page{}},
+		{"tor browser", Window{firefoxExe, "Secret — Tor Browser", ff}, false, nil, Page{}},
+		{"firefox's devtools", Window{firefoxExe, "Developer Tools — Example — https://example.net/a?token=1", ff}, false, nil, Page{}},
+		{"chrome's devtools", Window{chromeExe, "DevTools - example.net/a?token=1", "Chrome"}, true, nil, Page{}},
+		{"firefox alone", Window{firefoxExe, "Mozilla Firefox", ff}, false, nil, Page{}},
+		// An address as a title
+		{"chrome, a page without a title", Window{chromeExe, "example.net/a?token=1 - Google Chrome", "Chrome"}, true, nil, Page{}},
+		{"edge, a pdf", Window{edgeExe, "https://example.net/r.pdf — Profil 1 — Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Profil 1"}, Page{}},
+		{"firefox, a host and port", Window{firefoxExe, "localhost:8080/admin — Mozilla Firefox", ff}, false, nil, Page{}},
+		{"firefox, a local file", Window{firefoxExe, `C:\Users\jan\umowa.pdf — Mozilla Firefox`, ff}, false, nil, Page{}},
+		{"a title with a dot kept", Window{firefoxExe, "Go 1.27 is released — Mozilla Firefox", ff}, false, nil, Page{Title: "Go 1.27 is released"}},
+		// The browser's ID with more after it: only a site as an app's form
+		{"edge's second profile", Window{edgeExe, "Pricing - Microsoft" + zw + " Edge", "MSEdge.UserData.Profile1"}, false, nil, Page{}},
+		{"chrome's second profile", Window{chromeExe, "Pricing - Google Chrome", "Chrome.UserData.Profile1"}, true, nil, Page{}},
+		{"an installed web app", Window{edgeExe, "Outlook", "MSEdge._crx_abcdefghijklmnop"}, false, nil, Page{}},
+		{"an app's path in its name", Window{edgeExe, "x", "MSEdge.example.net__secret_path"}, false, nil, Page{}},
+		{"an app's address with a user", Window{edgeExe, "x", "MSEdge.user:pw@example.net_/"}, false, nil, Page{}},
+		{"an app with a port", Window{chromeExe, "x", "Chrome.intranet.example:8443_/"}, false, nil, Page{App: "intranet.example:8443"}},
+		// The count's words: a page's own "and 3 more people" kept
+		{"edge, a page's own count", Window{edgeExe, "Kowalski i jeszcze 3 osoby - Facebook i jeszcze 2 strona — Profil 1 — Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Profil 1"}, Page{Title: "Kowalski i jeszcze 3 osoby - Facebook"}},
+		{"edge, a page's own count, one tab", Window{edgeExe, "Kowalski i jeszcze 3 osoby - Facebook — Profil 1 — Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Profil 1"}, Page{Title: "Kowalski i jeszcze 3 osoby - Facebook"}},
+		{"edge in English, a page's own count", Window{edgeExe, "Top 10 and 5 more things - Personal - Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Personal"}, Page{Title: "Top 10 and 5 more things"}},
+		// Digits of another script: Persian's
+		{"edge in Persian", Window{edgeExe, "قیمت و ۷ صفحه دیگر - Work - Microsoft" + zw + " Edge", "MSEdge"}, false, nil, Page{Title: "قیمت"}},
 	} {
 		if got := PageOf(c.w, c.chrome, c.profiles); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
@@ -84,6 +110,11 @@ func TestEdgeTitlesEveryLanguage(t *testing.T) {
 			title := strings.Replace(mark, "$1", "Pricing", 1) + suffix
 			if got := PageOf(Window{edgeExe, title, "MSEdge"}, false, nil); got != (Page{}) {
 				t.Errorf("%s: the private %q gave %+v", loc, title, got)
+			}
+			// each mark in the list itself, not only by the square brackets' rule
+			m := strings.ReplaceAll(strings.TrimPrefix(mark, "$1"), zw, "")
+			if !slices.Contains(edgeTitles.marks, m) {
+				t.Errorf("%s: the mark %q not in the list", loc, m)
 			}
 		}
 	}

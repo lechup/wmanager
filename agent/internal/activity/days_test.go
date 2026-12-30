@@ -176,7 +176,10 @@ func TestNotGatheredAndRestore(t *testing.T) {
 	loc := warsaw(t)
 	g := NewGatherer(loc)
 	at := time.Date(2027, 3, 1, 9, 0, 0, 0, loc)
-	g.NotGathered(emp, at, at.Add(90*time.Second))
+	g.NotGathered(emp, at.Add(90*time.Second), 90*time.Second)
+	g.NotGathered(emp, at, -time.Second) // nothing
+	g.NotGathered(emp, at, 48*time.Hour) // at most an hour
+	g.NotGathered(emp, at, -time.Second)
 	g.Take(1, emp, false, at, notepad)
 	g.Take(1, emp, false, at.Add(Step), Sample{Idle: 1, Program: edgeExe, Title: "Example Domain"})
 	days := g.Days("2027-03-01")
@@ -184,7 +187,7 @@ func TestNotGatheredAndRestore(t *testing.T) {
 	h.Restore(days)
 	h.Restore(days) // added to what is there
 	d := h.Days("2027-03-01")[0]
-	if d.NotGathered != 180000 || d.ActiveMs != 10000 || d.Titles[0].Ms != 10000 || d.Programs[0].Ms != 10000 {
+	if d.NotGathered != 2*(90000+3600000) || d.ActiveMs != 10000 || d.Titles[0].Ms != 10000 || d.Programs[0].Ms != 10000 {
 		t.Fatalf("%+v", d)
 	}
 	h.Forget("2027-03-02")
@@ -231,5 +234,61 @@ func TestStore(t *testing.T) {
 	}
 	if dates, _ := st.Dates(); fmt.Sprint(dates) != "[2027-03-01]" {
 		t.Fatalf("after the prune: %v", dates)
+	}
+}
+
+// The wall clock stepped while the monotonic one ran on (w32time after a dead battery, a machine resumed): the time
+// that passed is the monotonic clock's, the hours the wall clock's
+func TestTakeClockSteps(t *testing.T) {
+	loc := warsaw(t)
+	g := NewGatherer(loc)
+	g.elapsed = func(_, _ time.Time) time.Duration { return Step } // 5 s by the monotonic clock
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, loc)
+	g.Take(1, emp, false, at, notepad)
+	g.Take(1, emp, false, at.Add(3*time.Hour), notepad) // the wall clock 3 hours on
+	d := g.Days("2027-03-01")
+	if len(d) != 1 || d[0].ActiveMs != Step.Milliseconds() || d[0].HoursMs[11] != Step.Milliseconds() {
+		t.Fatalf("across a clock set 3 hours on: %+v", d)
+	}
+	// Set back an hour (no monotonic reading): the samples go on being taken, counting from then on
+	g = NewGatherer(loc)
+	g.Take(1, emp, false, at, notepad)
+	back := at.Add(-time.Hour)
+	taken := 0
+	for i := 1; i <= 12; i++ {
+		if g.Take(1, emp, false, back.Add(time.Duration(i)*Step), notepad) {
+			taken++
+		}
+	}
+	if d := g.Days("2027-03-01"); taken != 12 || d[0].ActiveMs != 11*Step.Milliseconds() {
+		t.Fatalf("after the clock set back: %d taken, %+v", taken, d)
+	}
+}
+
+// One employee's two sessions with a helper each count no more than the time that passed
+func TestTakeOneEmployeeTwoSessions(t *testing.T) {
+	loc := warsaw(t)
+	g := NewGatherer(loc)
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, loc)
+	for i := 0; i <= 12; i++ {
+		g.Take(1, emp, false, at.Add(time.Duration(i)*Step), notepad)
+		g.Take(2, emp, false, at.Add(time.Duration(i)*Step+time.Second), notepad)
+	}
+	if got := g.Days("2027-03-01")[0].ActiveMs; got > 61000 {
+		t.Fatalf("%d ms in a minute and a second", got)
+	}
+}
+
+// The night the clocks go back (03:00 is 02:00 again): the repeated hour counts in hour 2
+func TestSplitAutumn(t *testing.T) {
+	loc := warsaw(t)
+	g := NewGatherer(loc)
+	at := time.Date(2027, 10, 31, 1, 0, 0, 0, time.UTC) // 02:00 CET, the second 02:00 by the clock
+	g.Take(1, emp, false, at.Add(-Step), notepad)
+	g.Take(1, emp, false, at, notepad)
+	g.Take(1, emp, false, at.Add(Step), notepad)
+	d := g.Days("2027-10-31")[0]
+	if d.ActiveMs != 10000 || d.HoursMs[2] != 10000 {
+		t.Fatalf("%+v", d.HoursMs)
 	}
 }

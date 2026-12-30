@@ -11,8 +11,10 @@ import (
 )
 
 // pak writes a resource pack as Edge does: version 5, UTF-8, the counts as 32-bit numbers, each entry an id and an
-// offset of 32 bits, one more entry ending the last.
-func pak(t *testing.T, path string, res map[uint32]string) {
+// offset of 32 bits, one more entry ending the last, then the aliases (an id and the index of an entry).
+func pak(t *testing.T, path string, res map[uint32]string) { pakAliases(t, path, res, nil) }
+
+func pakAliases(t *testing.T, path string, res map[uint32]string, aliases map[uint32]uint32) {
 	t.Helper()
 	ids := make([]uint32, 0, len(res))
 	for id := range res {
@@ -25,11 +27,24 @@ func pak(t *testing.T, path string, res map[uint32]string) {
 			}
 		}
 	}
-	head := 16 + 8*(len(ids)+1)
+	head := 16 + 8*(len(ids)+1) + 8*len(aliases)
 	b := make([]byte, head)
 	binary.LittleEndian.PutUint32(b, 5)
 	b[4] = 1
 	binary.LittleEndian.PutUint32(b[8:], uint32(len(ids)))
+	binary.LittleEndian.PutUint32(b[12:], uint32(len(aliases)))
+	at := 16 + 8*(len(ids)+1)
+	for alias, target := range aliases {
+		index := -1
+		for i, id := range ids {
+			if id == target {
+				index = i
+			}
+		}
+		binary.LittleEndian.PutUint32(b[at:], alias)
+		binary.LittleEndian.PutUint32(b[at+4:], uint32(index))
+		at += 8
+	}
 	off := head
 	var data []byte
 	for i, id := range ids {
@@ -106,6 +121,12 @@ func TestReadPakRefusesOtherFiles(t *testing.T) {
 	if _, err := readPak(p); err == nil {
 		t.Error("more resources than the file holds taken")
 	}
+	binary.LittleEndian.PutUint32(b[8:], 1)
+	binary.LittleEndian.PutUint32(b[12:], 0xffffffff)
+	os.WriteFile(p, b, 0o644)
+	if _, err := readPak(p); err == nil {
+		t.Error("more aliases than the file holds taken")
+	}
 }
 
 func TestWriteRefusesLosingLanguages(t *testing.T) {
@@ -114,16 +135,47 @@ func TestWriteRefusesLosingLanguages(t *testing.T) {
 	for i := range 50 {
 		big.Locales[fmt.Sprint(i)] = Locale{Join: "$1 - $2"}
 	}
-	if err := write(p, big); err != nil {
+	if err := write(p, big, false); err != nil {
 		t.Fatal(err)
 	}
-	small := Titles{Edge: "2", Locales: map[string]Locale{"a": {}}}
-	if err := write(p, small); err == nil {
-		t.Fatal("49 of 50 languages lost: written")
+	less := Titles{Edge: "2", Locales: map[string]Locale{}}
+	for i := range 49 {
+		less.Locales[fmt.Sprint(i)] = Locale{Join: "$1 - $2"}
+	}
+	if err := write(p, less, false); err == nil || !strings.Contains(err.Error(), "the languages 49 would go") {
+		t.Fatalf("one language lost: %v", err)
 	}
 	b, _ := os.ReadFile(p)
 	var was Titles
 	if json.Unmarshal(b, &was) != nil || was.Edge != "1" {
 		t.Fatalf("the file changed: %s", b)
+	}
+	if err := write(p, less, true); err != nil {
+		t.Fatalf("-force: %v", err)
+	}
+}
+
+// A text stored as an alias of another entry is read; an English text under two ids is taken only when each
+// language has them the same
+func TestAliases(t *testing.T) {
+	dir := locales(t, 40)
+	en := map[uint32]string{253: "$1 - $2", 254: "$1 - Microsoft\u200b Edge", 1195: "$1 - [InPrivate]",
+		1196: "$1 - [Guest]", 1194: "{1, plural,\n =1 {{0} and 1 more page}\n other {{0} and # more pages}}"}
+	pakAliases(t, filepath.Join(dir, "en-US.pak"), en, map[uint32]uint32{3000: 253}) // 3000 is "$1 - $2" too
+	pl := map[uint32]string{253: "$1 — $2", 254: "$1 — Microsoft\u200b Edge", 1195: "$1 — [InPrivate]",
+		1196: "$1 — [Gość]", 1194: "{1, plural,\n other {{0} i jeszcze # strona}}"}
+	pakAliases(t, filepath.Join(dir, "pl.pak"), pl, map[uint32]uint32{3000: 253})
+	ti, err := read(dir, "1")
+	if err != nil || ti.Locales["pl"].Join != "$1 — $2" {
+		t.Fatalf("%v %+v", err, ti.Locales["pl"])
+	}
+	pl[3000] = "$1 / $2" // the same English text, another Polish one
+	pak(t, filepath.Join(dir, "pl.pak"), pl)
+	if _, err := read(dir, "1"); err == nil || !strings.Contains(err.Error(), "differ") {
+		t.Fatalf("two Polish texts of one English: %v", err)
+	}
+	res, err := readPak(filepath.Join(dir, "en-US.pak"))
+	if err != nil || res[3000] != "$1 - $2" {
+		t.Fatalf("the alias: %q %v", res[3000], err)
 	}
 }
