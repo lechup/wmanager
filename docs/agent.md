@@ -1703,16 +1703,30 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
   service's own (one to be kept is turned on before gathering starts, then left as it is); a print in the moment
   between the read and the clear is gone uncounted, the next read giving it as lost; uninstalling clears the log with
   the prints not read yet.
+- **Power and battery,** the computer's rather than a person's, in a row of its own per day (its `employee` empty):
+  - **Sleeps:** the System log's Power-Troubleshooter events 1 after their bookmark (a return from sleep, or from
+    hibernation when its state is S4), counted on their wake's day; their time asleep, its part in a period gathering
+    was on, on the days it falls on.
+  - **Active time, on the mains and on battery:** Windows' battery report (`powercfg /batteryreport /xml`, written in
+    the activity's folder and removed once read), hourly while gathering is on and once more after a period's end:
+    its recent usage's active stretches (each from its time for its length, in 100 ns, up to the report's), their
+    part in a period, on the days they fall on; each date keeps the end of the stretches it counted, so a stretch
+    read again in a later report, longer, counts only what is new. A report that fails three times after a period's
+    end is left.
+  - **The batteries:** as the day's last report gives them, each its id (its maker's model), its capacity as designed
+    and at full charge (mWh), its cycles; none on a computer without a battery.
+  - ([trial 69](trials.md#trial-69-power-a-hibernation-and-the-battery-report-v15-44b-3)). The report's "suspended"
+    stretches are the computer's off time as well as its sleeps, so they aren't counted: sleeps come from the events.
 - **Windows' settings:** while gathering is on, the audit of process creation (its subcategory by its GUID) is on,
   the PrintService's operational log on, and the Security log at least 192 MB (196,608 KB, Microsoft's security baselines'), set again at each read where a
   policy set them back. The first time it sets them, the service keeps them as it found them, before it sets
   anything; once gathering stops, it sets back what is still as it set it (another's change since stays), and the
   agent's uninstall does the same (`SetBackSources`, part 44e)
   ([trial 67](trials.md#trial-67-the-programs-started-and-the-audit-set-back-v15-44b-1)).
-- **Kept:** `activity\sources.json`: the periods, each log's bookmark, the settings as found (when they can't be
-  kept, nothing is set), the service's own clears of the print log (those of the last 60 days). The days' sums are
-  kept before the bookmark after them, each day with the newest record of each log counted into it, so an event read
-  again after a stop between the two isn't counted twice.
+- **Kept:** `activity\sources.json`: the periods, each log's bookmark (System's too, for the sleeps), the settings as
+  found (when they can't be kept, nothing is set), the service's own clears of the print log (those of the last 60
+  days). The days' sums are kept before the bookmark after them, each day with the newest record of each log counted
+  into it, so an event read again after a stop between the two isn't counted twice.
 - **The state's changes:** gathering turned on or off is read at once (`CueSources`, part 44e), not at the next read.
 
 ```mermaid

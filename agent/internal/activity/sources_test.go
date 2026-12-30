@@ -464,6 +464,9 @@ func TestClip(t *testing.T) {
 	if got := p.Clip(at.Add(30*time.Minute), at.Add(90*time.Minute)); !slices.Equal(got, []Period{{From: at.Add(30 * time.Minute), To: at.Add(time.Hour)}}) {
 		t.Fatal(got)
 	}
+	if got := p.Clip(at.Add(10*time.Minute), at.Add(20*time.Minute)); !slices.Equal(got, []Period{{From: at.Add(10 * time.Minute), To: at.Add(20 * time.Minute)}}) {
+		t.Fatal(got) // within a closed period: up to its own end
+	}
 	if got := p.Clip(at.Add(time.Hour), at.Add(2*time.Hour)); len(got) != 0 {
 		t.Fatal(got)
 	}
@@ -478,6 +481,7 @@ func TestPowerDays(t *testing.T) {
 	g.Slept(mid.Add(2*time.Hour), []Period{{From: mid.Add(-time.Hour), To: mid.Add(2 * time.Hour)}}, false, SystemLog, 10) // read again
 	g.Slept(mid.Add(5*time.Hour), []Period{{From: mid.Add(4 * time.Hour), To: mid.Add(4*time.Hour + 30*time.Minute)},
 		{From: mid.Add(4*time.Hour + 40*time.Minute), To: mid.Add(5 * time.Hour)}}, true, SystemLog, 11) // two spans gathered
+	g.Slept(mid.Add(6*time.Hour), nil, true, SystemLog, 12) // none of it gathered
 	power := func(date string) Power {
 		for _, d := range g.Days(date) {
 			if d.Employee == Computer && d.Power != nil {
@@ -489,7 +493,7 @@ func TestPowerDays(t *testing.T) {
 	if p := power("2027-03-01"); p.Sleeps != 0 || p.SleptMs != time.Hour.Milliseconds() {
 		t.Fatalf("%+v", p)
 	}
-	if p := power("2027-03-02"); p.Sleeps != 1 || p.Hibernations != 1 || p.SleptMs != (2*time.Hour+50*time.Minute).Milliseconds() {
+	if p := power("2027-03-02"); p.Sleeps != 1 || p.Hibernations != 2 || p.SleptMs != (2*time.Hour+50*time.Minute).Milliseconds() {
 		t.Fatalf("%+v", p)
 	}
 	// A sleep read again after the wake's day was kept but not the day before: the day before counts it, once
@@ -524,7 +528,9 @@ func TestPowerDays(t *testing.T) {
 	k.Restore(g.Days("2027-03-02"))
 	k.Powered(mid.Add(8*time.Hour), mid.Add(9*time.Hour+40*time.Minute), false)
 	k.Slept(mid.Add(5*time.Hour), []Period{{From: mid.Add(4 * time.Hour), To: mid.Add(5 * time.Hour)}}, true, SystemLog, 11)
-	if d := k.Days("2027-03-02"); len(d) != 1 || d[0].Power.Batteries == nil || d[0].Power.OnMainsMs != (70*time.Minute).Milliseconds() || d[0].Power.Hibernations != 1 {
+	if d := k.Days("2027-03-02"); len(d) != 1 || d[0].Power.Batteries == nil || d[0].Power.OnMainsMs != (70*time.Minute).Milliseconds() ||
+		d[0].Power.Hibernations != 2 || d[0].Power.Sleeps != 1 || d[0].Power.SleptMs != (2*time.Hour+50*time.Minute).Milliseconds() ||
+		d[0].Power.OnBatteryMs != (30*time.Minute).Milliseconds() {
 		t.Fatalf("%+v", d[0].Power)
 	}
 }
