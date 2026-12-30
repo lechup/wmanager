@@ -75,7 +75,8 @@ service keeping every snapshot; when it can't be reached the build stops (no fal
    only the job that makes the draft can write, and it runs nothing of the tag's but the files built. The workflows'
    actions are named by their commit, not by a tag that could be moved; Dependabot proposes their updates, and those
    of the images and Go modules, as pull requests (`.github/dependabot.yml`): a week's minor and patch updates of
-   each kind together, merged once CI passes, a major version alone, for the owner to decide.
+   each kind together, merged once CI passes; a major version alone, for the owner to decide; golang alone, as it
+   needs `tools/release-image` moved with it.
 
 2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl, and ssh-keygen of OpenSSH 8.2 or
    later, for the tag's signature):
