@@ -1,0 +1,305 @@
+package activity
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The day's sums (docs/v1.5.md, "How it reaches the server"): for each person and day on the computer, the active
+// time, per hour of the day, per foreground program and per browser's page title; and the time a session of theirs
+// had no helper in it, "not gathered". No sample is kept, no time of day finer than an hour.
+
+// The limits of a day's sums, per person: the different page titles and programs kept; beyond them, "other"
+const (
+	MaxTitles   = 500
+	MaxPrograms = 500
+)
+
+// The pace of the samples: one is taken when at least MinGap after the last taken, and counts for the time since it,
+// at most Step
+const (
+	Step   = 5 * time.Second
+	MinGap = 4 * time.Second
+)
+
+// Day is a person's day on the computer, its times in milliseconds.
+type Day struct {
+	Date     string `json:"date"`     // the computer's day, YYYY-MM-DD
+	Employee string `json:"employee"` // the employee's id on the company's list
+	ActiveMs int64  `json:"active_ms"`
+	// HoursMs is the active time in each hour of the day by the computer's clock (a day of 25 hours counts its
+	// repeated hour twice in one)
+	HoursMs       [24]int64     `json:"hours_ms"`
+	Programs      []ProgramTime `json:"programs"`
+	OtherPrograms int64         `json:"other_programs_ms"` // past MaxPrograms
+	Titles        []TitleTime   `json:"titles"`
+	OtherTitles   int64         `json:"other_titles_ms"` // past MaxTitles
+	NotGathered   int64         `json:"not_gathered_ms"` // a session of theirs without a helper in it
+}
+
+// ProgramTime is the active time with a program in the foreground.
+type ProgramTime struct {
+	Program string `json:"program"` // its path, the profile's folder written %USERPROFILE%
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // Sample's kinds
+	App     string `json:"app"`  // a site opened as an app, in Program the browser
+	Ms      int64  `json:"ms"`
+}
+
+// TitleTime is the active time with a browser's page in the foreground.
+type TitleTime struct {
+	Browser string `json:"browser"` // the browser's file name
+	Title   string `json:"title"`
+	Ms      int64  `json:"ms"`
+}
+
+// Gatherer sums the samples of the employees' sessions into their days. Safe for use by more than one goroutine.
+type Gatherer struct {
+	loc  *time.Location
+	mu   sync.Mutex
+	days map[dayKey]*day
+	last map[uint32]taken // each session's last sample taken
+	// each employee's end of the time last counted active, by the wall clock: one employee's sessions together count
+	// no more than the time that passed
+	counted map[string]time.Time
+	// elapsed is the time that passed from one sample to the next: the monotonic clock's (Time.Sub); the tests' own
+	elapsed func(from, to time.Time) time.Duration
+}
+
+type dayKey struct{ date, employee string }
+
+type programKey struct{ program, kind, app string }
+
+type titleKey struct{ browser, title string }
+
+type day struct {
+	Day
+	programs map[programKey]*ProgramTime
+	titles   map[titleKey]int64
+}
+
+type taken struct {
+	employee string
+	at       time.Time
+}
+
+// NewGatherer sums by the days of loc (the computer's own zone, time.Local).
+func NewGatherer(loc *time.Location) *Gatherer {
+	return &Gatherer{loc: loc, days: map[dayKey]*day{}, last: map[uint32]taken{}, counted: map[string]time.Time{},
+		elapsed: func(from, to time.Time) time.Duration { return to.Sub(from) }}
+}
+
+// Take adds a sample of a session of an employee's, made at at (time.Now(), its monotonic reading kept); locked is
+// the service's own knowledge of the session's lock. It counts the time since the session's last sample taken, at
+// most Step, for the sample's program and page when the sample is active. A sample under MinGap after the last taken
+// is dropped (false): the helper may not send more often than every 5 seconds, and feeding it faster gains nothing.
+// The time that passed is the monotonic clock's, so a wall clock set forward or back counts no more; the hours it
+// goes to are the wall clock's. One employee's sessions together count no more than the time that passed.
+func (g *Gatherer) Take(session uint32, employee string, locked bool, at time.Time, s Sample) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	prev, ok := g.last[session]
+	same := ok && prev.employee == employee
+	var passed time.Duration
+	if same {
+		if passed = g.elapsed(prev.at, at); passed >= 0 && passed < MinGap {
+			return false
+		}
+	}
+	g.last[session] = taken{employee, at}
+	if !same || passed < 0 || !s.Active(locked) {
+		return true // the first of a session, or after a clock set back without a monotonic reading: no time before it
+	}
+	to := at.Round(0) // the wall clock alone
+	from := to.Add(-min(passed, Step))
+	if c, ok := g.counted[employee]; ok && c.After(from) {
+		if c.Sub(to) > 2*Step { // counted ahead of the wall clock: it was set back
+			delete(g.counted, employee)
+		} else if from = c; !from.Before(to) {
+			return true // another session of theirs counted this time already
+		}
+	}
+	g.counted[employee] = to
+	g.split(employee, from, to, func(d *day, hour int, ms int64) {
+		d.ActiveMs += ms
+		d.HoursMs[hour] += ms
+		d.addProgram(programKey{s.Program, s.Kind, s.App}, s.Name, ms)
+		if s.Title != "" {
+			d.addTitle(titleKey{strings.ToLower(baseName(s.Program)), s.Title}, ms)
+		}
+	})
+	return true
+}
+
+// Ended forgets a session (signed out, or its helper gone): its next sample counts no time before it.
+func (g *Gatherer) Ended(session uint32) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.last, session)
+}
+
+// MaxNotGathered is the most one call of NotGathered counts.
+const MaxNotGathered = time.Hour
+
+// NotGathered adds the time passed before at (the monotonic clock's, at most MaxNotGathered) of an employee's session
+// that had no helper in it.
+func (g *Gatherer) NotGathered(employee string, at time.Time, passed time.Duration) {
+	if passed <= 0 {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	to := at.Round(0)
+	g.split(employee, to.Add(-min(passed, MaxNotGathered)), to, func(d *day, _ int, ms int64) { d.NotGathered += ms })
+}
+
+// split hands each hour of the computer's clock from from to to its part, in milliseconds.
+func (g *Gatherer) split(employee string, from, to time.Time, add func(d *day, hour int, ms int64)) {
+	for from.Before(to) {
+		l := from.In(g.loc)
+		next := time.Date(l.Year(), l.Month(), l.Day(), l.Hour()+1, 0, 0, 0, g.loc)
+		if !next.After(from) { // a zone's change that repeats the hour
+			next = from.Add(time.Hour).Truncate(time.Hour)
+		}
+		end := next
+		if to.Before(end) {
+			end = to
+		}
+		if ms := end.Sub(from).Milliseconds(); ms > 0 {
+			add(g.day(l.Format(time.DateOnly), employee), l.Hour(), ms)
+		}
+		from = end
+	}
+}
+
+func (g *Gatherer) day(date, employee string) *day {
+	k := dayKey{date, employee}
+	d := g.days[k]
+	if d == nil {
+		d = &day{Day: Day{Date: date, Employee: employee}, programs: map[programKey]*ProgramTime{},
+			titles: map[titleKey]int64{}}
+		g.days[k] = d
+	}
+	return d
+}
+
+func (d *day) addProgram(k programKey, name string, ms int64) {
+	if p := d.programs[k]; p != nil {
+		p.Ms += ms
+		if p.Name == "" {
+			p.Name = name
+		}
+		return
+	}
+	if len(d.programs) >= MaxPrograms {
+		d.OtherPrograms += ms
+		return
+	}
+	d.programs[k] = &ProgramTime{Program: k.program, Name: name, Kind: k.kind, App: k.app, Ms: ms}
+}
+
+func (d *day) addTitle(k titleKey, ms int64) {
+	if _, ok := d.titles[k]; !ok && len(d.titles) >= MaxTitles {
+		d.OtherTitles += ms
+		return
+	}
+	d.titles[k] += ms
+}
+
+// Days gives the sums of a date, a Day per employee in order, their programs and titles by time spent.
+func (g *Gatherer) Days(date string) []Day {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []Day
+	for k, d := range g.days {
+		if k.date == date {
+			out = append(out, d.snapshot())
+		}
+	}
+	slices.SortFunc(out, func(a, b Day) int { return strings.Compare(a.Employee, b.Employee) })
+	return out
+}
+
+// Dates gives the dates with sums, in order.
+func (g *Gatherer) Dates() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	seen := map[string]bool{}
+	for k := range g.days {
+		seen[k.date] = true
+	}
+	var out []string
+	for d := range seen {
+		out = append(out, d)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (d *day) snapshot() Day {
+	out := d.Day
+	out.Programs = make([]ProgramTime, 0, len(d.programs))
+	for _, p := range d.programs {
+		out.Programs = append(out.Programs, *p)
+	}
+	slices.SortFunc(out.Programs, func(a, b ProgramTime) int {
+		return cmp.Or(cmp.Compare(b.Ms, a.Ms), strings.Compare(a.Program, b.Program), strings.Compare(a.Kind, b.Kind),
+			strings.Compare(a.App, b.App))
+	})
+	out.Titles = make([]TitleTime, 0, len(d.titles))
+	for k, ms := range d.titles {
+		out.Titles = append(out.Titles, TitleTime{Browser: k.browser, Title: k.title, Ms: ms})
+	}
+	slices.SortFunc(out.Titles, func(a, b TitleTime) int {
+		return cmp.Or(cmp.Compare(b.Ms, a.Ms), strings.Compare(a.Browser, b.Browser), strings.Compare(a.Title, b.Title))
+	})
+	return out
+}
+
+// Restore takes back days kept on the computer (Store), as a restarted service goes on with its day; a day already
+// summed here is added to.
+func (g *Gatherer) Restore(days []Day) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, in := range days {
+		d := g.day(in.Date, in.Employee)
+		d.ActiveMs += in.ActiveMs
+		for h, ms := range in.HoursMs {
+			d.HoursMs[h] += ms
+		}
+		for _, p := range in.Programs {
+			d.addProgram(programKey{p.Program, p.Kind, p.App}, p.Name, p.Ms)
+		}
+		d.OtherPrograms += in.OtherPrograms
+		for _, t := range in.Titles {
+			d.addTitle(titleKey{t.Browser, t.Title}, t.Ms)
+		}
+		d.OtherTitles += in.OtherTitles
+		d.NotGathered += in.NotGathered
+	}
+}
+
+// Forget drops the sums of the dates before date (sent, or past the days kept).
+func (g *Gatherer) Forget(before string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for k := range g.days {
+		if k.date < before {
+			delete(g.days, k)
+		}
+	}
+}
+
+// UserPath writes a path in the account's profile folder as %USERPROFILE%\…, so a program's path doesn't name the
+// account (profile is its folder, e.g. C:\Users\jan).
+func UserPath(path, profile string) string {
+	profile = strings.TrimRight(profile, `\`)
+	if profile == "" || len(path) <= len(profile) || path[len(profile)] != '\\' ||
+		!strings.EqualFold(path[:len(profile)], profile) {
+		return path
+	}
+	return `%USERPROFILE%` + path[len(profile):]
+}

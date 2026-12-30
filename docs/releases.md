@@ -59,9 +59,17 @@ service keeping every snapshot; when it can't be reached the build stops (no fal
    ```
 
    (it refuses a list that looks cut or isn't one, or that lost more than 1 % of a length's prefixes against the
-   file, keeping the file; `-force` writes the last), and the Windows support table
-   (`server/internal/compliance/windows.json`, v1.2), checked by hand against Microsoft's release information with
-   its `checked` date.
+   file, keeping the file; `-force` writes the last); the texts of Edge's windows' titles in each of its languages
+   (`agent/internal/activity/edge-titles.json`, v1.5), which the agent takes Edge's suffix off a page title with,
+   read from the `Locales` folder of a current Edge for Windows (copied from a computer with it) by
+
+   ```bash
+   go run ./tools/edgetitles -edge <Edge's version> <the Locales folder>
+   ```
+
+   (it refuses a folder that isn't Edge's, a language whose texts lack their places, and a file losing a language,
+   unless `-force`); and the Windows support table (`server/internal/compliance/windows.json`, v1.2), checked
+   by hand against Microsoft's release information with its `checked` date.
 
 1. After the changes are merged, tag `main` with a signed tag ([Signed tags](#signed-tags)) and push it:
 

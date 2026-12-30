@@ -1,0 +1,593 @@
+{
+ "edge": "159.0.4402.78",
+ "locales": {
+  "af": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 - [Gas]",
+   "more": "{1, plural,\n          =1 {{0} en nog 1 bladsy}\n          one {{0} en nog # bladsye}\n          other {{0} en nog # bladsye}}"
+  },
+  "am": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Guest]",
+   "more": "{1, plural,\n          =1 {{0} እና 1 ተጨማሪ ገጽ}\n          one {{0} እና # ተጨማሪ ገጾች}\n          other {{0} እና # ተጨማሪ ገጾች}}"
+  },
+  "ar": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1-[الضيف]",
+   "more": "{1, plural,\n          =1 {{0} وصفحة واحدة أخرى}\n          zero {{0} و# من الصفحات الأخرى}\n          one {{0} و# من الصفحات الأخرى}\n          two {{0} و# من الصفحات الأخرى}\n          few {{0} و# من الصفحات الأخرى}\n          many {{0} و# من الصفحات الأخرى}\n          other {{0} و# من الصفحات الأخرى}}"
+  },
+  "as": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [অতিথি]",
+   "more": "{1, plural,\n          =1 {{0} আৰু 1 খন বেছি পৃষ্ঠা}\n          one {{0} আৰু # খন বেছি পৃষ্ঠা}\n          other {{0} আৰু # খন বেছি পৃষ্ঠা}}"
+  },
+  "az": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Qonaq]",
+   "more": "{1, plural,\n          =1 {{0} və daha 1 səhifə}\n          one {{0} və daha # səhifə}\n          other {{0} və daha # səhifə}}"
+  },
+  "bg": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Гост]",
+   "more": "{1, plural,\n          =1 {{0} и още 1 страница}\n          one {{0} и още # страници}\n          other {{0} и още # страници}}"
+  },
+  "bn-IN": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 -[অতিথি]",
+   "more": "{1, plural,\n          =1 {{0} এবং আরো 1 টি পৃষ্ঠা}\n          one {{0} এবং আরও # টি পৃষ্ঠা}\n          other {{0} এবং আরও # টি পৃষ্ঠা}}"
+  },
+  "bs": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 – [gost]",
+   "more": "{1, plural,\n          =1 {{0} i još 1 stranica}\n          one {{0} i još # stranice}\n          few {{0} i još # stranice}\n          other {{0} i još # stranice}}"
+  },
+  "ca": {
+   "join": "$1: $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1: [InPrivate]",
+   "guest": "$1: [Convidat]",
+   "more": "{1, plural,\n          =1 {{0} i una pàgina més}\n          one {{0} i # pàgines més}\n          many {{0} i # pàgines més}\n          other {{0} i # pàgines més}}"
+  },
+  "ca-Es-VALENCIA": {
+   "join": "$1: $2",
+   "edge": "$1: Microsoft​ Edge",
+   "inprivate": "$1: [InPrivate]",
+   "guest": "$1: [Convidat]",
+   "more": "{1, plural,\n          =1 {{0} i 1 pàgina més}\n          one {{0} i # pàgines més}\n          many {{0} i # pàgines més}\n          other {{0} i # pàgines més}}"
+  },
+  "cs": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [host]",
+   "more": "{1, plural,\n          =1 {{0} a 1 další stránka}\n          one {{0} a # další stránka}\n          few {{0} a # další stránka}\n          many {{0} a # dalších stránek}\n          other {{0} a # dalších stránek}}"
+  },
+  "cy": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Gwestai]",
+   "more": "{1, plural,\n          =1 {{0} ac 1 dudalen arall}\n          zero {{0} a # o dudalennau eraill}\n          one {{0} a # o dudalennau eraill}\n          two {{0} a # o dudalennau eraill}\n          few {{0} a # o dudalennau eraill}\n          many {{0} a # o dudalennau eraill}\n          other {{0} a # o dudalennau eraill}}"
+  },
+  "da": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 - [gæst]",
+   "more": "{1, plural,\n          =1 {{0} og 1 side mere}\n          one {{0} og # flere sider}\n          other {{0} og # flere sider}}"
+  },
+  "de": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Gast]",
+   "more": "{1, plural,\n          =1 {{0} und 1 weitere Seite}\n          one {{0} und # weitere Seiten}\n          other {{0} und # weitere Seiten}}"
+  },
+  "el": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Επισκέπτης]",
+   "more": "{1, plural,\n          =1 {{0} και 1 ακόμη σελίδα}\n          one {{0} και # ακόμη σελίδες}\n          other {{0} και # ακόμη σελίδες}}"
+  },
+  "en-GB": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Guest]",
+   "more": "{1, plural,\n          =1 {{0} and 1 more page}\n          one {{0} and # more pages}\n          other {{0} and # more pages}}"
+  },
+  "en-US": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Guest]",
+   "more": "{1, plural,\n          =1 {{0} and 1 more page}\n          other {{0} and # more pages}}"
+  },
+  "es": {
+   "join": "$1 - $2",
+   "edge": "$1: Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Invitado]",
+   "more": "{1, plural,\n          =1 {{0} y 1 página más}\n          one {{0} y # páginas más}\n          many {{0} y # páginas más}\n          other {{0} y # páginas más}}"
+  },
+  "es-419": {
+   "join": "$1 - $2",
+   "edge": "$1: Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1: [Invitado]",
+   "more": "{1, plural,\n          =1 {{0} y 1 página más}\n          one {{0} y # página más}\n          many {{0} y # páginas más}\n          other {{0} y # páginas más}}"
+  },
+  "et": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Guest]",
+   "more": "{1, plural,\n          =1 {{0} ja veel 1 leht}\n          one {{0} ja veel # lehte}\n          other {{0} ja veel # lehte}}"
+  },
+  "eu": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Gonbidatua]",
+   "more": "{1, plural,\n          =1 {{0} eta beste 1 orri gehiago}\n          one {{0} eta beste # orri gehiago}\n          other {{0} eta beste # orri gehiago}}"
+  },
+  "fa": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [مهمان]",
+   "more": "{1, plural,\n          =1 {{0} و ۱ صفحه دیگر}\n          one {{0} و # صفحه دیگر}\n          other {{0} و # صفحه دیگر}}"
+  },
+  "fi": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Vieras]",
+   "more": "{1, plural,\n          =1 {{0} ja 1 muu sivu}\n          one {{0} ja # muuta sivua}\n          other {{0} ja # muuta sivua}}"
+  },
+  "fil": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Guest]",
+   "more": "{1, plural,\n          =1 {{0} at 1 pang pahina}\n          one {{0} at # pang pahina}\n          other {{0} at # pang pahina}}"
+  },
+  "fr": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Invité]",
+   "more": "{1, plural,\n          =1 {{0} et 1 page supplémentaire}\n          one {{0} et # page de plus}\n          many {{0} et # page de plus}\n          other {{0} et # page de plus}}"
+  },
+  "fr-CA": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Invité]",
+   "more": "{1, plural,\n          =1 {{0} et 1 page de plus}\n          one {{0} et # page de plus}\n          many {{0} et # page de plus}\n          other {{0} et # page de plus}}"
+  },
+  "ga": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Aoi]",
+   "more": "{1, plural,\n          =1 {{0} agus 1 leathanach eile}\n          one {{0} agus # leathanach eile}\n          two {{0} agus # leathanach eile}\n          few {{0} agus # leathanach eile}\n          many {{0} agus # leathanach eile}\n          other {{0} agus # leathanach eile}}"
+  },
+  "gd": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Aoigh]",
+   "more": "{1, plural,\n          =1 {{0} agus 1 duilleag eile}\n          one {{0} agus # duilleagan eile}\n          two {{0} agus # duilleagan eile}\n          few {{0} agus # duilleagan eile}\n          other {{0} agus # duilleagan eile}}"
+  },
+  "gl": {
+   "join": "$1 - $2",
+   "edge": "$1: Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [convidado]",
+   "more": "{1, plural,\n          =1 {{0} e 1 páxina máis}\n          one {{0} e # páxinas máis}\n          other {{0} e # páxinas máis}}"
+  },
+  "gu": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [અતિથિ]",
+   "more": "{1, plural,\n          =1 {{0} અને 1 વધુ પૃષ્ઠ}\n          one {{0} અને # વધુ પૃષ્ઠો}\n          other {{0} અને # વધુ પૃષ્ઠો}}"
+  },
+  "he": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 ‏- [InPrivate]",
+   "guest": "$1 - [אורח]",
+   "more": "{1, plural,\n          =1 {{0} ועמוד אחד נוסף}\n          one {{0} ו-# דפים נוספים}\n          two {{0} ו-# דפים נוספים}\n          other {{0} ו-# דפים נוספים}}"
+  },
+  "hi": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [अतिथि]",
+   "more": "{1, plural,\n          =1 {{0} और 1 अधिक पेज}\n          one {{0} और # अधिक पेज}\n          other {{0} और # अधिक पेज}}"
+  },
+  "hr": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1-[Gost]",
+   "more": "{1, plural,\n          =1 {{0} i još jedna stranica}\n          one {{0} i još # stranica}\n          few {{0} i još # stranica}\n          other {{0} i još # stranica}}"
+  },
+  "hu": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Vendég]",
+   "more": "{1, plural,\n          =1 {{0} és 1 további lap}\n          one {{0} és # további lap}\n          other {{0} és # további lap}}"
+  },
+  "id": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Tamu]",
+   "more": "{1, plural,\n          =1 {{0} dan 1 halaman lainnya}\n          other {{0} dan # halaman lainnya}}"
+  },
+  "is": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [gestur]",
+   "more": "{1, plural,\n          =1 {{0} og 1 síða í viðbót}\n          one {{0} og # síður í viðbót}\n          other {{0} og # síður í viðbót}}"
+  },
+  "it": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Guest]",
+   "more": "{1, plural,\n          =1 {{0} e 1 altra pagina}\n          one {{0} e altre # pagine}\n          many {{0} e altre # pagine}\n          other {{0} e altre # pagine}}"
+  },
+  "ja": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [ゲスト]",
+   "more": "{1, plural,\n          =1 {{0} および他 1 ページ}\n          other {{0} および他 # ページ}}"
+  },
+  "ka": {
+   "join": "$1 — $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 — [სტუმრის]",
+   "more": "{1, plural,\n          =1 {{0} და კიდევ 1 გვერდი}\n          one {{0} და კიდევ # გვერდი}\n          other {{0} და კიდევ # გვერდი}}"
+  },
+  "kk": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Қонақ]",
+   "more": "{1, plural,\n          =1 {{0} және тағы 1 бет}\n          one {{0} және тағы # бет}\n          other {{0} және тағы # бет}}"
+  },
+  "km": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [ភ្ញៀវ]",
+   "more": "{1, plural,\n          =1 {{0} និង 1 ទំព័របន្ថែម}\n          other {{0} និង # ទំព័របន្ថែម}}"
+  },
+  "kn": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [ಅತಿಥಿ]",
+   "more": "{1, plural,\n          =1 {{0} ಮತ್ತು 1 ಇನ್ನಷ್ಟು ಪುಟ}\n          one {{0} ಮತ್ತು # ಇನ್ನಷ್ಟು ಪುಟಗಳು}\n          other {{0} ಮತ್ತು # ಇನ್ನಷ್ಟು ಪುಟಗಳು}}"
+  },
+  "ko": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [게스트]",
+   "more": "{1, plural,\n          =1 {{0} 외 페이지 1개}\n          other {{0} 외 페이지 #개}}"
+  },
+  "kok": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [सोयरो]",
+   "more": "{1, plural,\n          =1 {{0} आनी 1 आनीक पान}\n          one {{0} आनी # चड पानां}\n          other {{0} आनी # चड पानां}}"
+  },
+  "lb": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Gaascht]",
+   "more": "{1, plural,\n          =1 {{0} an nach 1 Säit}\n          one {{0} an nach # Säiten}\n          other {{0} an nach # Säiten}}"
+  },
+  "lo": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [ແຂກຢ້ຽມຊົມ]",
+   "more": "{1, plural,\n          =1 {{0} ແລະ 1 ໜ້າເພີ່ມຕື່ມ}\n          other {{0} ແລະ # ໜ້າເພີ່ມເຕີມ}}"
+  },
+  "lt": {
+   "join": "$1 - $2",
+   "edge": "$1 – „Microsoft​ Edge“",
+   "inprivate": "$1 – [„InPrivate“]",
+   "guest": "$1 – [svečias]",
+   "more": "{1, plural,\n          =1 {{0} ir dar 1 psl.}\n          one {{0} ir dar # psl.}\n          few {{0} ir dar # psl.}\n          many {{0} ir dar # psl.}\n          other {{0} ir dar # psl.}}"
+  },
+  "lv": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 — [Viesis]",
+   "more": "{1, plural,\n          =1 {{0} un vēl 1 lapa}\n          zero {{0} un vēl # lapas}\n          one {{0} un vēl # lapas}\n          other {{0} un vēl # lapas}}"
+  },
+  "mi": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Manuhiri]",
+   "more": "{1, plural,\n          =1 {{0} me tētahi atu whārangi 1}\n          one {{0} me ētahi atu whārangi #}\n          other {{0} me ētahi atu whārangi #}}"
+  },
+  "mk": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Гостин]",
+   "more": "{1, plural,\n          =1 {{0} и уште 1 страница}\n          one {{0} и уште # страници}\n          other {{0} и уште # страници}}"
+  },
+  "ml": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [അതിഥി]",
+   "more": "{1, plural,\n          =1 {{0} എന്നതിനൊപ്പം 1 പേജ് കൂടി}\n          one {{0} ചെയ്ത് # കൂടുതൽ പേജുകൾ}\n          other {{0} ചെയ്ത് # കൂടുതൽ പേജുകൾ}}"
+  },
+  "mr": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [अतिथी]",
+   "more": "{1, plural,\n          =1 {{0} आणि 1 अधिक पृष्ठ}\n          one {{0} आणि # अधिक पृष्ठे}\n          other {{0} आणि # अधिक पृष्ठे}}"
+  },
+  "ms": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Tetamu]",
+   "more": "{1, plural,\n          =1 {{0} dan 1 halaman lagi}\n          other {{0} dan # halaman lagi}}"
+  },
+  "mt": {
+   "join": "$1 - $2",
+   "edge": "$1 -Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Mistieden]",
+   "more": "{1, plural,\n          =1 {{0} u paġna 1 aktar}\n          one {{0} u # paġni aktar}\n          two {{0} u # paġni aktar}\n          few {{0} u # paġni aktar}\n          many {{0} u # paġni aktar}\n          other {{0} u # paġni aktar}}"
+  },
+  "nb": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Gjest]",
+   "more": "{1, plural,\n          =1 {{0} og 1 side til}\n          one {{0} og # sider til}\n          other {{0} og # sider til}}"
+  },
+  "ne": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [पाहुना]",
+   "more": "{1, plural,\n          =1 {{0} र थप 1 पृष्ठ}\n          one {{0} र थप # पृष्ठहरू}\n          other {{0} र थप # पृष्ठहरू}}"
+  },
+  "nl": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Gast]",
+   "more": "{1, plural,\n          =1 {{0} en nog 1 andere pagina}\n          one {{0} en nog # andere pagina's}\n          other {{0} en nog # andere pagina's}}"
+  },
+  "nn": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Gjest]",
+   "more": "{1, plural,\n          =1 {{0} og 1 side til}\n          one {{0} og # sider til}\n          other {{0} og # sider til}}"
+  },
+  "or": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [ଅତିଥି]",
+   "more": "{1, plural,\n          =1 {{0} ଏବଂ 1 ଅଧିକ ପୃଷ୍ଠା}\n          one {{0} ଏବଂ # ଅଧିକ ପୃଷ୍ଠାଗୁଡିକ}\n          other {{0} ଏବଂ # ଅଧିକ ପୃଷ୍ଠାଗୁଡିକ}}"
+  },
+  "pa": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [ਮਹਿਮਾਨ]",
+   "more": "{1, plural,\n          =1 {{0} ਅਤੇ 1 ਹੋਰ ਪੰਨਾ}\n          one {{0} ਅਤੇ # ਹੋਰ ਪੰਨੇ}\n          other {{0} ਅਤੇ # ਹੋਰ ਪੰਨੇ}}"
+  },
+  "pl": {
+   "join": "$1 — $2",
+   "edge": "$1 — Microsoft​ Edge",
+   "inprivate": "$1 — [InPrivate]",
+   "guest": "$1 — [Gość]",
+   "more": "{1, plural,\n          =1 {{0} i jeszcze 1 strona}\n          one {{0} i jeszcze # strona}\n          few {{0} i jeszcze # strona}\n          many {{0} i dodatkowe strony: #}\n          other {{0} i jeszcze # strona}}"
+  },
+  "pt-BR": {
+   "join": "$1 - $2",
+   "edge": "$1 — Microsoft​ Edge",
+   "inprivate": "$1 — [InPrivate]",
+   "guest": "$1 - [Convidado]",
+   "more": "{1, plural,\n          =1 {{0} e mais 1 página}\n          one {{0} e mais # páginas}\n          many {{0} e mais # páginas}\n          other {{0} e mais # páginas}}"
+  },
+  "pt-PT": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1- [InPrivate]",
+   "guest": "$1 - [Convidado]",
+   "more": "{1, plural,\n          =1 {{0} e mais 1 página}\n          one {{0} e mais # páginas}\n          many {{0} e mais # páginas}\n          other {{0} e mais # páginas}}"
+  },
+  "qu": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Minkasqa]",
+   "more": "{1, plural,\n          =1 {{0} chaymanta 1 aswan rapi}\n          one {{0} chaymanta # aswan rapikuna}\n          many {{0} chaymanta # aswan rapikuna}\n          other {{0} chaymanta # aswan rapikuna}}"
+  },
+  "ro": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Invitat]",
+   "more": "{1, plural,\n          =1 {{0} și încă 1 pagină}\n          one {{0} și încă # pagini}\n          few {{0} și încă # pagini}\n          other {{0} și încă # pagini}}"
+  },
+  "ru": {
+   "join": "$1 — $2",
+   "edge": "$1: Microsoft​ Edge",
+   "inprivate": "$1: [InPrivate]",
+   "guest": "$1 — [гость]",
+   "more": "{1, plural,\n          =1 {{0} и еще 1 страница}\n          one {{0} и еще # страница}\n          few {{0} и еще # страницы}\n          many {{0} и еще # страниц}\n          other {{0} и еще # страницы}}"
+  },
+  "sk": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [hosť]",
+   "more": "{1, plural,\n          =1 {{0} a 1 ďalšia stránka}\n          one {{0} a # ďalšie stránky}\n          few {{0} a # ďalšie stránky}\n          many {{0} a # ďalšie stránky}\n          other {{0} a # ďalšie stránky}}"
+  },
+  "sl": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [gost]",
+   "more": "{1, plural,\n          =1 {{0} in še 1 stran}\n          one {{0} in še # stran}\n          two {{0} in še # stran}\n          few {{0} in še # stran}\n          other {{0} in še # stran}}"
+  },
+  "sq": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Vizitor]",
+   "more": "{1, plural,\n          =1 {{0} dhe 1 faqe tjetër}\n          one {{0} dhe # faqe të tjera}\n          other {{0} dhe # faqe të tjera}}"
+  },
+  "sr": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Гост]",
+   "more": "{1, plural,\n          =1 {{0} и још 1 страница}\n          one {{0} и још # страница}\n          few {{0} и још # страница}\n          other {{0} и још # страница}}"
+  },
+  "sr-Cyrl-BA": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [гост]",
+   "more": "{1, plural,\n          =1 {{0} и још 1 страница}\n          one {{0} и још # страница}\n          few {{0} и још # страница}\n          other {{0} и још # страница}}"
+  },
+  "sr-Latn-RS": {
+   "join": "$1 – $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 – [InPrivate]",
+   "guest": "$1 – [Gost]",
+   "more": "{1, plural,\n          =1 {{0} i još 1 stranica}\n          one {{0} i još # stranica}\n          few {{0} i još # stranica}\n          other {{0} i još # stranica}}"
+  },
+  "sv": {
+   "join": "$1 - $2",
+   "edge": "$1 – Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [gäst]",
+   "more": "{1, plural,\n          =1 {{0} och 1 sida till}\n          one {{0} och # sidor till}\n          other {{0} och # sidor till}}"
+  },
+  "ta": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [விருந்தினர்]",
+   "more": "{1, plural,\n          =1 {{0} மற்றும் 1 கூடுதல் பக்கம்}\n          one {{0} மற்றும் # கூடுதல் பக்கங்கள்}\n          other {{0} மற்றும் # கூடுதல் பக்கங்கள்}}"
+  },
+  "te": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [అతిథి]",
+   "more": "{1, plural,\n          =1 {{0} మరియు 1 మరొక పేజీ}\n          one {{0} మరియు # మరిన్ని పేజీలు}\n          other {{0} మరియు # మరిన్ని పేజీలు}}"
+  },
+  "th": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [ผู้เยี่ยมชม]",
+   "more": "{1, plural,\n          =1 {{0} และอีก 1 เพจ}\n          other {{0} และอีก # เพจ}}"
+  },
+  "tr": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Konuk]",
+   "more": "{1, plural,\n          =1 {{0} ve diğer 1 sayfa}\n          one {{0} ve diğer # sayfa}\n          other {{0} ve diğer # sayfa}}"
+  },
+  "tt": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Кунак]",
+   "more": "{1, plural,\n          =1 {{0} һәм тагын 1 бит}\n          one {{0} һәм тагын # бит}\n          few {{0} һәм тагын # бит}\n          many {{0} һәм тагын # бит}\n          other {{0} һәм тагын # бит}}"
+  },
+  "ug": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [مېھمان]",
+   "more": "{1, plural,\n          =1 {{0} ۋە يەنە 1 بەت}\n          one {{0} ۋە يەنە # بەت}\n          other {{0} ۋە يەنە # بەت}}"
+  },
+  "uk": {
+   "join": "$1 – $2",
+   "edge": "$1: Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 – [гість]",
+   "more": "{1, plural,\n          =1 {{0} і ще 1 сторінка}\n          one {{0} і ще # сторінка}\n          few {{0} і ще # сторінка}\n          many {{0} і ще # сторінок}\n          other {{0} і ще # сторінок}}"
+  },
+  "ur": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [مہمان]",
+   "more": "{1, plural,\n          =1 {{0} اور 1 مزید صفحہ}\n          one {{0} اور # مزید صفحات}\n          other {{0} اور # مزید صفحات}}"
+  },
+  "vi": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [Khách]",
+   "more": "{1, plural,\n          =1 {{0} và 1 trang nữa}\n          other {{0} và # trang khác}}"
+  },
+  "zh-CN": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [访客]",
+   "more": "{1, plural,\n          =1 {{0} 和另外 1 个页面}\n          other {{0} 和另外 # 个页面}}"
+  },
+  "zh-TW": {
+   "join": "$1 - $2",
+   "edge": "$1 - Microsoft​ Edge",
+   "inprivate": "$1 - [InPrivate]",
+   "guest": "$1 - [來賓]",
+   "more": "{1, plural,\n          =1 {{0} 和其他 1 個頁面}\n          other {{0} 和其他 # 個頁面}}"
+  }
+ }
+}

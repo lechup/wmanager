@@ -204,12 +204,13 @@ server's address), so the server, the agent and `wmanager-sign` read a statement
 | `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery, its watched devices' checks and its link's measurement |
 | `agent/internal/snmp` | reading a watched device over SNMP (v2c, v3; `gosnmp`): only its fixed objects, never a write; tested against net-snmp in a container (`tests/snmp`) |
 | `agent/internal/firmware` | the makers' BIOS catalogs read (Dell's, Lenovo's with its rules, HP's): the newest BIOS listed for the computer and whether it is newer; who signs each maker's BIOS files and how they are unpacked; nothing of Windows in it (v1.4, parts 33a, 33d-1) |
+| `agent/internal/activity` | the statistics' day sums (v1.5, part 44a-1): the helper's sample's shape and limits, the active time per hour, program and browser's page title, the page titles' rules (Edge's suffix by its texts in each language, `tools/edgetitles`), the days kept on the computer; nothing of Windows in it, not yet used by the service (part 44a-2) |
 | `agent/internal/e2e` | the full test on a Windows test machine ([Testing](testing.md)) |
 | `sign/cmd/wmanager-sign`, `sign/internal/*` | the program; its commands, its side of the API, its keys (libfido2, Windows WebAuthn), what it keeps, the differences it shows |
 | the payload: `Provision.ps1`, `Update-Packages.ps1`, `Invoke-*.ps1`, `Notify-User.ps1`, `Show-RestartNotice.ps1`, `Restore-Backup.ps1`, `lib/`, `lang/` | provisioning, the scheduled tasks' scripts, the notices to the user, restoring a backup, the library of functions, the computer's ten languages |
 | `library/` | the library's scripts for the computers (`actions/`, `once/`), as a Go package the server and `wmanager-sign` read (the job values' rules through `verify`) |
 | `server/servertest`, `trials/` | a test server for the agent's and `wmanager-sign`'s tests; the trials' program (`trials/cmd/wmtrial`) |
-| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `release-tag-signers`, `oui` (the IEEE's lists) |
+| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `release-tag-signers`, `oui` (the IEEE's lists), `edgetitles` (Edge's titles' texts) |
 | `tests/` | Pester tests of the payload, CI's checks (`tests/ci`), the test VMs (`tests/vm`), trials |
 | `examples/` | the self-hosting kit (`selfhosted/`), Grafana's dashboard and alerts, a sample package list |
 
