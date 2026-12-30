@@ -4,7 +4,7 @@
 //
 // It needs WMANAGER_TEST_DATABASE_URL: a PostgreSQL superuser's connection string, e.g.
 //
-//	docker run -d --name wmanager-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17
+//	docker run -d --name wmanager-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:19
 //	export WMANAGER_TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:55432/postgres
 //
 // Without it the tests that need a database fail, rather than pass without running: CI sets it.

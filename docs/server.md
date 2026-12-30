@@ -33,10 +33,10 @@ what a newer kit needs to `.env` and `secrets/` and keeps the rest. Without the 
 before changing anything. The kit names its images (Caddy, Loki, Grafana, PostgreSQL) by version and digest, so an
 update of the kit is also how they get their security fixes: `docker compose up -d --build` pulls the ones it names
 anew. The repository's Dependabot proposes their new versions as pull requests (`.github/dependabot.yml`), checked by
-CI with the kit: keep the kit up to date, as the server. PostgreSQL stays at its major version (17) until a kit
-update moves its data to a newer one ([planned before 2.0](postgres-major.md)); its minor versions come as the
-others. With Caddy on other ports than 443 (`CADDY_HTTPS_PORT`), set `PANEL_PORT_SUFFIX` (e.g. `:8443`) so the links
-the panel gives out carry the port.
+CI with the kit: keep the kit up to date, as the server. PostgreSQL's minor versions come as the other images; a new
+major version needs its data moved, which `init` tells you to do ([A new major version of
+PostgreSQL](#a-new-major-version-of-postgresql)). With Caddy on other ports than 443 (`CADDY_HTTPS_PORT`), set
+`PANEL_PORT_SUFFIX` (e.g. `:8443`) so the links the panel gives out carry the port.
 
 Then open `https://<the panel's name>`, sign in, and set up the second factor: scan the QR code with an
 authenticator app and keep the ten recovery codes it shows once. Later, on the page "Account", add a passkey (a
@@ -146,7 +146,7 @@ party id no web page can claim.
 | `roles` | the database roles a newer kit adds (Grafana's), at each start; then it ends |
 | `migrate` | the migrations, as the owner of the tables, once at each start; then it ends |
 | `wmanager` | `wmanager-server serve`, as an unprivileged user in a distroless image, without capabilities, read-only |
-| `postgres` | PostgreSQL 17, with the server's database `wmanager` |
+| `postgres` | PostgreSQL 19, with the server's database `wmanager` (its data in the volume `postgres-data`, in `19/docker`) |
 | `loki`, `grafana` | the computers' logs, each company's in its tenant ([Logs and monitoring](monitoring.md)), and the heads of the server's audit log; Loki takes the server's deletions of a company's lines past its period but none of the heads, which it keeps for good ([Retention](#retention)), and isn't served outside; Grafana also reads the computers' last contact from PostgreSQL |
 
 Networks keep them apart: only Caddy reaches the server (`front`), only the server and the migrations reach
@@ -1356,6 +1356,39 @@ The dump holds the values of the secrets the server keeps, BitLocker's recovery 
 passwords (v1.4): store a copy off the server, safely. An older dump ends before the newest audit heads in Loki, so a
 check against those heads then says the chain doesn't lead to them: that is the restore, not a tampering, and the heads
 from before the dump's time still match.
+
+## A new major version of PostgreSQL
+
+A kit that names a new major version of PostgreSQL (19, after 17 until 2026-12-30) can't open the older one's data.
+Its image refuses to start beside that data, so the kit doesn't start, and `./selfhosted.sh init` stops with what to
+run:
+
+```bash
+./selfhosted.sh upgrade-postgres            # a backup, then the data moved to the new major and checked
+./selfhosted.sh upgrade-postgres back       # back to the older major's files, a dump of the new one first
+./selfhosted.sh upgrade-postgres forget     # the older major's files removed, once the server is checked
+```
+
+`upgrade-postgres` stops the kit and starts the older major on its data, with its image pinned in `selfhosted.sh`. It
+counts each table's rows and makes a backup (`backups/wmanager-<time>-pg17.dump` and its `.files.tar`). Then it starts
+the new major in a folder of the volume compose doesn't use (`19/new`), with the roles from `secrets/`, and restores
+the dump there. Once each table's rows are the same in both, before any migration, that folder becomes the new
+major's own (`19/docker`) by a single rename. Only then does the kit start, with the migrations a pull brought. A move
+that fails, or is cut short, before the rename leaves the older files as they were and the kit stopped. The new
+major's image refuses to start until the rename, so the kit never starts on an empty database. Run the command
+again, or go back to the previous kit. The command first checks that there is room: in `backups/` for the dump, and
+in Docker's filesystem for a second copy of the database. It needs Compose 2.24.4 or later. Only the database
+`wmanager` moves, so another database in the volume (a `wmanager_old` from a restore) stays behind; the command names
+any it finds.
+
+The older files stay in the volume beside the new major's until `forget` removes them, and `init` reminds you while
+they are kept. `back` makes a dump of the new major, which restores on that major or later only. It then sets its
+database aside as `19/undone` and names the previous kit's commit (the last whose compose file names the older
+major). Check that commit out and start it. Whatever the server wrote on the new major is in that dump only. The
+audit heads in Loki from those days are newer than the older major's audit log, as after a restore of an older dump.
+A new `upgrade-postgres` refuses while `19/undone` is kept, until `forget` removes it. After a `back`, `forget`
+removes only `19/undone`, as the older files are in use again. The design, its trial and its decisions are in
+[The kit's PostgreSQL to a new major version](postgres-major.md).
 
 ## Other commands
 

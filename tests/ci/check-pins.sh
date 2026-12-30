@@ -3,7 +3,8 @@
 # code), with its version as a comment for people and Dependabot (.github/dependabot.yml), and no checkout keeps the
 # token in .git/config (persist-credentials: false). The release's build job reads only; only the draft's job writes.
 # And every image by its version and digest (tag@sha256:...): the Dockerfiles' FROM, the compose files' and the
-# workflows' image:, the images the tests' scripts run; tools/release-image the same golang as server/Dockerfile.
+# workflows' image:, the images the tests' scripts run and the older PostgreSQL of examples/selfhosted/selfhosted.sh;
+# tools/release-image the same golang as server/Dockerfile.
 # Usage: tests/ci/check-pins.sh
 set -euo pipefail
 
@@ -73,8 +74,8 @@ for f in files:
             m = re.match(r'^\s*image:\s*(\S+)', line)
             if m and '${' not in m.group(1) and not pinned.match(m.group(1).strip('"\'')):
                 bad.append(f'{f}:{i}: {line.strip()}')
-    elif re.search(r'^(tests/ci/[^/]+\.sh|tools/[^/]+\.sh|agent/internal/e2e/[^/]+\.go)$', f):
-        # the images the tests and tools run themselves
+    elif re.search(r'^(tests/ci/[^/]+\.sh|tools/[^/]+\.sh|agent/internal/e2e/[^/]+\.go|examples/selfhosted/selfhosted\.sh)$', f):
+        # the images the tests and tools run themselves, and the older PostgreSQL the kit's script runs for a move
         known = r'(?:[a-z0-9.-]+\.[a-z]{2,}/)?(?:[a-z0-9-]+/)?(?:ubuntu|debian|alpine|golang|postgres|grafana|loki|caddy|samba|socat)'
         for i, line in enumerate(lines, 1):
             for m in re.finditer(r'(?<![\w/.:-])(' + known + r':[A-Za-z0-9._-]+(?:@sha256:[0-9a-f]+)?)', line):
