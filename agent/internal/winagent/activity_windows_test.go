@@ -135,15 +135,29 @@ func TestActivityTrial(t *testing.T) {
 	if err != nil {
 		minutes = 10
 	}
+	// Gathering on but for its last two minutes, the sources read each minute (part 44b-1): Windows' settings set, and
+	// set back at its end
+	end := time.Now().Add(time.Duration(minutes) * time.Minute)
 	a := &Activity{Dir: `C:\ProgramData\wm-trial-act\activity`, Helper: os.Getenv("WMANAGER_ACTIVITY_HELPER"),
-		Log: slog.New(slog.NewTextHandler(os.Stdout, nil))}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(minutes)*time.Minute)
+		Log:          slog.New(slog.NewTextHandler(os.Stdout, nil)),
+		Gathering:    func(now time.Time) bool { return now.Before(end.Add(-2 * time.Minute)) },
+		SourcesEvery: time.Minute}
+	report := func(when string) {
+		audit, err := auditPolicy(auditProcessCreation)
+		c, err2 := readChannel(securityLog)
+		t.Logf("%s: the audit of process creation %d (%v), the Security log %+v (%v)", when, audit, err, c, err2)
+	}
+	report("before")
+	ctx, cancel := context.WithDeadline(context.Background(), end)
 	defer cancel()
 	if err := a.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
+	report("after")
 	for _, date := range a.g.Dates() {
 		b, _ := json.MarshalIndent(a.g.Days(date), "", "  ")
 		t.Logf("%s:\n%s", date, b)
 	}
+	b, _ := json.MarshalIndent(a.src, "", "  ")
+	t.Logf("the sources:\n%s", b)
 }

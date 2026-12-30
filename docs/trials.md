@@ -1916,3 +1916,33 @@ with the sign-out's stretch not counted as not gathered.
 **Not tried:** the service's own notices with the gathering (the agent's service takes them, part 44e runs the
 gathering in it), a Remote Desktop session, an elevated window, Chrome and Firefox (their titles as trial 54 saw them
 are the tests' cases), a second Edge profile, Windows in English.
+
+## Trial 67: the programs started and the audit set back (v1.5, 44b-1)
+
+On the test machine `pro` (Windows 11 Pro, Polish), 2026-12-30: the gathering run as SYSTEM by a task
+(`TestActivityTrial`), on for its first minutes and off for its last two, the sources read every minute; `emp1` an
+employee's account signed in, its steps in its session by a task (Notepad, Calculator, a copy of `whoami.exe` in its
+profile's `AppData\Local` run three times, `cmd.exe`, Edge). Three runs; the last two with the steps.
+
+- **Set:** found the audit of process creation off (0) and the Security log at 20 MB; at the first read the audit on
+  (success) and the log at 196,608 KB, Windows' own functions refused nothing as SYSTEM.
+- **Set back:** at the first read after gathering stopped, the audit off and the log at 20 MB again, as `auditpol`
+  and `wevtutil gl Security` showed after; `sources.json` kept the period and the bookmark, the settings as found gone.
+- **Counted for `emp1`:** Edge 5, the profile's program 3 (`%USERPROFILE%\AppData\Local\wm-trial67\tool67.exe`),
+  Notepad 2 and Calculator 1 (the Store's, under `WindowsApps`: the person's), and as Windows' own `calc.exe` (the
+  launcher), `cmd.exe`, the trial's `powershell.exe` and the compiler its `Add-Type` ran (`csc.exe`, `cvtres.exe`),
+  `RuntimeBroker.exe`, `taskhostw.exe`, `backgroundTaskHost.exe`, `SoftLandingTask.exe` (under `SystemApps`) and
+  others; the run without steps counted only Windows' own in the background (`backgroundTaskHost.exe` 7). Nothing
+  of SYSTEM's own nor of the trial's process.
+- **A slow start:** in the last run, the helper's first start took about 25 seconds from the look that started it
+  (new program files, the first runs of each: Windows Defender's scan, most likely), and that stretch counted as not
+  gathered (26 s), as a session without a helper's samples does; the service's log now names each stretch not
+  gathered.
+- **The CI's runner:** the same set and set back (its audit found on already), the events of the program it started
+  read after the bookmark.
+
+**What it decides:** nothing new: the rules of trial 55 hold as built.
+
+**Not tried:** a policy setting the audit back while gathering is on (the next read sets it again), an elevated
+program, a computer with the audit on by a policy before.
+

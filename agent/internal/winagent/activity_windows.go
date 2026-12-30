@@ -25,21 +25,30 @@ import (
 
 // Activity gathers the statistics of the computer's use (v1.5, requirement 44; docs/v1.5.md, "What a computer
 // gathers"): a helper, wmanager-agent activity, in each session of an employee's account, started with the session's
-// token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own. The
-// service runs it once the state turns gathering on (part 44e).
+// token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own; and
+// the sources besides (sources_windows.go). From part 44e the service runs it while the agent runs, Gathering telling
+// it whether gathering is on (its sources' periods closed and Windows' settings set back once it isn't), CueSources
+// at each state's change; cancelling Run stops neither.
 type Activity struct {
 	Dir    string // where the days are kept: a folder under ProgramData, SYSTEM's and the administrators' only
 	Helper string // the program the helper runs: the agent's own, in its folder under Program Files
 	Log    *slog.Logger
+	// Gathering tells whether gathering is on at a time, as the state says (part 44e); nil: off
+	Gathering    func(time.Time) bool
+	SourcesEvery time.Duration // how often the sources are read; 0: SourcesEvery
 
 	g     *activity.Gatherer
 	ss    *activity.Sessions
 	store activity.Store
-	today string
-	kick  chan struct{}
-	mu    sync.Mutex
-	procs map[uint64]helperProc // the helpers running, by their start's Gen
-	wg    sync.WaitGroup
+	src   activity.Sources
+	// the sources' read's accounts, and how many reads in a row each one's lookup failed
+	people      map[string]person
+	lookupFails map[string]int
+	today       string
+	kick        chan struct{}
+	mu          sync.Mutex
+	procs       map[uint64]helperProc // the helpers running, by their start's Gen
+	wg          sync.WaitGroup
 }
 
 // helperProc is a helper running: its process, and its pipe's end the service reads.
@@ -51,6 +60,17 @@ type helperProc struct {
 // sessionCues are Windows' notices of the sessions (a sign-in or out, a lock, a connection): a cue to read the
 // sessions again, never the notice's own data, which Go's svc package may have let go by then (trial 53).
 var sessionCues = make(chan struct{}, 1)
+
+// sourceCues are the state's changes (part 44e): gathering turned on or off is read at once, not at the next read.
+var sourceCues = make(chan struct{}, 1)
+
+// CueSources passes a change of the state on to the gathering.
+func CueSources() {
+	select {
+	case sourceCues <- struct{}{}:
+	default:
+	}
+}
 
 // CueSessions passes a notice of the sessions on to the gathering (the service's handler, at each one).
 func CueSessions() {
@@ -72,6 +92,10 @@ func (a *Activity) Run(ctx context.Context) error {
 	}
 	a.store = activity.Store{Dir: a.Dir}
 	a.g = activity.NewGatherer(time.Local)
+	a.g.OnNotGathered = func(employee string, at time.Time, passed time.Duration) {
+		a.Log.Info("the activity: a stretch not gathered", "employee", employee, "to", at.Format(time.TimeOnly),
+			"passed", passed.Round(time.Millisecond))
+	}
 	a.ss = activity.NewSessions(a.g)
 	a.kick = make(chan struct{}, 1)
 	a.procs = map[uint64]helperProc{}
@@ -88,16 +112,28 @@ func (a *Activity) Run(ctx context.Context) error {
 		}
 		a.g.Restore(days)
 	}
+	if a.src, err = a.store.LoadSources(); err != nil {
+		a.Log.Error("the activity: the sources' state not read, Windows' settings as found lost", "err", err)
+	}
 	look := time.NewTicker(activity.LookEvery)
 	defer look.Stop()
 	save := time.NewTicker(time.Minute)
 	defer save.Stop()
+	every := a.SourcesEvery
+	if every <= 0 {
+		every = SourcesEvery
+	}
+	sources := time.NewTicker(every)
+	defer sources.Stop()
 	a.look()
+	a.sources(time.Now())
 	for {
 		select {
 		case <-ctx.Done():
 			a.endAll()
-			a.save()
+			if a.save() { // the bookmark after the days' sums, as at each read
+				a.saveSources()
+			}
 			return nil
 		case <-look.C:
 			a.look()
@@ -108,6 +144,10 @@ func (a *Activity) Run(ctx context.Context) error {
 		case <-save.C:
 			a.save()
 			a.daily()
+		case <-sources.C:
+			a.sources(time.Now())
+		case <-sourceCues:
+			a.sources(time.Now())
 		}
 	}
 }
@@ -126,13 +166,17 @@ func (a *Activity) daily() {
 	a.g.Forget(now.AddDate(0, 0, -activity.KeepDays).Format(time.DateOnly))
 }
 
-func (a *Activity) save() {
+// save keeps the days changed: false when one wasn't kept (kept at the next minute).
+func (a *Activity) save() bool {
+	all := true
 	for _, date := range a.g.Dirty() {
 		if err := a.store.Save(date, a.g.Days(date)); err != nil {
 			a.Log.Warn("the activity: a day not kept", "date", date, "err", err)
-			a.g.MarkDirty(date) // kept at the next minute
+			a.g.MarkDirty(date)
+			all = false
 		}
 	}
+	return all
 }
 
 func (a *Activity) look() {
@@ -188,6 +232,7 @@ func (a *Activity) endAll() {
 
 // start starts a helper in a session with its token, on its desktop, its standard output a pipe that only it gets.
 func (a *Activity) start(st activity.Start) {
+	began := time.Now()
 	failed := func(err error) {
 		wait := a.ss.Ended(st, 0, time.Now())
 		a.Log.Warn("the activity: the helper didn't start", "session", st.ID, "err", err, "again in", wait.String())
@@ -260,7 +305,8 @@ func (a *Activity) start(st activity.Start) {
 	a.mu.Lock()
 	a.procs[st.Gen] = helperProc{pi.Process, pr}
 	a.mu.Unlock()
-	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pi.ProcessId)
+	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pi.ProcessId,
+		"took", time.Since(began).Round(time.Millisecond))
 	a.wg.Add(1)
 	go a.read(st, pr, pi.Process)
 }
@@ -397,7 +443,12 @@ func employeeOf(token windows.Token) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	account, domain, use, err := u.User.Sid.LookupAccount("")
+	return employeeOfSID(u.User.Sid)
+}
+
+// employeeOfSID is employeeOf's, of an account's SID.
+func employeeOfSID(sid *windows.SID) (string, error) {
+	account, domain, use, err := sid.LookupAccount("")
 	if err != nil {
 		return "", err
 	}
@@ -417,7 +468,7 @@ func employeeOf(token windows.Token) (string, error) {
 		return "", fmt.Errorf("the account %s: %w", account, err)
 	}
 	i24 := (*userInfo24)(unsafe.Pointer(buf))
-	local := i24.InternetIdentity == 0 && i24.UserSid != nil && i24.UserSid.Equals(u.User.Sid)
+	local := i24.InternetIdentity == 0 && i24.UserSid != nil && i24.UserSid.Equals(sid)
 	windows.NetApiBufferFree(buf)
 	if !local {
 		return "", nil
