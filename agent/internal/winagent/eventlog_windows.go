@@ -7,6 +7,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/lechup/wmanager/agent/internal/activity"
 )
 
 // Windows' event logs and audit policy, by their own functions (wevtapi.dll, advapi32.dll): no text of Windows' own
@@ -18,8 +20,6 @@ var (
 	procEvtNext                     = wevtapi.NewProc("EvtNext")
 	procEvtRender                   = wevtapi.NewProc("EvtRender")
 	procEvtClose                    = wevtapi.NewProc("EvtClose")
-	procEvtOpenLog                  = wevtapi.NewProc("EvtOpenLog")
-	procEvtGetLogInfo               = wevtapi.NewProc("EvtGetLogInfo")
 	procEvtOpenChannelConfig        = wevtapi.NewProc("EvtOpenChannelConfig")
 	procEvtGetChannelConfigProperty = wevtapi.NewProc("EvtGetChannelConfigProperty")
 	procEvtSetChannelConfigProperty = wevtapi.NewProc("EvtSetChannelConfigProperty")
@@ -35,11 +35,8 @@ var (
 const (
 	evtQueryChannelPath      = 0x1
 	evtQueryForwardDirection = 0x100
-	evtOpenChannelPath       = 0x1
+	evtQueryReverseDirection = 0x200
 	evtRenderEventXML        = 1
-
-	evtLogNumberOfLogRecords = 5
-	evtLogOldestRecordNumber = 6
 
 	evtChannelConfigEnabled        = 0
 	evtChannelLoggingConfigMaxSize = 8
@@ -77,6 +74,11 @@ func evtCall(p *windows.LazyProc, args ...uintptr) error {
 // queryEvents reads a log's events the XPath query selects, oldest first, at most max, handing each one's XML to fn:
 // how many were read.
 func queryEvents(channel, query string, max int, fn func(xml []byte) error) (int, error) {
+	return queryEventsFlags(channel, query, max, evtQueryForwardDirection, fn)
+}
+
+// queryEventsFlags is queryEvents in the direction flags give (evtQueryForwardDirection, evtQueryReverseDirection).
+func queryEventsFlags(channel, query string, max int, flags uintptr, fn func(xml []byte) error) (int, error) {
 	c, err := windows.UTF16PtrFromString(channel)
 	if err != nil {
 		return 0, err
@@ -85,8 +87,7 @@ func queryEvents(channel, query string, max int, fn func(xml []byte) error) (int
 	if err != nil {
 		return 0, err
 	}
-	h, _, err := procEvtQuery.Call(0, uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(q)),
-		evtQueryChannelPath|evtQueryForwardDirection)
+	h, _, err := procEvtQuery.Call(0, uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(q)), evtQueryChannelPath|flags)
 	if h == 0 {
 		return 0, fmt.Errorf("the log %s: %w", channel, err)
 	}
@@ -142,41 +143,26 @@ func renderXML(e uintptr, buf []uint16) ([]byte, []uint16, error) {
 	return nil, buf, errors.New("an event's XML: its size changed")
 }
 
-// logRecords is a log's oldest and newest records' numbers (0 and 0 when it is empty).
+// logRecords is a log's oldest and newest records' numbers (0 and 0 when it is empty), from its first event each way:
+// what EvtGetLogInfo gives (its oldest record and its count) doesn't hold on every computer (on the CI's runner: 1
+// and 15,326 for records numbered from 562,000 on).
 func logRecords(channel string) (oldest, newest int64, err error) {
-	c, err := windows.UTF16PtrFromString(channel)
-	if err != nil {
+	first := func(flags uintptr) (int64, error) {
+		var r int64
+		_, err := queryEventsFlags(channel, "*", 1, flags, func(b []byte) error {
+			e, err := activity.ParseEvent(b)
+			r = e.Record
+			return err
+		})
+		return r, err
+	}
+	if oldest, err = first(evtQueryForwardDirection); err != nil || oldest == 0 {
 		return 0, 0, err
 	}
-	h, _, err := procEvtOpenLog.Call(0, uintptr(unsafe.Pointer(c)), evtOpenChannelPath)
-	if h == 0 {
-		return 0, 0, fmt.Errorf("the log %s: %w", channel, err)
-	}
-	defer evtClose(h)
-	info := func(id uintptr) (uint64, error) {
-		var v evtVariant
-		var used uint32
-		if err := evtCall(procEvtGetLogInfo, h, id, unsafe.Sizeof(v), uintptr(unsafe.Pointer(&v)),
-			uintptr(unsafe.Pointer(&used))); err != nil {
-			return 0, fmt.Errorf("the log %s: %w", channel, err)
-		}
-		if v.Type == evtVarTypeNull {
-			return 0, nil
-		}
-		if v.Type != evtVarTypeUInt64 {
-			return 0, fmt.Errorf("the log %s: a property of type %d", channel, v.Type)
-		}
-		return v.Value, nil
-	}
-	count, err := info(evtLogNumberOfLogRecords)
-	if err != nil || count == 0 {
+	if newest, err = first(evtQueryReverseDirection); err != nil {
 		return 0, 0, err
 	}
-	first, err := info(evtLogOldestRecordNumber)
-	if err != nil {
-		return 0, 0, err
-	}
-	return int64(first), int64(first + count - 1), nil
+	return oldest, newest, nil
 }
 
 // channelConfig is a log's settings: on or off, and its largest size in bytes.

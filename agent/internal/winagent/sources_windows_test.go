@@ -37,8 +37,16 @@ func TestEventLogRead(t *testing.T) {
 	if err != nil || n == 0 || n != len(got) {
 		t.Fatal(n, len(got), err)
 	}
-	if got[0].Record < oldest || got[0].At.IsZero() || got[0].Provider == "" {
-		t.Fatalf("%+v", got[0])
+	if got[0].Record != oldest || got[0].At.IsZero() || got[0].Provider == "" {
+		t.Fatalf("the oldest %d: %+v", oldest, got[0])
+	}
+	var last int64
+	if _, err := queryEventsFlags("Application", "*", 1, evtQueryReverseDirection, func(b []byte) error {
+		e, err := activity.ParseEvent(b)
+		last = e.Record
+		return err
+	}); err != nil || last < newest {
+		t.Fatalf("the newest %d, read %d (%v)", newest, last, err)
 	}
 	for i := 1; i < len(got); i++ {
 		if got[i].Record <= got[i-1].Record {
@@ -102,8 +110,13 @@ func TestActivitySourcesSet(t *testing.T) {
 	if err != nil || kept.Found == nil || !kept.Periods.On() {
 		t.Fatalf("kept: %+v %v", kept, err)
 	}
+	// The bookmark is the log's newest record (none before it but older)
+	if _, newest, err := logRecords(securityLog); err != nil || mark < newest-50 || mark > newest {
+		t.Fatalf("the bookmark %d, the log's newest %d (%v)", mark, newest, err)
+	}
 	// A program started now: its event, as the reader reads it
 	sys, _ := windows.GetSystemDirectory()
+	ran := time.Now()
 	if err := exec.Command(filepath.Join(sys, "whoami.exe")).Run(); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +132,7 @@ func TestActivitySourcesSet(t *testing.T) {
 					return err
 				}
 				_, p, ok := activity.StartedOf(e)
-				seen = seen || ok && strings.HasSuffix(strings.ToLower(p), `\whoami.exe`)
+				seen = seen || ok && strings.HasSuffix(strings.ToLower(p), `\whoami.exe`) && !e.At.Before(ran.Add(-time.Second))
 				return nil
 			})
 		if err != nil {
@@ -131,22 +144,6 @@ func TestActivitySourcesSet(t *testing.T) {
 	}
 	a.sources(time.Now())
 	if a.src.Bookmarks[securityLog] <= mark {
-		oldest, newest, err := logRecords(securityLog)
-		t.Logf("the log's records %d to %d (%v), the period from %s", oldest, newest, err,
-			a.src.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z"))
-		for _, q := range []string{
-			fmt.Sprintf("*[System[(EventID=4688) and (EventRecordID > %d)]]", mark),
-			fmt.Sprintf("*[System[(EventID=4688) and (EventRecordID > %d) and TimeCreated[@SystemTime >= '%s']]]", mark,
-				a.src.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z")),
-		} {
-			n, err := queryEvents(securityLog, q, 100, func(b []byte) error {
-				e, _ := activity.ParseEvent(b)
-				_, p, _ := activity.StartedOf(e)
-				t.Logf("  %d %s %s", e.Record, e.At.Format(time.RFC3339Nano), p)
-				return nil
-			})
-			t.Logf("%s: %d %v", q, n, err)
-		}
 		t.Fatalf("the bookmark %d, before %d", a.src.Bookmarks[securityLog], mark)
 	}
 	// Off: set back, and read once more
