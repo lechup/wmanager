@@ -102,8 +102,68 @@ type Sources struct {
 	// Cleared are the service's own clears of the PrintService log, those of the last KeepCleared: Windows writes each
 	// in the System log, which the security events leave out (part 44b-2), however long they wait to be read
 	Cleared []time.Time `json:"cleared,omitempty"`
-	// NetworkOn is the computer's date SRUM's network was last read on (once a day, part 44b-4)
-	NetworkOn string `json:"network_on,omitempty"`
+	// SRUM's network (part 44b-4): its rows up to NetworkTo decided, counted or not (a read takes those after it);
+	// the tries toward a target (NetworkFor): the last one's time and how many, a try counted before it is made
+	NetworkTo    time.Time `json:"network_to,omitempty"`
+	NetworkFor   time.Time `json:"network_for,omitempty"`
+	NetworkTried time.Time `json:"network_tried,omitempty"`
+	NetworkTries int       `json:"network_tries,omitempty"`
+}
+
+// SRUM's network's reads (part 44b-4): toward a target, the time its rows are to be decided up to (the computer's
+// midnight while gathering is on, a period's end while off), from NetworkFrom after it, NetworkRetry apart, at most
+// NetworkTries times (failing, falling short or the service ending in one); each read decides the rows up to its
+// copy's newest but NetworkMargin (a copy without the database's logs may lack its last writes' rows, there the next
+// time: trial 70's review).
+const (
+	NetworkFrom   = 2 * time.Hour
+	NetworkRetry  = time.Hour
+	NetworkTries  = 3
+	NetworkMargin = 2 * time.Hour
+)
+
+// NetworkTarget is the time SRUM's rows are to be decided up to at now (in the computer's zone): zero for none.
+func (s *Sources) NetworkTarget(now time.Time) time.Time {
+	if s.Periods.On() {
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	}
+	if len(s.Periods) == 0 {
+		return time.Time{}
+	}
+	return s.Periods[len(s.Periods)-1].To
+}
+
+// NetworkFloor is the time SRUM's rows up to are decided: none before the periods counts.
+func (s *Sources) NetworkFloor() time.Time {
+	if len(s.Periods) > 0 && s.Periods[0].From.After(s.NetworkTo) {
+		return s.Periods[0].From
+	}
+	return s.NetworkTo
+}
+
+// NetworkDue tells SRUM's network is to be read at now.
+func (s *Sources) NetworkDue(now time.Time) bool {
+	target := s.NetworkTarget(now)
+	if target.IsZero() || !s.NetworkFloor().Before(target) || now.Before(target.Add(NetworkFrom)) {
+		return false
+	}
+	return !s.NetworkFor.Equal(target) || s.NetworkTries < NetworkTries && now.Sub(s.NetworkTried) >= NetworkRetry
+}
+
+// NetworkTry counts a read's try, before it is made.
+func (s *Sources) NetworkTry(now time.Time) {
+	if t := s.NetworkTarget(now); !s.NetworkFor.Equal(t) {
+		s.NetworkFor, s.NetworkTries = t, 0
+	}
+	s.NetworkTried = now
+	s.NetworkTries++
+}
+
+// NetworkCounts tells a row of SRUM's at at is counted in a read deciding the rows up to cut: after the floor, up to
+// cut, its hour (SRUM's rows are about an hour's) in a period, from keptFrom (the first of the days kept).
+func (s *Sources) NetworkCounts(at, cut, keptFrom time.Time) bool {
+	return at.After(s.NetworkFloor()) && !at.After(cut) && !at.Before(keptFrom) && s.Periods.Covers(at) &&
+		s.Periods.Covers(at.Add(-time.Hour))
 }
 
 // KeepCleared is how long the service's own clears are kept: the security events read later (a computer without its

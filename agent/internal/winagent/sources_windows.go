@@ -76,12 +76,12 @@ func (a *Activity) sources(now time.Time) {
 			s.Unread, a.powerAfter = false, 0
 		}
 	}
-	if a.networkDue(now, on) { // once a day, a period's end's tail too
-		a.readNetwork(now)
-	}
 	// The days' sums kept before the bookmark after them (else the bookmark kept later), and the prints counted kept
 	// before their events are cleared
 	kept := a.save() && a.saveSources() == nil
+	if kept {
+		a.startNetwork(now) // once a day, and after a period's end till its rows are decided
+	}
 	emptied := !owed
 	if kept && printsRead && owed {
 		emptied = a.clearPrints()
@@ -542,74 +542,76 @@ func readSmall(file string, max int) ([]byte, error) {
 	return b, err
 }
 
-// NetworkFrom is the hour of the computer's day SRUM's network is read from, once a day (SRUM writes about hourly,
-// so by then past the day before's midnight); NetworkTail how long after a period's end it is read still, its last
-// hours written.
-const (
-	NetworkFrom = 2
-	NetworkTail = 48 * time.Hour
-)
-
-// networkDue tells SRUM's network is to be read at now: once a day from NetworkFrom, while gathering is on and for
-// NetworkTail after a period's end, an hour after a read that failed.
-func (a *Activity) networkDue(now time.Time, on bool) bool {
-	s := &a.src
-	l := now.In(time.Local)
-	if l.Hour() < NetworkFrom || s.NetworkOn == l.Format(time.DateOnly) || now.Sub(a.networkTried) < time.Hour {
-		return false
+// startNetwork starts SRUM's network's read when due (activity.Sources.NetworkDue): its copy and read in a goroutine
+// of their own (seconds to minutes, the shadow copy most of it), counted by countNetwork in the activity's loop; the
+// try kept before it starts (one the service ends in, or crashes in, counted so).
+func (a *Activity) startNetwork(now time.Time) {
+	if a.networkBusy || !a.src.NetworkDue(now) {
+		return
 	}
-	return on || len(s.Periods) > 0 && now.Sub(s.Periods[len(s.Periods)-1].To) <= NetworkTail
+	a.src.NetworkTry(now)
+	if a.saveSources() != nil {
+		return
+	}
+	if a.networkDone == nil {
+		a.networkDone = make(chan srumRead, 1)
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	a.networkBusy = true
+	dir, after, done := filepath.Join(a.Dir, "srum"), a.src.NetworkFloor(), a.networkDone
+	go func() { done <- fetchSrum(ctx, dir, after) }()
 }
 
-// readNetwork reads SRUM's network (srum_windows.go): each row of a program by its path and of an employee's account,
-// its hour in a period gathering was on, counted on its day; a service's or a Store package's rows are Windows', not
-// a person's. The copy, in the activity's folder, is removed once read. An account not told stops the read: all of
-// it again the next time.
-func (a *Activity) readNetwork(now time.Time) bool {
-	a.networkTried = now
-	dir := filepath.Join(a.Dir, "srum")
-	os.RemoveAll(dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		a.Log.Warn("the activity: SRUM's folder not made", "err", err)
-		return false
+// countNetwork counts a read of SRUM's network (srum_windows.go): each row after the floor up to the copy's newest
+// but NetworkMargin, its hour in a period, of a program by its path and of an employee's account, on its day; a
+// service's or a Store package's rows are Windows', not a person's. The rows up to there decided, kept after the
+// days. An account not told stops the count: all of it again at the next try.
+func (a *Activity) countNetwork(r srumRead) {
+	a.networkBusy = false
+	if r.err != nil {
+		a.Log.Warn("the activity: SRUM's network not read", "err", r.err, "tries", a.src.NetworkTries)
+		return
 	}
-	defer os.RemoveAll(dir)
-	started := time.Now()
-	file, err := copySrum(dir)
-	if err != nil {
-		a.Log.Warn("the activity: SRUM's database not copied", "err", err)
-		return false
+	s := &a.src
+	cut := r.newest.Add(-activity.NetworkMargin)
+	if r.noTable {
+		cut = r.at.Add(-activity.NetworkMargin) // none kept here: a row written later is newer
 	}
-	ids, rows, err := readSrum(file, dir)
-	if err != nil {
-		a.Log.Warn("the activity: SRUM's database not read", "err", err)
-		return false
-	}
-	devices := volumeDevices()
+	l := r.at.In(time.Local)
+	keptFrom := time.Date(l.Year(), l.Month(), l.Day()-activity.KeepDays, 0, 0, 0, 0, time.Local)
+	a.people, a.failed = map[string]person{}, map[string]bool{} // this read's
 	var counted []activity.NetworkRow
-	for _, r := range rows {
-		if !a.src.Periods.Covers(r.at) {
+	for _, row := range r.rows {
+		if !s.NetworkCounts(row.at, cut, keptFrom) {
 			continue
 		}
-		user, app := ids[r.user], ids[r.app]
-		program, ok := activity.SrumProgram(app.name, devices)
+		user, app := r.ids[row.user], r.ids[row.app]
+		program, ok := activity.SrumProgram(app.name, r.devices)
 		if !ok || !strings.HasPrefix(user.sid, "S-1-5-21-") {
 			continue
 		}
 		p, err := a.personOf(user.sid)
 		if err != nil {
-			return false // the account told the next time, the rows read again
+			a.Log.Warn("the activity: SRUM's network not counted, an account not told", "err", err)
+			return
 		}
 		if p.employee != "" {
-			counted = append(counted, activity.NetworkRow{At: r.at, Employee: p.employee,
-				Program: activity.UserPath(program, p.profile), Sent: r.sent, Recv: r.recvd})
+			counted = append(counted, activity.NetworkRow{At: row.at, Employee: p.employee,
+				Program: activity.UserPath(program, p.profile), Sent: row.sent, Recv: row.recvd})
 		}
 	}
 	a.g.Networked(counted)
-	a.src.NetworkOn = now.In(time.Local).Format(time.DateOnly)
-	a.Log.Info("the activity: SRUM's network read", "rows", len(rows), "counted", len(counted), "ids", len(ids),
-		"took", time.Since(started).Round(time.Millisecond))
-	return true
+	if cut.After(s.NetworkTo) {
+		s.NetworkTo = cut
+	}
+	if a.save() {
+		a.saveSources()
+	}
+	a.Log.Info("the activity: SRUM's network read", "rows", len(r.rows), "counted", len(counted), "ids", len(r.ids),
+		"to", s.NetworkTo.Format(time.RFC3339), "no_table", r.noTable, "took", r.took.Round(time.Millisecond))
 }
 
 // clearPrints clears the PrintService log, read to its newest, so the documents' names don't stay there: whether it

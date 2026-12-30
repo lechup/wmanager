@@ -690,3 +690,88 @@ func TestNetworked(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworkDue(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	at := func(d, h int) time.Time { return time.Date(2027, 3, d, h, 0, 0, 0, loc) }
+	var s Sources
+	if s.NetworkDue(at(2, 12)) {
+		t.Fatal("no periods: due")
+	}
+	s.Periods = Periods{{From: at(1, 9)}}
+	// On: the target is the computer's midnight, from 02:00
+	if s.NetworkDue(at(1, 23)) || s.NetworkDue(at(2, 1)) || !s.NetworkDue(at(2, 2)) {
+		t.Fatal("on: the first read")
+	}
+	if got := s.NetworkTarget(at(2, 5)); !got.Equal(at(2, 0)) {
+		t.Fatal(got)
+	}
+	// Tries: NetworkRetry apart, at most NetworkTries toward a target, anew toward the next
+	s.NetworkTry(at(2, 2))
+	if s.NetworkDue(at(2, 2).Add(30*time.Minute)) || !s.NetworkDue(at(2, 3)) {
+		t.Fatal("the retry")
+	}
+	s.NetworkTry(at(2, 3))
+	s.NetworkTry(at(2, 4))
+	if s.NetworkTries != 3 || s.NetworkDue(at(2, 9)) || !s.NetworkDue(at(3, 2)) {
+		t.Fatal("the tries", s.NetworkTries)
+	}
+	s.NetworkTry(at(3, 2))
+	if s.NetworkTries != 1 || !s.NetworkFor.Equal(at(3, 0)) {
+		t.Fatal("anew", s.NetworkTries, s.NetworkFor)
+	}
+	// Decided up to the target: not due till the next midnight's 02:00
+	s.NetworkTo = at(3, 0).Add(time.Minute)
+	if s.NetworkDue(at(3, 5)) || s.NetworkDue(at(4, 1)) || !s.NetworkDue(at(4, 2)) {
+		t.Fatal("decided")
+	}
+	// Off: the target is the period's end, however long the computer was off after it
+	s.Periods.Turn(false, at(4, 18))
+	if got := s.NetworkTarget(at(7, 8)); !got.Equal(at(4, 18)) {
+		t.Fatal(got)
+	}
+	if s.NetworkDue(at(4, 19)) || !s.NetworkDue(at(7, 8)) {
+		t.Fatal("off: the end's rows")
+	}
+	s.NetworkTo = at(4, 18)
+	if s.NetworkDue(at(7, 8)) || s.NetworkDue(at(20, 8)) {
+		t.Fatal("off: decided")
+	}
+	// The floor: none before the periods
+	s = Sources{Periods: Periods{{From: at(5, 10)}}}
+	if !s.NetworkFloor().Equal(at(5, 10)) || s.NetworkDue(at(5, 12)) || !s.NetworkDue(at(6, 2)) {
+		t.Fatal("the floor", s.NetworkFloor())
+	}
+	s.NetworkTo = at(5, 23)
+	if !s.NetworkFloor().Equal(at(5, 23)) {
+		t.Fatal("the floor", s.NetworkFloor())
+	}
+}
+
+func TestNetworkCounts(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	at := func(d, h, m int) time.Time { return time.Date(2027, 3, d, h, m, 0, 0, loc) }
+	s := Sources{Periods: Periods{{From: at(1, 9, 0), To: at(1, 17, 0)}, {From: at(2, 9, 0)}}, NetworkTo: at(1, 12, 0)}
+	cut, kept := at(2, 12, 0), at(1, 0, 0)
+	for _, c := range []struct {
+		at   time.Time
+		want bool
+	}{
+		{at(1, 11, 0), false},  // before the floor
+		{at(1, 12, 0), false},  // at it: decided
+		{at(1, 13, 0), true},   // its hour in the period
+		{at(1, 16, 59), true},  // likewise
+		{at(1, 17, 30), false}, // after the end
+		{at(2, 9, 30), false},  // its hour partly before the period
+		{at(2, 10, 0), true},   // its hour in it
+		{at(2, 12, 0), true},   // at the cut
+		{at(2, 12, 1), false},  // after it: the next read's
+	} {
+		if got := s.NetworkCounts(c.at, cut, kept); got != c.want {
+			t.Errorf("%s: %v", c.at, got)
+		}
+	}
+	if s.NetworkCounts(at(1, 13, 0), cut, at(2, 0, 0)) {
+		t.Error("before the days kept")
+	}
+}

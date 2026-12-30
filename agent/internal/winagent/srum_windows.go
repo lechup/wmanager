@@ -57,26 +57,56 @@ const (
 	jetMoveFirst               = 0x80000000
 	jetMoveNext                = 1
 	jetErrNoCurrentRecord      = -1603
+	jetErrObjectNotFound       = -1305
 	jetWrnColumnNull           = 1004
 )
 
 // SrumFile is SRUM's database.
 const SrumFile = `C:\Windows\System32\sru\SRUDB.dat`
 
-// maxSrumRows is the most of the network table's rows a read takes (about 30 days of an hour's programs).
-const maxSrumRows = 2_000_000
+// maxSrumRows is the most of the network table's rows after the floor a read keeps (a day's are thousands);
+// maxSrumFile the largest SRUM database copied (they are tens of MB; a bloated one isn't copied each day).
+const (
+	maxSrumRows = 2_000_000
+	maxSrumFile = 1 << 30
+)
 
+// jetErr is an error of the engine's.
+type jetErr struct {
+	fn   string
+	code int32
+}
+
+func (e jetErr) Error() string { return fmt.Sprintf("%s: %d", e.fn, e.code) }
+
+// jetCall calls a function of the engine's: the pointers its arguments were converted from, in the call, are kept
+// alive (and where they are) through it, as by LazyProc.Call.
+//
+//go:uintptrescapes
 func jetCall(p *windows.LazyProc, a ...uintptr) error {
 	r, _, _ := p.Call(a...)
 	if e := int32(r); e < 0 {
-		return fmt.Errorf("%s: %d", p.Name, e)
+		return jetErr{p.Name, e}
 	}
 	return nil
 }
 
-func jetStr(s string) uintptr {
+// jetStr is a string for the engine, converted to uintptr in the call's arguments (jetCall keeping it alive).
+func jetStr(s string) *uint16 {
 	p, _ := windows.UTF16PtrFromString(s)
-	return uintptr(unsafe.Pointer(p))
+	return p
+}
+
+// srumRead is a read of SRUM's database: its ids, its network rows after a floor, the newest row's time.
+type srumRead struct {
+	at      time.Time // the copy's
+	ids     map[int32]srumID
+	rows    []srumRow
+	newest  time.Time         // the network table's newest row's (zero: none)
+	noTable bool              // no network table (Windows Server's: CI's)
+	devices map[string]string // the volumes' device paths to their drives
+	took    time.Duration
+	err     error
 }
 
 // srumID is an id of SRUM's map: a program's path or a service's or package's name, or an account's SID.
@@ -114,56 +144,55 @@ func esePageSize(file string) (int, error) {
 	}
 }
 
-// readSrum reads a copy of SRUM's database (repaired), its temp files in temp: its ids and its network rows.
-func readSrum(file, temp string) (map[int32]srumID, []srumRow, error) {
+// readSrum reads a copy of SRUM's database (repaired), its temp files in temp, into r: its ids, its network rows
+// after after and the newest row's time.
+func readSrum(file, temp string, after time.Time, r *srumRead) error {
 	page, err := esePageSize(file)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	runtime.LockOSThread() // the engine's sessions are its threads'
 	defer runtime.UnlockOSThread()
 	var inst uintptr
-	set := func(id, n uintptr, s string) error {
-		var sp uintptr
-		if s != "" {
-			sp = jetStr(s)
-		}
-		return jetCall(procJetSetSystemParam, uintptr(unsafe.Pointer(&inst)), 0, id, n, sp)
+	set := func(id, n uintptr, s *uint16) error {
+		return jetCall(procJetSetSystemParam, uintptr(unsafe.Pointer(&inst)), 0, id, n, uintptr(unsafe.Pointer(s)))
 	}
-	if err := set(jetParamDatabasePageSize, uintptr(page), ""); err != nil {
-		return nil, nil, err
+	if err := set(jetParamDatabasePageSize, uintptr(page), nil); err != nil {
+		return err
 	}
-	if err := jetCall(procJetCreateInstance, uintptr(unsafe.Pointer(&inst)), jetStr("wmanager-srum")); err != nil {
-		return nil, nil, err
+	if err := jetCall(procJetCreateInstance, uintptr(unsafe.Pointer(&inst)), uintptr(unsafe.Pointer(jetStr("wmanager-srum")))); err != nil {
+		return err
 	}
 	for _, p := range []struct {
 		id uintptr
 		s  string
 	}{{jetParamRecovery, "Off"}, {jetParamSystemPath, temp + `\`}, {jetParamTempPath, temp + `\tmp.edb`},
 		{jetParamLogFilePath, temp + `\`}, {jetParamBaseName, "wms"}} {
-		if err := set(p.id, 0, p.s); err != nil {
+		if err := set(p.id, 0, jetStr(p.s)); err != nil {
 			jetCall(procJetTerm, inst)
-			return nil, nil, err
+			return err
 		}
 	}
-	set(jetParamNoInformationEvent, 1, "")
+	set(jetParamNoInformationEvent, 1, nil)
 	if err := jetCall(procJetInit, uintptr(unsafe.Pointer(&inst))); err != nil {
 		jetCall(procJetTerm, inst)
-		return nil, nil, err
+		return err
 	}
 	defer jetCall(procJetTerm, inst)
 	var ses uintptr
 	if err := jetCall(procJetBeginSession, inst, uintptr(unsafe.Pointer(&ses)), 0, 0); err != nil {
-		return nil, nil, err
+		return err
 	}
 	defer jetCall(procJetEndSession, ses, 0)
-	if err := jetCall(procJetAttachDatabase2, ses, jetStr(file), 0, jetBitDbReadOnly); err != nil {
-		return nil, nil, fmt.Errorf("%w (-550: not repaired)", err)
+	name := jetStr(file) // held till the detach
+	if err := jetCall(procJetAttachDatabase2, ses, uintptr(unsafe.Pointer(name)), 0, jetBitDbReadOnly); err != nil {
+		return fmt.Errorf("%w (-550: not repaired)", err)
 	}
-	defer jetCall(procJetDetachDatabase, ses, jetStr(file))
+	defer func() { jetCall(procJetDetachDatabase, ses, uintptr(unsafe.Pointer(name))) }()
 	var db uint32
-	if err := jetCall(procJetOpenDatabase, ses, jetStr(file), 0, uintptr(unsafe.Pointer(&db)), jetBitDbReadOnly); err != nil {
-		return nil, nil, err
+	if err := jetCall(procJetOpenDatabase, ses, uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&db)),
+		jetBitDbReadOnly); err != nil {
+		return err
 	}
 	defer jetCall(procJetCloseDatabase, ses, uintptr(db), 0)
 
@@ -183,11 +212,12 @@ func readSrum(file, temp string) (map[int32]srumID, []srumRow, error) {
 		}
 		ids[idx] = srumID{name: utf16LE(blob)}
 	}); err != nil {
-		return nil, nil, err
+		return err
 	}
-	var rows []srumRow
-	if _, err := jetTable(ses, db, activity.SrumNetwork, []string{"TimeStamp", "AppId", "UserId", "BytesSent", "BytesRecvd"},
-		maxSrumRows, func(v [][]byte) {
+	r.ids = ids
+	over := false
+	_, err = jetTable(ses, db, activity.SrumNetwork, []string{"TimeStamp", "AppId", "UserId", "BytesSent", "BytesRecvd"},
+		0, func(v [][]byte) {
 			if len(v[0]) < 8 || len(v[1]) < 4 || len(v[2]) < 4 || len(v[3]) < 8 || len(v[4]) < 8 {
 				return
 			}
@@ -195,19 +225,34 @@ func readSrum(file, temp string) (map[int32]srumID, []srumRow, error) {
 			if at.IsZero() {
 				return
 			}
-			rows = append(rows, srumRow{at: at, app: int32(binary.LittleEndian.Uint32(v[1])),
+			if at.After(r.newest) {
+				r.newest = at
+			}
+			if !at.After(after) {
+				return
+			}
+			if len(r.rows) >= maxSrumRows {
+				over = true
+				return
+			}
+			r.rows = append(r.rows, srumRow{at: at, app: int32(binary.LittleEndian.Uint32(v[1])),
 				user: int32(binary.LittleEndian.Uint32(v[2])), sent: int64(binary.LittleEndian.Uint64(v[3])),
 				recvd: int64(binary.LittleEndian.Uint64(v[4]))})
-		}); err != nil {
-		return nil, nil, err
+		})
+	if je := (jetErr{}); errors.As(err, &je) && je.code == jetErrObjectNotFound && je.fn == procJetOpenTable.Name {
+		r.noTable = true
+		return nil
 	}
-	return ids, rows, nil
+	if err == nil && over {
+		err = fmt.Errorf("more than %d rows after %s", maxSrumRows, after.Format(time.RFC3339))
+	}
+	return err
 }
 
 // jetTable reads a table's columns of each row (a column without a value: nil), at most max rows (0: all): how many.
 func jetTable(ses uintptr, db uint32, name string, cols []string, max int, row func([][]byte)) (int, error) {
 	var tbl uintptr
-	if err := jetCall(procJetOpenTable, ses, uintptr(db), jetStr(name), 0, 0, jetBitTableReadOnly,
+	if err := jetCall(procJetOpenTable, ses, uintptr(db), uintptr(unsafe.Pointer(jetStr(name))), 0, 0, jetBitTableReadOnly,
 		uintptr(unsafe.Pointer(&tbl))); err != nil {
 		return 0, fmt.Errorf("the table %s: %w", name, err)
 	}
@@ -216,7 +261,7 @@ func jetTable(ses uintptr, db uint32, name string, cols []string, max int, row f
 	for i, c := range cols {
 		var def [9]uint32 // JET_COLUMNDEF: cbStruct, columnid, coltyp, wCountry and langid, cp and wCollate, cbMax, grbit
 		def[0] = uint32(unsafe.Sizeof(def))
-		if err := jetCall(procJetGetTableColumnInf, ses, tbl, jetStr(c), uintptr(unsafe.Pointer(&def)),
+		if err := jetCall(procJetGetTableColumnInf, ses, tbl, uintptr(unsafe.Pointer(jetStr(c))), uintptr(unsafe.Pointer(&def)),
 			uintptr(def[0]), 0); err != nil {
 			return 0, fmt.Errorf("the column %s of %s: %w", c, name, err)
 		}
@@ -270,15 +315,46 @@ func volumeDevices() map[string]string {
 	return out
 }
 
+// fetchSrum reads SRUM's database, its network rows after after: copied through a shadow copy into dir, repaired,
+// read, dir removed after (and at the service's start: one it ended in the middle of).
+func fetchSrum(ctx context.Context, dir string, after time.Time) (r srumRead) {
+	started := time.Now()
+	defer func() { r.took = time.Since(started) }()
+	os.RemoveAll(dir)
+	if r.err = os.MkdirAll(dir, 0o700); r.err != nil {
+		return r
+	}
+	defer os.RemoveAll(dir)
+	fi, err := os.Stat(SrumFile)
+	if err != nil {
+		r.err = err
+		return r
+	}
+	if fi.Size() > maxSrumFile {
+		r.err = fmt.Errorf("SRUM's database is %d MB, not copied", fi.Size()>>20)
+		return r
+	}
+	r.at = time.Now()
+	file, err := copySrum(ctx, dir)
+	if err != nil {
+		r.err = err
+		return r
+	}
+	if r.err = readSrum(file, dir, after, &r); r.err == nil {
+		r.devices = volumeDevices()
+	}
+	return r
+}
+
 // copySrum copies SRUM's database through a shadow copy into dir and repairs the copy: its path.
-func copySrum(dir string) (string, error) {
+func copySrum(ctx context.Context, dir string) (string, error) {
 	sys, err := windows.GetSystemDirectory()
 	if err != nil {
 		return "", err
 	}
 	file := filepath.Join(dir, "SRUDB.dat")
 	for _, args := range [][]string{{"/y", SrumFile, "/vss", "/d", file}, {"/p", file, "/o"}} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		cmd := exec.CommandContext(ctx, filepath.Join(sys, "esentutl.exe"), args...)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()

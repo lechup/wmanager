@@ -60,7 +60,10 @@ func evtClose(h uintptr) {
 	}
 }
 
-// evtCall calls a wevtapi function that returns a BOOL, its error Windows' own.
+// evtCall calls a wevtapi function that returns a BOOL, its error Windows' own: the pointers its arguments were
+// converted from, in the call, kept alive (and where they are) through it, as by LazyProc.Call.
+//
+//go:uintptrescapes
 func evtCall(p *windows.LazyProc, args ...uintptr) error {
 	r, _, err := p.Call(args...)
 	if r == 0 {
