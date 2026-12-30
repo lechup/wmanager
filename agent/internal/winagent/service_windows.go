@@ -412,20 +412,22 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	done := make(chan struct{})
 	var runErr error
 	go func() { runErr = a.Run(ctx); close(done) }()
-	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	// The sessions' notices: a cue for the statistics' gathering to read the sessions again (v1.5, part 44a; Activity,
+	// which the service runs once the state turns gathering on, part 44e)
+	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
 	for {
 		select {
 		case c := <-req:
 			switch c.Cmd {
 			case svc.Interrogate:
 				status <- c.CurrentStatus
+			case svc.SessionChange:
+				CueSessions()
 			case svc.Stop, svc.Shutdown:
 				status <- svc.Status{State: svc.StopPending}
 				cancel()
-				select {
-				case <-done:
-				case <-time.After(20 * time.Second):
-				}
+				// Windows' controls taken meanwhile (its sessions' notices among them), as the channel holds none
+				waitStopping(req, status, done, 20*time.Second)
 				// The restart's step under way ends first: a BIOS update's install in it (its job object would end it with
 				// the agent, half done) and the restart after it; at a shutdown Windows doesn't wait that long
 				if a.BIOSInstalling() {

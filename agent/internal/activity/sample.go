@@ -105,3 +105,53 @@ func plain(s string, max int) bool {
 // Active says whether the sample's moment counts as active: an input under 60 seconds old, the session not locked
 // (the lock is the service's to know, from Windows' notices and WTSSessionInfoEx, never the helper's).
 func (s Sample) Active(locked bool) bool { return !locked && s.Idle < ActiveIdle }
+
+// Line is the sample as the helper writes it: its texts without control characters and within their limits, one line
+// of JSON within MaxLine (a page title, then the program's name, left out where the line would be longer).
+func (s Sample) Line() []byte {
+	s.Program, s.Name = fit(s.Program, MaxPath), fit(s.Name, MaxName)
+	s.Title, s.App = fit(s.Title, MaxTitle), fit(s.App, MaxTitle)
+	if s.Program == "" && s.Kind == "" {
+		s.Kind = KindNone
+	}
+	if s.Kind != "" {
+		s.Program, s.Name = "", ""
+	}
+	if !IsBrowser(s.Program) || s.Title != "" && s.App != "" {
+		s.Title, s.App = "", ""
+	}
+	for i := 0; ; i++ {
+		var b bytes.Buffer
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		if e.Encode(s) != nil {
+			return nil
+		}
+		line := bytes.TrimSuffix(b.Bytes(), []byte("\n"))
+		if len(line) <= MaxLine || i == 3 {
+			return line
+		}
+		switch i {
+		case 0:
+			s.Title, s.App = "", ""
+		case 1:
+			s.Name = ""
+		case 2: // a path that long isn't one
+			s.Program, s.Kind = "", KindNone
+		}
+	}
+}
+
+// fit drops a text's control characters and cuts it to max characters.
+func fit(s string, max int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max])
+	}
+	return s
+}

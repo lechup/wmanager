@@ -2,6 +2,7 @@ package activity
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -67,6 +68,7 @@ type Gatherer struct {
 	counted map[string]time.Time
 	// elapsed is the time that passed from one sample to the next: the monotonic clock's (Time.Sub); the tests' own
 	elapsed func(from, to time.Time) time.Duration
+	dirty   map[string]bool // the dates changed since Dirty
 }
 
 type dayKey struct{ date, employee string }
@@ -89,7 +91,7 @@ type taken struct {
 // NewGatherer sums by the days of loc (the computer's own zone, time.Local).
 func NewGatherer(loc *time.Location) *Gatherer {
 	return &Gatherer{loc: loc, days: map[dayKey]*day{}, last: map[uint32]taken{}, counted: map[string]time.Time{},
-		elapsed: func(from, to time.Time) time.Duration { return to.Sub(from) }}
+		elapsed: func(from, to time.Time) time.Duration { return to.Sub(from) }, dirty: map[string]bool{}}
 }
 
 // Take adds a sample of a session of an employee's, made at at (time.Now(), its monotonic reading kept); locked is
@@ -176,6 +178,7 @@ func (g *Gatherer) split(employee string, from, to time.Time, add func(d *day, h
 }
 
 func (g *Gatherer) day(date, employee string) *day {
+	g.dirty[date] = true
 	k := dayKey{date, employee}
 	d := g.days[k]
 	if d == nil {
@@ -264,6 +267,8 @@ func (d *day) snapshot() Day {
 func (g *Gatherer) Restore(days []Day) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	dirty := maps.Clone(g.dirty) // what is taken back is kept already
+	defer func() { g.dirty = dirty }()
 	for _, in := range days {
 		d := g.day(in.Date, in.Employee)
 		d.ActiveMs += in.ActiveMs
@@ -280,6 +285,22 @@ func (g *Gatherer) Restore(days []Day) {
 		d.OtherTitles += in.OtherTitles
 		d.NotGathered += in.NotGathered
 	}
+}
+
+// Dirty gives the dates whose sums changed since its last call (to be kept, Store.Save), in order.
+func (g *Gatherer) Dirty() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	dates := slices.Sorted(maps.Keys(g.dirty))
+	clear(g.dirty)
+	return dates
+}
+
+// MarkDirty marks a date to be kept again (its keeping failed).
+func (g *Gatherer) MarkDirty(date string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.dirty[date] = true
 }
 
 // Forget drops the sums of the dates before date (sent, or past the days kept).
