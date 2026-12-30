@@ -1,6 +1,7 @@
 package winagent
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -176,11 +177,76 @@ func TestActivitySourcesSet(t *testing.T) {
 			t.Fatal("the print log, off, not cleared:", err)
 		}
 	}
-	// Off still: nothing read, nothing set
+	// Read on till a read a while after the end (Settle), then off still: nothing read, nothing set
+	if !a.src.Unread {
+		t.Fatal("the period's end done at once")
+	}
+	a.sources(time.Now().Add(Settle))
+	if a.src.Unread {
+		t.Fatalf("the period's end not done: %+v", a.src)
+	}
 	m := a.src.Bookmarks[securityLog]
 	exec.Command(filepath.Join(sys, "whoami.exe")).Run()
-	a.sources(time.Now())
+	a.sources(time.Now().Add(2 * Settle))
 	if a.src.Bookmarks[securityLog] != m || a.src.Found != nil {
 		t.Fatalf("%+v", a.src)
+	}
+}
+
+// TestPowerRead reads the computer's power: the battery report (where Windows makes one: not on every Windows
+// Server) and the returns from sleep, over the last three days taken as gathered.
+func TestPowerRead(t *testing.T) {
+	a := &Activity{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	a.store = activity.Store{Dir: a.Dir}
+	a.g = activity.NewGatherer(time.Local)
+	a.src.Periods = activity.Periods{{From: time.Now().Add(-72 * time.Hour)}}
+	a.people, a.failed = map[string]person{}, map[string]bool{}
+	if !a.readSleeps() {
+		t.Fatal("the returns from sleep not read")
+	}
+	// The boots' types (Fast Startup's left out of hibernations): this computer's boot is there, its type read
+	types := []string{}
+	if _, err := queryEvents(activity.SystemLog, bootQuery(time.Now().AddDate(0, 0, -30), time.Now()), 50, func(b []byte) error {
+		e, err := activity.ParseEvent(b)
+		if err == nil {
+			types = append(types, e.Data["BootType"])
+		}
+		return err
+	}); err != nil || len(types) == 0 || types[len(types)-1] == "" {
+		t.Fatalf("the boots' types %q (%v)", types, err)
+	}
+	t.Logf("the boots' types: %q; Fast Startup's from the last 3 days: %v", types, a.fastStartup(time.Now().Add(-72*time.Hour), time.Now()))
+	sys, _ := windows.GetSystemDirectory()
+	file := filepath.Join(t.TempDir(), "report.xml")
+	out, err := exec.Command(filepath.Join(sys, "powercfg.exe"), "/batteryreport", "/xml", "/output", file).CombinedOutput()
+	if err != nil {
+		t.Skipf("no battery report here: %v %s", err, out)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := activity.ParseBatteryReport(b)
+	if err != nil {
+		t.Fatalf("%v: %.2000s", err, b)
+	}
+	t.Logf("the report: %s, %d stretches active, batteries %+v", r.Scan.Local(), len(r.Stretches), r.Batteries)
+	if !a.readPower() {
+		t.Fatal("the battery report not read")
+	}
+	if _, err := os.Stat(filepath.Join(a.Dir, "battery-report.xml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the report left:", err)
+	}
+	var on int64
+	for _, date := range a.g.Dates() {
+		for _, d := range a.g.Days(date) {
+			if d.Employee == activity.Computer && d.Power != nil {
+				t.Logf("%s: %+v", date, *d.Power)
+				on += d.Power.OnMainsMs + d.Power.OnBatteryMs
+			}
+		}
+	}
+	if len(r.Stretches) > 0 && on == 0 {
+		t.Fatal("no time active counted")
 	}
 }

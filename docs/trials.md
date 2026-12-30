@@ -1973,3 +1973,29 @@ with `Out-Printer`, one a page, one 150 lines.
 waits for the next read then), a print still printing when the log is set off (its 307 written after: not
 counted, as it ended after the period).
 
+## Trial 69: power, a hibernation and the battery report (v1.5, 44b-3)
+
+On the test machine `pro` (Windows 11 Pro, Polish, no battery), 2026-12-30.
+
+- **Its sleep states:** none but hibernation: standby (S3) is turned off by its display adapter (Microsoft's basic
+  one), S0 low power idle not in its firmware. Hibernated (`shutdown /h`), started again, it resumed.
+- **The events:** Kernel-Power 42 (entering, state 5), 107 (resumed), 566 (its sessions); Power-Troubleshooter 1
+  with the sleep's and the wake's time (UTC), the state (5, hibernation), the wake's source (none here).
+- **The battery report:** `Batteries` empty; recent usage's entries with their time, length (in 100 ns), `Ac` and
+  type: `Active`, `Suspend` (the machine off as well as hibernated: the hours it was stopped between trials too) and
+  `ReportGenerated` (its length not one). History's weekly entries too, not read.
+- **Gathered:** the gathering run on for 7 minutes (the sources every minute), the machine hibernated 3 minutes in,
+  for 13 minutes, so past the gathering's end, and started again: the first read after it closed the period (the
+  change seen at a read), read the return and the report. The computer's row: 1 hibernation, 12.9 minutes asleep,
+  3.75 minutes active on the mains (from the period's start to the hibernation: the report's stretch after the wake
+  began after the read that closed the period), none on battery.
+- **Fast Startup:** turned on (hibernation on, `HiberbootEnabled` 1), `shutdown /s /hybrid` still booted cold on the
+  machine (Kernel-Boot 27, its type 0), with no Power-Troubleshooter event. A resume from hibernation is type 2;
+  Fast Startup's boot would be type 1 (Microsoft's), which the agent takes as the computer off.
+
+**What it decides:** sleeps come from the events, not the report's suspended stretches (off time too); a change of
+gathering made while the computer sleeps is seen at its first read after it (part 44e may give the change's time).
+
+**Not tried:** a real laptop's battery (its capacities and cycles, time on battery), standby (S3), modern standby
+(S0 low power idle), Fast Startup's boot itself (whether it writes a Power-Troubleshooter event).
+
