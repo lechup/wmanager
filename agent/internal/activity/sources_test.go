@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -355,5 +356,175 @@ func TestPrintLogOwed(t *testing.T) {
 	c := PruneCleared([]time.Time{at, at.Add(time.Hour), at.Add(2 * time.Hour)}, at.Add(time.Hour))
 	if len(c) != 2 || c[0] != at.Add(time.Hour) {
 		t.Fatal(c)
+	}
+}
+
+// woke1 is a return from hibernation as Windows wrote it (trial 69, the test machine).
+const woke1 = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Power-Troubleshooter' Guid='{cdc05e28-c449-49c6-b9d2-88cf761644df}'/><EventID>1</EventID><Version>3</Version><Level>4</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x8000000000000000</Keywords><TimeCreated SystemTime='2026-12-30T21:14:52.1601688Z'/><EventRecordID>2147</EventRecordID><Correlation ActivityID='{4eacc4e3-cd16-4340-bdb3-34786835ccb5}'/><Execution ProcessID='3432' ThreadID='896'/><Channel>System</Channel><Computer>WM-TEST-PRO</Computer><Security UserID='S-1-5-19'/></System><EventData><Data Name='SleepTime'>2026-12-30T21:12:01.2045454Z</Data><Data Name='WakeTime'>2026-12-30T21:14:45.0579949Z</Data><Data Name='SleepDuration'>15083</Data><Data Name='WakeDuration'>2162</Data><Data Name='DriverInitDuration'>1042</Data><Data Name='BiosInitDuration'>11636</Data><Data Name='HiberWriteDuration'>31468</Data><Data Name='HiberReadDuration'>38622</Data><Data Name='HiberPagesWritten'>194168</Data><Data Name='Attributes'>1979728129</Data><Data Name='TargetState'>5</Data><Data Name='EffectiveState'>5</Data><Data Name='WakeSourceType'>0</Data><Data Name='WakeSourceTextLength'>0</Data><Data Name='WakeSourceText'></Data><Data Name='WakeTimerOwnerLength'>0</Data><Data Name='WakeTimerContextLength'>0</Data><Data Name='NoMultiStageResumeReason'>0</Data><Data Name='WakeTimerOwner'></Data><Data Name='WakeTimerContext'></Data><Data Name='CheckpointDuration'>1171</Data></EventData></Event>`
+
+func TestSleptOf(t *testing.T) {
+	e, err := ParseEvent([]byte(woke1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to, hib, ok := SleptOf(e)
+	if !ok || !hib || from.Format(time.RFC3339) != "2026-12-30T21:12:01Z" || to.Sub(from).Round(time.Second) != 164*time.Second {
+		t.Fatal(from, to, hib, ok)
+	}
+	e.Data["TargetState"] = "4" // a sleep (S3)
+	if _, _, hib, ok := SleptOf(e); !ok || hib {
+		t.Fatal(hib, ok)
+	}
+	for name, change := range map[string]func(*Event){
+		"another event":    func(e *Event) { e.ID = 2 },
+		"another provider": func(e *Event) { e.Provider = "Microsoft-Windows-Kernel-Power" },
+		"no sleep time":    func(e *Event) { e.Data["SleepTime"] = "" },
+		"no wake time":     func(e *Event) { e.Data["WakeTime"] = "x" },
+		"woke before":      func(e *Event) { e.Data["WakeTime"] = "2026-12-30T21:12:01Z" },
+		"too long":         func(e *Event) { e.Data["SleepTime"] = "2026-10-01T00:00:00Z" },
+	} {
+		e, _ := ParseEvent([]byte(woke1))
+		change(&e)
+		if _, _, _, ok := SleptOf(e); ok {
+			t.Error(name)
+		}
+	}
+}
+
+// report69 is a battery report's shape as the test machine gave it (trial 69), a battery added as laptops give it.
+const report69 = "\xef\xbb\xbf" + `<?xml version="1.0" encoding="utf-8"?>
+<?xml-stylesheet type='text/xsl' href='C:\battery-stylesheet.xsl'?>
+<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012">
+  <ReportInformation>
+    <ReportGuid>83d57152-afcf-40b1-8a8d-8889fe978d05</ReportGuid>
+    <ReportVersion>1.1</ReportVersion>
+    <ScanTime>2026-12-30T21:16:48Z</ScanTime>
+    <LocalScanTime>2026-12-30T22:16:48</LocalScanTime>
+  </ReportInformation>
+  <SystemInformation><ComputerName>WM-TEST-PRO</ComputerName><PlatformRole>Desktop</PlatformRole></SystemInformation>
+  <Batteries>
+    <Battery><Id>DELL 0JWGP51</Id><Manufacturer>SMP</Manufacturer><SerialNumber>1234</SerialNumber><Chemistry>LiP</Chemistry><DesignCapacity>52003</DesignCapacity><FullChargeCapacity>48120</FullChargeCapacity><CycleCount>38</CycleCount></Battery>
+  </Batteries>
+  <RecentUsage>
+    <UsageEntry Timestamp="2026-12-30T21:04:19Z" LocalTimestamp="2026-12-30T22:04:19" Duration="4668989702" Ac="1" EntryType="Active" ChargeCapacity="0" Discharge="0" FullChargeCapacity="0" IsNextOnBattery="0" />
+    <UsageEntry Timestamp="2026-12-30T21:12:06Z" LocalTimestamp="2026-12-30T22:12:06" Duration="1931497150" Ac="1" EntryType="Suspend" ChargeCapacity="0" Discharge="0" FullChargeCapacity="0" IsNextOnBattery="0" />
+    <UsageEntry Timestamp="2026-12-30T21:15:19Z" LocalTimestamp="2026-12-30T22:15:19" Duration="3000000000" Ac="0" EntryType="Active" ChargeCapacity="0" Discharge="0" FullChargeCapacity="0" IsNextOnBattery="0" />
+    <UsageEntry Timestamp="2026-12-30T21:16:48Z" LocalTimestamp="2026-12-30T22:16:48" Duration="18446744073709236" Ac="1" EntryType="ReportGenerated" ChargeCapacity="0" Discharge="0" FullChargeCapacity="0" IsNextOnBattery="0" />
+    <UsageEntry Timestamp="2026-12-30T21:00:00Z" LocalTimestamp="2026-12-30T22:00:00" Duration="x" Ac="1" EntryType="Active" />
+  </RecentUsage>
+</BatteryReport>`
+
+func TestParseBatteryReport(t *testing.T) {
+	r, err := ParseBatteryReport([]byte(report69))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(s string) time.Time { v, _ := time.Parse(time.RFC3339, s); return v }
+	want := []Stretch{
+		{From: at("2026-12-30T21:04:19Z"), To: at("2026-12-30T21:04:19Z").Add(4668989702 * 100)},
+		{From: at("2026-12-30T21:15:19Z"), To: at("2026-12-30T21:16:48Z"), OnBattery: true}, // up to the report's time
+	}
+	if !r.Scan.Equal(at("2026-12-30T21:16:48Z")) || !slices.EqualFunc(r.Stretches, want, func(a, b Stretch) bool {
+		return a.From.Equal(b.From) && a.To.Equal(b.To) && a.OnBattery == b.OnBattery
+	}) {
+		t.Fatalf("%+v", r)
+	}
+	if len(r.Batteries) != 1 || r.Batteries[0] != (Battery{Name: "DELL 0JWGP51", DesignMWh: 52003, FullMWh: 48120, Cycles: 38}) {
+		t.Fatalf("%+v", r.Batteries)
+	}
+	// Without a battery (the test machine's own), many batteries, a report not one
+	if r, err := ParseBatteryReport([]byte(strings.Replace(report69, "<Battery>", "<X>", 1))); err == nil || len(r.Batteries) != 0 {
+		t.Log("a report without its battery's element closed:", err)
+	}
+	none := report69[:strings.Index(report69, "<Batteries>")] + "<Batteries>\n  </Batteries>" + report69[strings.Index(report69, "</Batteries>")+len("</Batteries>"):]
+	if r, err := ParseBatteryReport([]byte(none)); err != nil || len(r.Batteries) != 0 || len(r.Stretches) != 2 {
+		t.Fatal(r, err)
+	}
+	one := report69[strings.Index(report69, "<Battery>"):strings.Index(report69, "</Batteries>")]
+	many := strings.Replace(report69, one, strings.Repeat(one, MaxBatteries+2), 1)
+	if r, err := ParseBatteryReport([]byte(many)); err != nil || len(r.Batteries) != MaxBatteries {
+		t.Fatal(len(r.Batteries), err)
+	}
+	for _, bad := range []string{"", "<BatteryReport/>", strings.Replace(report69, "2026-12-30T21:16:48Z</ScanTime>", "x</ScanTime>", 1),
+		strings.Repeat(" ", MaxReport+1)} {
+		if _, err := ParseBatteryReport([]byte(bad)); err == nil {
+			t.Errorf("read: %.40q", bad)
+		}
+	}
+}
+
+func TestClip(t *testing.T) {
+	at := time.Date(2027, 3, 1, 10, 0, 0, 0, time.UTC)
+	p := Periods{{From: at, To: at.Add(time.Hour)}, {From: at.Add(2 * time.Hour)}}
+	got := p.Clip(at.Add(-time.Hour), at.Add(3*time.Hour))
+	want := []Period{{From: at, To: at.Add(time.Hour)}, {From: at.Add(2 * time.Hour), To: at.Add(3 * time.Hour)}}
+	if !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	if got := p.Clip(at.Add(30*time.Minute), at.Add(90*time.Minute)); !slices.Equal(got, []Period{{From: at.Add(30 * time.Minute), To: at.Add(time.Hour)}}) {
+		t.Fatal(got)
+	}
+	if got := p.Clip(at.Add(time.Hour), at.Add(2*time.Hour)); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestPowerDays(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	g := NewGatherer(loc)
+	mid := time.Date(2027, 3, 2, 0, 0, 0, 0, loc)
+	// A sleep across midnight: counted on its wake's day, its time on both
+	g.Slept(mid.Add(2*time.Hour), []Period{{From: mid.Add(-time.Hour), To: mid.Add(2 * time.Hour)}}, false, SystemLog, 10)
+	g.Slept(mid.Add(2*time.Hour), []Period{{From: mid.Add(-time.Hour), To: mid.Add(2 * time.Hour)}}, false, SystemLog, 10) // read again
+	g.Slept(mid.Add(5*time.Hour), []Period{{From: mid.Add(4 * time.Hour), To: mid.Add(4*time.Hour + 30*time.Minute)},
+		{From: mid.Add(4*time.Hour + 40*time.Minute), To: mid.Add(5 * time.Hour)}}, true, SystemLog, 11) // two spans gathered
+	power := func(date string) Power {
+		for _, d := range g.Days(date) {
+			if d.Employee == Computer && d.Power != nil {
+				return *d.Power
+			}
+		}
+		return Power{}
+	}
+	if p := power("2027-03-01"); p.Sleeps != 0 || p.SleptMs != time.Hour.Milliseconds() {
+		t.Fatalf("%+v", p)
+	}
+	if p := power("2027-03-02"); p.Sleeps != 1 || p.Hibernations != 1 || p.SleptMs != (2*time.Hour+50*time.Minute).Milliseconds() {
+		t.Fatalf("%+v", p)
+	}
+	// A sleep read again after the wake's day was kept but not the day before: the day before counts it, once
+	h := NewGatherer(loc)
+	h.Restore([]Day{{Date: "2027-03-02", Employee: Computer, Marks: map[string]int64{SystemLog: 10}, Power: &Power{Sleeps: 1}}})
+	h.Slept(mid.Add(2*time.Hour), []Period{{From: mid.Add(-time.Hour), To: mid.Add(2 * time.Hour)}}, false, SystemLog, 10)
+	if d := h.Days("2027-03-02"); d[0].Power.Sleeps != 1 || d[0].Power.SleptMs != 0 {
+		t.Fatalf("%+v", d[0].Power)
+	}
+	if d := h.Days("2027-03-01"); len(d) != 1 || d[0].Power.SleptMs != time.Hour.Milliseconds() || d[0].Power.Sleeps != 0 {
+		t.Fatalf("%+v", d)
+	}
+	// The report's stretches, read again and longer: counted once, on battery and on the mains apart
+	g.Powered(mid.Add(8*time.Hour), mid.Add(9*time.Hour), false)
+	g.Powered(mid.Add(8*time.Hour), mid.Add(9*time.Hour+10*time.Minute), false) // the same stretch, longer
+	g.Powered(mid.Add(9*time.Hour+10*time.Minute), mid.Add(9*time.Hour+40*time.Minute), true)
+	g.Powered(mid.Add(-30*time.Minute), mid.Add(30*time.Minute), false) // across midnight, the day before new
+	if p := power("2027-03-02"); p.OnMainsMs != (70*time.Minute).Milliseconds() || p.OnBatteryMs != (30*time.Minute).Milliseconds() {
+		t.Fatalf("%+v", p)
+	}
+	if p := power("2027-03-01"); p.OnMainsMs != (30 * time.Minute).Milliseconds() {
+		t.Fatalf("%+v", p)
+	}
+	// The batteries: the day's last report's
+	g.Batteries(mid.Add(9*time.Hour), []Battery{{Name: "A", FullMWh: 1}})
+	g.Batteries(mid.Add(10*time.Hour), []Battery{{Name: "A", FullMWh: 2}})
+	if p := power("2027-03-02"); len(p.Batteries) != 1 || p.Batteries[0].FullMWh != 2 {
+		t.Fatalf("%+v", p)
+	}
+	// Kept and taken back: the same sums, the marks too (a stretch read again counts nothing)
+	k := NewGatherer(loc)
+	k.Restore(g.Days("2027-03-02"))
+	k.Powered(mid.Add(8*time.Hour), mid.Add(9*time.Hour+40*time.Minute), false)
+	k.Slept(mid.Add(5*time.Hour), []Period{{From: mid.Add(4 * time.Hour), To: mid.Add(5 * time.Hour)}}, true, SystemLog, 11)
+	if d := k.Days("2027-03-02"); len(d) != 1 || d[0].Power.Batteries == nil || d[0].Power.OnMainsMs != (70*time.Minute).Milliseconds() || d[0].Power.Hibernations != 1 {
+		t.Fatalf("%+v", d[0].Power)
 	}
 }

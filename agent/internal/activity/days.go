@@ -49,6 +49,8 @@ type Day struct {
 	// their prints, per printer (Windows' PrintService event 307), never a document's name
 	Prints      []PrintCount `json:"prints"`
 	OtherPrints PrintCount   `json:"other_prints"` // past MaxPrinters, Printer empty
+	// the computer's power and battery, in its own row (Employee Computer) only
+	Power *Power `json:"power,omitempty"`
 }
 
 // ProgramTime is the active time with a program in the foreground.
@@ -79,6 +81,27 @@ type PrintCount struct {
 	Printer string `json:"printer"`
 	Jobs    int64  `json:"jobs"`
 	Pages   int64  `json:"pages"`
+}
+
+// Computer is the Employee of a computer's own row: its power's (part 44b-3), of the computer rather than a person.
+const Computer = ""
+
+// Power is a computer's day of power and battery (part 44b-3).
+type Power struct {
+	Sleeps       int64     `json:"sleeps"`       // returns from sleep (Windows' Power-Troubleshooter event 1)
+	Hibernations int64     `json:"hibernations"` // returns from hibernation (the same event, to state S4)
+	SleptMs      int64     `json:"slept_ms"`     // the day's share of both
+	OnMainsMs    int64     `json:"on_mains_ms"`  // active on the mains (the battery report's stretches)
+	OnBatteryMs  int64     `json:"on_battery_ms"`
+	Batteries    []Battery `json:"batteries,omitempty"` // as the day's last report gave them; none without a battery
+}
+
+// Battery is a battery as the battery report gives it.
+type Battery struct {
+	Name      string `json:"name"`       // the report's id of it: its maker's model
+	DesignMWh int64  `json:"design_mwh"` // its capacity as designed
+	FullMWh   int64  `json:"full_mwh"`   // its full-charge capacity now
+	Cycles    int64  `json:"cycles"`
 }
 
 // MaxPrinters is the most printers a person's day lists; beyond them, "other".
@@ -304,7 +327,10 @@ func (g *Gatherer) Started(employee string, at time.Time, program string, window
 // counting is the day an event of a log is counted into, and false when its date counted it already; its record is
 // marked counted.
 func (g *Gatherer) counting(employee string, at time.Time, log string, record int64) (*day, bool) {
-	date := at.In(g.loc).Format(time.DateOnly)
+	return g.countingOn(at.In(g.loc).Format(time.DateOnly), employee, log, record)
+}
+
+func (g *Gatherer) countingOn(date, employee string, log string, record int64) (*day, bool) {
 	if record <= g.marks[date][log] {
 		return nil, false
 	}
@@ -315,6 +341,98 @@ func (g *Gatherer) counting(employee string, at time.Time, log string, record in
 	}
 	d.Marks[log] = record
 	return d, true
+}
+
+// piece is a stretch's part on one day of the computer's clock.
+type piece struct {
+	date     string
+	from, to time.Time
+}
+
+// pieces splits from to to by the computer's days.
+func (g *Gatherer) pieces(from, to time.Time) []piece {
+	var out []piece
+	for from.Before(to) {
+		l := from.In(g.loc)
+		end := time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, g.loc)
+		if to.Before(end) {
+			end = to
+		}
+		out = append(out, piece{l.Format(time.DateOnly), from, end})
+		from = end
+	}
+	return out
+}
+
+func (d *day) power() *Power {
+	if d.Power == nil {
+		d.Power = &Power{}
+	}
+	return d.Power
+}
+
+// Slept counts a return from sleep or hibernation at wake, an event the record of a log: on the day of its wake, and
+// its time asleep (spans, those of it gathering was on in) on the days it falls on; a date counts a record once.
+func (g *Gatherer) Slept(wake time.Time, spans []Period, hibernated bool, log string, record int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	got := map[string]*day{} // the dates counting the record: their day; nil, a date that counted it already
+	take := func(date string) *day {
+		d, seen := got[date]
+		if !seen {
+			d, _ = g.countingOn(date, Computer, log, record)
+			got[date] = d
+		}
+		return d
+	}
+	if d := take(wake.In(g.loc).Format(time.DateOnly)); d != nil {
+		if hibernated {
+			d.power().Hibernations++
+		} else {
+			d.power().Sleeps++
+		}
+	}
+	for _, s := range spans {
+		for _, p := range g.pieces(s.From, s.To) {
+			if d := take(p.date); d != nil {
+				d.power().SleptMs += p.to.Sub(p.from).Milliseconds()
+			}
+		}
+	}
+}
+
+// powerMark is the mark of the battery report's stretches: each date's end of the stretches counted, Unix ms.
+const powerMark = "power"
+
+// Powered counts a stretch from from to to active, on battery or on the mains (the battery report's), on the days it
+// falls on: a date counts only what is past its stretches counted, so a report read again counts nothing twice.
+func (g *Gatherer) Powered(from, to time.Time, onBattery bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, p := range g.pieces(from, to) {
+		start, end := max(p.from.UnixMilli(), g.marks[p.date][powerMark]), p.to.UnixMilli()
+		if end <= start {
+			continue
+		}
+		d := g.day(p.date, Computer)
+		if onBattery {
+			d.power().OnBatteryMs += end - start
+		} else {
+			d.power().OnMainsMs += end - start
+		}
+		g.mark(p.date, powerMark, end)
+		if d.Marks == nil {
+			d.Marks = map[string]int64{}
+		}
+		d.Marks[powerMark] = max(d.Marks[powerMark], end)
+	}
+}
+
+// Batteries keeps the batteries as a report made at at gave them, on its day.
+func (g *Gatherer) Batteries(at time.Time, b []Battery) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.day(at.In(g.loc).Format(time.DateOnly), Computer).power().Batteries = slices.Clone(b)
 }
 
 // Renumbered drops a log's marks above its newest record (the log made anew: its records numbered from 1 again; the
@@ -404,6 +522,11 @@ func (d *day) snapshot() Day {
 	slices.SortFunc(out.Prints, func(a, b PrintCount) int {
 		return cmp.Or(cmp.Compare(b.Pages, a.Pages), cmp.Compare(b.Jobs, a.Jobs), strings.Compare(a.Printer, b.Printer))
 	})
+	if d.Power != nil {
+		p := *d.Power
+		p.Batteries = slices.Clone(p.Batteries)
+		out.Power = &p
+	}
 	return out
 }
 
@@ -445,6 +568,17 @@ func (g *Gatherer) Restore(days []Day) {
 		}
 		d.OtherPrints.Jobs += in.OtherPrints.Jobs
 		d.OtherPrints.Pages += in.OtherPrints.Pages
+		if p := in.Power; p != nil {
+			q := d.power()
+			q.Sleeps += p.Sleeps
+			q.Hibernations += p.Hibernations
+			q.SleptMs += p.SleptMs
+			q.OnMainsMs += p.OnMainsMs
+			q.OnBatteryMs += p.OnBatteryMs
+			if q.Batteries == nil { // the day's own report after the restart is the later
+				q.Batteries = slices.Clone(p.Batteries)
+			}
+		}
 	}
 }
 

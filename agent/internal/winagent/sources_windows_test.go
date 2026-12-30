@@ -1,6 +1,7 @@
 package winagent
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -182,5 +183,51 @@ func TestActivitySourcesSet(t *testing.T) {
 	a.sources(time.Now())
 	if a.src.Bookmarks[securityLog] != m || a.src.Found != nil {
 		t.Fatalf("%+v", a.src)
+	}
+}
+
+// TestPowerRead reads the computer's power: the battery report (where Windows makes one: not on every Windows
+// Server) and the returns from sleep, over the last three days taken as gathered.
+func TestPowerRead(t *testing.T) {
+	a := &Activity{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	a.store = activity.Store{Dir: a.Dir}
+	a.g = activity.NewGatherer(time.Local)
+	a.src.Periods = activity.Periods{{From: time.Now().Add(-72 * time.Hour)}}
+	a.people, a.failed = map[string]person{}, map[string]bool{}
+	if !a.readSleeps() {
+		t.Fatal("the returns from sleep not read")
+	}
+	sys, _ := windows.GetSystemDirectory()
+	file := filepath.Join(t.TempDir(), "report.xml")
+	out, err := exec.Command(filepath.Join(sys, "powercfg.exe"), "/batteryreport", "/xml", "/output", file).CombinedOutput()
+	if err != nil {
+		t.Skipf("no battery report here: %v %s", err, out)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := activity.ParseBatteryReport(b)
+	if err != nil {
+		t.Fatalf("%v: %.2000s", err, b)
+	}
+	t.Logf("the report: %s, %d stretches active, batteries %+v", r.Scan.Local(), len(r.Stretches), r.Batteries)
+	if !a.readPower() {
+		t.Fatal("the battery report not read")
+	}
+	if _, err := os.Stat(filepath.Join(a.Dir, "battery-report.xml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the report left:", err)
+	}
+	var on int64
+	for _, date := range a.g.Dates() {
+		for _, d := range a.g.Days(date) {
+			if d.Employee == activity.Computer && d.Power != nil {
+				t.Logf("%s: %+v", date, *d.Power)
+				on += d.Power.OnMainsMs + d.Power.OnBatteryMs
+			}
+		}
+	}
+	if len(r.Stretches) > 0 && on == 0 {
+		t.Fatal("no time active counted")
 	}
 }

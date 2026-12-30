@@ -43,6 +43,24 @@ func (p Periods) Covers(t time.Time) bool {
 	return false
 }
 
+// Clip gives the parts of from to to the periods cover (an open period up to to).
+func (p Periods) Clip(from, to time.Time) []Period {
+	var out []Period
+	for _, x := range p {
+		f, t := x.From, to
+		if !x.To.IsZero() && x.To.Before(t) {
+			t = x.To
+		}
+		if from.After(f) {
+			f = from
+		}
+		if f.Before(t) {
+			out = append(out, Period{From: f, To: t})
+		}
+	}
+	return out
+}
+
 // Turn opens a period at at when on and none is open, or closes the open one at at when off. A period a clock set
 // back closes before its start covers nothing, and goes.
 func (p *Periods) Turn(on bool, at time.Time) {
@@ -336,4 +354,108 @@ func StartedOf(e Event) (sid, program string, ok bool) {
 func WindowsOwn(program, dir string) bool {
 	dir = strings.TrimRight(dir, `\`)
 	return dir != "" && len(program) > len(dir) && program[len(dir)] == '\\' && strings.EqualFold(program[:len(dir)], dir)
+}
+
+// The power's (part 44b-3): Windows' event of a return from sleep or hibernation, in the System log.
+const (
+	EventWoke     = 1
+	PowerProvider = "Microsoft-Windows-Power-Troubleshooter"
+	SystemLog     = "System"
+)
+
+// MaxSleep is the longest a sleep is taken to be: one longer is a clock set wrong.
+const MaxSleep = 60 * 24 * time.Hour
+
+// SleptOf reads a return from sleep: from when to when the computer slept, and whether it hibernated (state S4).
+func SleptOf(e Event) (from, to time.Time, hibernated, ok bool) {
+	if e.ID != EventWoke || e.Provider != PowerProvider {
+		return
+	}
+	from, err1 := time.Parse(time.RFC3339Nano, strings.TrimSpace(e.Data["SleepTime"]))
+	to, err2 := time.Parse(time.RFC3339Nano, strings.TrimSpace(e.Data["WakeTime"]))
+	if err1 != nil || err2 != nil || !to.After(from) || to.Sub(from) > MaxSleep {
+		return time.Time{}, time.Time{}, false, false
+	}
+	return from, to, strings.TrimSpace(e.Data["TargetState"]) == "5", true
+}
+
+// The battery report (powercfg /batteryreport /xml): its time, its stretches active, its batteries.
+type BatteryReport struct {
+	Scan      time.Time
+	Stretches []Stretch // active, in order
+	Batteries []Battery
+}
+
+// Stretch is a stretch of the computer active, on battery or on the mains.
+type Stretch struct {
+	From, To  time.Time
+	OnBattery bool
+}
+
+// MaxReport is the largest battery report read; MaxBatteries the most batteries taken from it.
+const (
+	MaxReport    = 8 << 20
+	MaxBatteries = 4
+)
+
+// ParseBatteryReport reads a battery report's XML: its recent usage's active stretches (each entry's from its time,
+// its length in 100 ns, up to the report's time), and its batteries.
+func ParseBatteryReport(b []byte) (BatteryReport, error) {
+	if len(b) > MaxReport {
+		return BatteryReport{}, fmt.Errorf("a battery report of %d bytes", len(b))
+	}
+	var x struct {
+		Scan      string `xml:"ReportInformation>ScanTime"`
+		Batteries []struct {
+			ID     string `xml:"Id"`
+			Design string `xml:"DesignCapacity"`
+			Full   string `xml:"FullChargeCapacity"`
+			Cycles string `xml:"CycleCount"`
+		} `xml:"Batteries>Battery"`
+		Usage []struct {
+			At       string `xml:"Timestamp,attr"`
+			Duration string `xml:"Duration,attr"`
+			Ac       string `xml:"Ac,attr"`
+			Type     string `xml:"EntryType,attr"`
+		} `xml:"RecentUsage>UsageEntry"`
+	}
+	if err := xml.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &x); err != nil {
+		return BatteryReport{}, fmt.Errorf("the battery report: %w", err)
+	}
+	var r BatteryReport
+	var err error
+	if r.Scan, err = time.Parse(time.RFC3339, strings.TrimSpace(x.Scan)); err != nil {
+		return BatteryReport{}, fmt.Errorf("the battery report's time: %w", err)
+	}
+	for _, u := range x.Usage {
+		if u.Type != "Active" {
+			continue
+		}
+		from, err := time.Parse(time.RFC3339, strings.TrimSpace(u.At))
+		ticks, err2 := strconv.ParseInt(strings.TrimSpace(u.Duration), 10, 64)
+		if err != nil || err2 != nil || ticks <= 0 || from.After(r.Scan) {
+			continue
+		}
+		to := r.Scan
+		if ticks < int64(r.Scan.Sub(from)/100) {
+			to = from.Add(time.Duration(ticks) * 100)
+		}
+		r.Stretches = append(r.Stretches, Stretch{From: from, To: to, OnBattery: strings.TrimSpace(u.Ac) == "0"})
+	}
+	slices.SortStableFunc(r.Stretches, func(a, b Stretch) int { return a.From.Compare(b.From) })
+	num := func(s string) int64 {
+		n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+		if err != nil || n < 0 {
+			return 0
+		}
+		return n
+	}
+	for _, bt := range x.Batteries {
+		if len(r.Batteries) == MaxBatteries {
+			break
+		}
+		r.Batteries = append(r.Batteries, Battery{Name: fit(strings.TrimSpace(bt.ID), MaxTitle), DesignMWh: num(bt.Design),
+			FullMWh: num(bt.Full), Cycles: num(bt.Cycles)})
+	}
+	return r, nil
 }
