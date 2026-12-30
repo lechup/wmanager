@@ -273,10 +273,12 @@ func TestPrintedOf(t *testing.T) {
 	if !ok || sid != "S-1-5-21-1-2-3-1001" || printer != "Microsoft Print to PDF" || pages != 2 {
 		t.Fatal(sid, printer, pages, ok)
 	}
-	// Pages not counted: the job still counts
-	e, _ = ParseEvent([]byte(strings.Replace(printed307, "%s", "", 1)))
-	if _, _, pages, ok := PrintedOf(e); !ok || pages != 0 {
-		t.Fatal(pages, ok)
+	// Pages not counted (none, or not a count): the job still counts
+	for _, n := range []string{"", "-3", "x"} {
+		e, _ = ParseEvent([]byte(strings.Replace(printed307, "%s", n, 1)))
+		if _, _, pages, ok := PrintedOf(e); !ok || pages != 0 {
+			t.Fatal(n, pages, ok)
+		}
 	}
 	for name, change := range map[string]func(*Event){
 		"another event":    func(e *Event) { e.ID = 805 },

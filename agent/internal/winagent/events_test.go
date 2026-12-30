@@ -52,16 +52,20 @@ func TestDropOwnClears(t *testing.T) {
 	}
 	events := []agentproto.SecurityEvent{
 		ev("System", 104, activity.PrintLog, at.Add(2*time.Second)),                                        // the agent's own: left out
+		ev("System", 104, activity.PrintLog, at.Add(-2*time.Second)),                                       // its own, Windows' clock a bit behind
 		ev("System", 104, activity.PrintLog, at.Add(time.Minute)),                                          // another's, later
+		ev("System", 104, activity.PrintLog, at.Add(-time.Minute)),                                         // another's, earlier
+		ev("Application", 104, activity.PrintLog, at),                                                      // not Windows' clear's
+		ev("System", 105, activity.PrintLog, at),                                                           // another event
 		ev("System", 104, "Application", at),                                                               // another log
 		ev("Security", 1102, "Security", at),                                                               // the Security log
 		{Kind: "usb", Log: "System", ID: 104, At: at, Fields: map[string]string{"log": activity.PrintLog}}, // not a clear
 	}
 	got := dropOwnClears(slices.Clone(events), []time.Time{at})
-	if len(got) != 4 || got[0].At != at.Add(time.Minute) {
+	if len(got) != 7 || got[0].At != at.Add(time.Minute) || got[1].At != at.Add(-time.Minute) {
 		t.Fatalf("%+v", got)
 	}
-	if got := dropOwnClears(slices.Clone(events), nil); len(got) != 5 {
+	if got := dropOwnClears(slices.Clone(events), nil); len(got) != 9 {
 		t.Fatal(len(got))
 	}
 	for range activity.MaxCleared + 5 {
