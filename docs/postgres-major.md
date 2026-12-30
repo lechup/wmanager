@@ -1,8 +1,8 @@
 # Design: the kit's PostgreSQL to a new major version
 
-> **Status: draft for the owner's acceptance (2026-12-30).** Its three decisions were taken when asked the same day.
-> It was revised after a review, which found that 19 would refuse 17's files moved to `17/docker` and that a move cut
-> short could leave an empty 19 for the kit to start on. The second part of its trial covers the revised way.
+> **Status: accepted 2026-12-30.** Its three decisions were taken when asked the same day. It was revised after a
+> review, which found that 19 would refuse 17's files moved to `17/docker` and that a move cut short could leave an
+> empty 19 for the kit to start on. The second part of its trial covers the revised way.
 > Planned before 2.0 (decided 2026-12-30, when Dependabot proposed PostgreSQL 19 in #287). Until it is built, the kit
 > stays at 17 and Dependabot proposes only 17's minor versions (#296).
 
