@@ -131,6 +131,22 @@ func TestActivitySourcesSet(t *testing.T) {
 	}
 	a.sources(time.Now())
 	if a.src.Bookmarks[securityLog] <= mark {
+		oldest, newest, err := logRecords(securityLog)
+		t.Logf("the log's records %d to %d (%v), the period from %s", oldest, newest, err,
+			a.src.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z"))
+		for _, q := range []string{
+			fmt.Sprintf("*[System[(EventID=4688) and (EventRecordID > %d)]]", mark),
+			fmt.Sprintf("*[System[(EventID=4688) and (EventRecordID > %d) and TimeCreated[@SystemTime >= '%s']]]", mark,
+				a.src.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z")),
+		} {
+			n, err := queryEvents(securityLog, q, 100, func(b []byte) error {
+				e, _ := activity.ParseEvent(b)
+				_, p, _ := activity.StartedOf(e)
+				t.Logf("  %d %s %s", e.Record, e.At.Format(time.RFC3339Nano), p)
+				return nil
+			})
+			t.Logf("%s: %d %v", q, n, err)
+		}
 		t.Fatalf("the bookmark %d, before %d", a.src.Bookmarks[securityLog], mark)
 	}
 	// Off: set back, and read once more
