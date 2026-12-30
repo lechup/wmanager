@@ -478,8 +478,8 @@ Describe 'Install-WmChocolatey' {
         $sha = [Security.Cryptography.SHA256]::Create()
         try { $script:installerSha = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($script:installer))) -replace '-', '') }
         finally { $sha.Dispose() }
-        # Chocolatey's own is signed by Chocolatey Software, Inc. (Get-AuthenticodeSignature stands in)
-        Mock Get-WmFileSigner { [pscustomobject]@{ Valid = $true; Name = 'Chocolatey Software, Inc.'; Why = 'Valid' } }
+        # Chocolatey's own is signed by Chocolatey Software, Inc (its certificate's CN; Get-AuthenticodeSignature stands in)
+        Mock Get-WmFileSigner { [pscustomobject]@{ Valid = $true; Name = 'Chocolatey Software, Inc'; Why = 'Valid' } }
         Mock Get-WmChocoVersion { [version]'2.4' }
         Mock Invoke-WmChoco { 0 }
         Mock Set-WmChocoSources { }
@@ -524,7 +524,10 @@ Describe 'Install-WmChocolatey' {
         Should -Invoke New-WmPrivateDir -Times 0
     }
 
-    It 'runs Chocolatey''s own installer validly signed by Chocolatey Software, Inc.' {
+    It 'runs Chocolatey''s own installer validly signed by Chocolatey Software, Inc' {
+        # The CN of Chocolatey's certificate exactly, without a period after Inc (the signature on its install.ps1,
+        # 2026-12-30): with the period, Chocolatey's own installer was refused on a real Windows
+        $script:WmChocoInstallSigner | Should -BeExactly 'Chocolatey Software, Inc'
         Install-WmChocolatey -Config @{}
         Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { "$Uri" -eq 'https://community.chocolatey.org/install.ps1' }
         Should -Invoke Get-WmFileSigner -Times 1 -Exactly
@@ -536,10 +539,10 @@ Describe 'Install-WmChocolatey' {
         foreach ($by in @(
                 [pscustomobject]@{ Valid = $true; Name = 'Someone Else Ltd'; Why = 'Valid' },
                 [pscustomobject]@{ Valid = $false; Name = $null; Why = 'NotSigned' },
-                [pscustomobject]@{ Valid = $false; Name = 'Chocolatey Software, Inc.'; Why = 'HashMismatch' })) {
+                [pscustomobject]@{ Valid = $false; Name = 'Chocolatey Software, Inc'; Why = 'HashMismatch' })) {
             $script:by = $by
             { Install-WmChocolatey -Config @{ ChocolateyInstallUrl = 'https://community.chocolatey.org/install.ps1' } } |
-                Should -Throw "*not validly signed by Chocolatey Software, Inc.*$($by.Why)*" -Because $by.Why
+                Should -Throw "*not validly signed by Chocolatey Software, Inc (*$($by.Why)*" -Because $by.Why
             Test-Path -LiteralPath $script:ran | Should -BeFalse -Because $by.Why
             Test-Path -LiteralPath $script:dirs[$script:dirs.Count - 1] | Should -BeFalse -Because $by.Why
         }

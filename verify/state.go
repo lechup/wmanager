@@ -36,7 +36,7 @@ type Settings struct {
 	RustDeskServer string `json:"rustdesk_server"`
 	// ChocolateyInstallSHA256 is the SHA-256 (hex, either case) of the install script at ChocolateyInstallURL when
 	// that isn't Chocolatey's own (ChocolateyOwnInstallURL): a computer runs a mirror's script only with it, and
-	// Chocolatey's own only validly signed by Chocolatey Software, Inc. (decided 2026-12-29). Left out when empty; a
+	// Chocolatey's own only validly signed by Chocolatey Software, Inc (decided 2026-12-29). Left out when empty; a
 	// state with it is level 6's (InstallHashLevel).
 	ChocolateyInstallSHA256 string `json:"chocolatey_install_sha256,omitzero"`
 }
