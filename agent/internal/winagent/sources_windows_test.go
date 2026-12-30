@@ -177,10 +177,17 @@ func TestActivitySourcesSet(t *testing.T) {
 			t.Fatal("the print log, off, not cleared:", err)
 		}
 	}
-	// Off still: nothing read, nothing set
+	// Read on till a read a while after the end (Settle), then off still: nothing read, nothing set
+	if !a.src.Unread {
+		t.Fatal("the period's end done at once")
+	}
+	a.sources(time.Now().Add(Settle))
+	if a.src.Unread {
+		t.Fatalf("the period's end not done: %+v", a.src)
+	}
 	m := a.src.Bookmarks[securityLog]
 	exec.Command(filepath.Join(sys, "whoami.exe")).Run()
-	a.sources(time.Now())
+	a.sources(time.Now().Add(2 * Settle))
 	if a.src.Bookmarks[securityLog] != m || a.src.Found != nil {
 		t.Fatalf("%+v", a.src)
 	}

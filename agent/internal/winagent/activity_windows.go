@@ -47,6 +47,7 @@ type Activity struct {
 	failed      map[string]bool // the accounts not told at this read
 	powerAt     time.Time       // the battery report's last read
 	powerFails  int             // the battery report's reads failed in a row
+	powerAfter  int             // and those after a period's end
 	today       string
 	kick        chan struct{}
 	mu          sync.Mutex

@@ -1706,13 +1706,18 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
 - **Power and battery,** the computer's rather than a person's, in a row of its own per day (its `employee` empty):
   - **Sleeps:** the System log's Power-Troubleshooter events 1 after their bookmark (a return from sleep, or from
     hibernation when its state is S4), counted on their wake's day; their time asleep, its part in a period gathering
-    was on, on the days it falls on.
+    was on, on the days it falls on. A sleep is taken by its own time, not its event's (written seconds after the
+    wake), and a period's end is read on till a read a minute after it. A "hibernation" whose boot was Fast
+    Startup's (Kernel-Boot 27, its type 1: a shutdown that hibernated Windows' own session) is the computer off, not
+    counted; a resume from hibernation is type 2.
   - **Active time, on the mains and on battery:** Windows' battery report (`powercfg /batteryreport /xml`, written in
     the activity's folder and removed once read), hourly while gathering is on and once more after a period's end:
     its recent usage's active stretches (each from its time for its length, in 100 ns, up to the report's), their
     part in a period, on the days they fall on; each date keeps the end of the stretches it counted, so a stretch
     read again in a later report, longer, counts only what is new. A report that fails three times after a period's
-    end is left.
+    end is left (at once where it failed before the end too: Windows Server makes none), told in the log once in a
+    row. The report's recent usage covers 3 days: a sleep or a time off of 3 days or more loses the active time
+    before it since the last hourly read.
   - **The batteries:** as the day's last report gives them, each its id (its maker's model), its capacity as designed
     and at full charge (mWh), its cycles; none on a computer without a battery.
   - ([trial 69](trials.md#trial-69-power-a-hibernation-and-the-battery-report-v15-44b-3)). The report's "suspended"

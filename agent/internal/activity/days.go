@@ -354,11 +354,17 @@ func (g *Gatherer) pieces(from, to time.Time) []piece {
 	var out []piece
 	for from.Before(to) {
 		l := from.In(g.loc)
+		date := l.Format(time.DateOnly)
 		end := time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, g.loc)
+		// A midnight a zone's change skips (the Azores, Chile, Cuba: 00:00 to 01:00) is given as the day's 23:00: the
+		// next day begins at the change, an hour on
+		for !end.After(from) || end.In(g.loc).Format(time.DateOnly) == date {
+			end = end.Add(time.Hour)
+		}
 		if to.Before(end) {
 			end = to
 		}
-		out = append(out, piece{l.Format(time.DateOnly), from, end})
+		out = append(out, piece{date, from, end})
 		from = end
 	}
 	return out

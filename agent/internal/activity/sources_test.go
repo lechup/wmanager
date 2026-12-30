@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata" // the zones of TestPowerDaysZones on any machine
 )
 
 func TestPeriods(t *testing.T) {
@@ -532,5 +533,62 @@ func TestPowerDays(t *testing.T) {
 		d[0].Power.Hibernations != 2 || d[0].Power.Sleeps != 1 || d[0].Power.SleptMs != (2*time.Hour+50*time.Minute).Milliseconds() ||
 		d[0].Power.OnBatteryMs != (30*time.Minute).Milliseconds() {
 		t.Fatalf("%+v", d[0].Power)
+	}
+}
+
+// TestPowerDaysZones splits by days in zones whose change skips midnight, or repeats an hour.
+func TestPowerDaysZones(t *testing.T) {
+	for _, c := range []struct {
+		zone string
+		at   time.Time // a little before the change's day
+	}{
+		{"Atlantic/Azores", time.Date(2024, 3, 30, 22, 0, 0, 0, time.UTC)},  // 00:00 to 01:00 on 31 March
+		{"America/Santiago", time.Date(2024, 9, 8, 1, 0, 0, 0, time.UTC)},   // 00:00 to 01:00 on 8 September
+		{"America/Havana", time.Date(2024, 3, 10, 2, 0, 0, 0, time.UTC)},    // 00:00 to 01:00 on 10 March
+		{"Europe/Warsaw", time.Date(2024, 10, 26, 20, 0, 0, 0, time.UTC)},   // 03:00 to 02:00 on 27 October
+		{"Atlantic/Azores", time.Date(2024, 10, 26, 22, 0, 0, 0, time.UTC)}, // 01:00 to 00:00 on 27 October
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := NewGatherer(loc)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			g.Powered(c.at, c.at.Add(6*time.Hour), false)
+			g.Slept(c.at.Add(6*time.Hour), []Period{{From: c.at, To: c.at.Add(6 * time.Hour)}}, false, SystemLog, 1)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the days not split", c.zone)
+		}
+		var mains, slept int64
+		dates := g.Dates()
+		for _, date := range dates {
+			for _, d := range g.Days(date) {
+				mains += d.Power.OnMainsMs
+				slept += d.Power.SleptMs
+			}
+		}
+		if mains != (6*time.Hour).Milliseconds() || slept != mains || len(dates) != 2 {
+			t.Errorf("%s: %v, %d %d", c.zone, dates, mains, slept)
+		}
+	}
+}
+
+func TestFastStartup(t *testing.T) {
+	boot := func(provider string, id uint32, typ string) Event {
+		return Event{ID: id, Provider: provider, Data: map[string]string{"BootType": typ}}
+	}
+	if !FastStartup(boot(BootProvider, EventBoot, "1")) {
+		t.Fatal("Fast Startup's boot")
+	}
+	for _, e := range []Event{boot(BootProvider, EventBoot, "2"), boot(BootProvider, EventBoot, "0"), boot(BootProvider, 28, "1"),
+		boot("Someone-Else", EventBoot, "1")} {
+		if FastStartup(e) {
+			t.Errorf("%+v", e)
+		}
 	}
 }

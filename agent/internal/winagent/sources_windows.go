@@ -60,14 +60,20 @@ func (a *Activity) sources(now time.Time) {
 		started, slept, powered := true, true, true
 		if on || s.Unread {
 			started, slept = a.readStarted(), a.readSleeps()
-			// hourly while on; once more after a period's end, its last hour's stretches
+			// hourly while on; once more after a period's end, its last hour's stretches (tried a few times)
 			if !on || now.Sub(a.powerAt) >= PowerEvery {
-				powered = a.readPower()
+				if powered = a.readPower(); !on && !powered {
+					a.powerAfter++
+					// failing since before the end too (a computer making none): the end not held for it
+					powered = a.powerAfter >= powerGiveUp || a.powerFails > a.powerAfter
+				}
 			}
 		}
 		printsRead = a.readPrints()
-		if started && slept && powered && printsRead && !on {
-			s.Unread = false
+		// Done with a period's end once all are read a while after it (Settle)
+		if started && slept && powered && printsRead && !on &&
+			(len(s.Periods) == 0 || now.Sub(s.Periods[len(s.Periods)-1].To) >= Settle) {
+			s.Unread, a.powerAfter = false, 0
 		}
 	}
 	// The days' sums kept before the bookmark after them (else the bookmark kept later), and the prints counted kept
@@ -313,7 +319,8 @@ func (a *Activity) personOf(sid string) (person, error) {
 	return p, nil
 }
 
-// readEvents reads a log's events of an id since its bookmark, those in a period gathering was on handed to count
+// readEvents reads a log's events of an id since its bookmark, each handed to count (which takes those of a period
+// gathering was on: by its time, or a sleep by its own)
 // (an error stops the read before that event, to go on from it the next time): whether the read came to the log's
 // newest. A log not on the computer has none.
 func (a *Activity) readEvents(log, provider string, id int, count func(e activity.Event) error) bool {
@@ -351,10 +358,8 @@ func (a *Activity) readEvents(log, provider string, id int, count func(e activit
 			unread++ // one that doesn't read doesn't stop the others
 			return nil
 		}
-		if s.Periods.Covers(e.At) {
-			if err := count(e); err != nil {
-				return err // the bookmark before it
-			}
+		if err := count(e); err != nil {
+			return err // the bookmark before it
 		}
 		last = max(last, e.Record)
 		return nil
@@ -385,7 +390,7 @@ func (a *Activity) readStarted() bool {
 	windir, _ := windows.GetSystemWindowsDirectory()
 	return a.readEvents(securityLog, activity.SecurityAudits, activity.EventStarted, func(e activity.Event) error {
 		sid, program, ok := activity.StartedOf(e)
-		if !ok {
+		if !ok || !a.src.Periods.Covers(e.At) {
 			return nil
 		}
 		p, err := a.personOf(sid)
@@ -401,7 +406,7 @@ func (a *Activity) readStarted() bool {
 func (a *Activity) readPrints() bool {
 	return a.readEvents(activity.PrintLog, activity.PrintProvider, activity.EventPrinted, func(e activity.Event) error {
 		sid, printer, pages, ok := activity.PrintedOf(e)
-		if !ok {
+		if !ok || !a.src.Periods.Covers(e.At) {
 			return nil
 		}
 		p, err := a.personOf(sid)
@@ -423,14 +428,37 @@ func (a *Activity) printLogEmpty() bool {
 }
 
 // readSleeps reads the returns from sleep or hibernation (the System log's Power-Troubleshooter 1), the computer's:
-// counted on their wake's day, their time asleep that gathering was on in on the days it falls on.
+// counted on their wake's day, their time asleep that gathering was on in on the days it falls on. A sleep is taken
+// by its own time, not its event's (written seconds after the wake, maybe after a period's end).
 func (a *Activity) readSleeps() bool {
 	return a.readEvents(activity.SystemLog, activity.PowerProvider, activity.EventWoke, func(e activity.Event) error {
-		if from, to, hibernated, ok := activity.SleptOf(e); ok {
-			a.g.Slept(to, a.src.Periods.Clip(from, to), hibernated, activity.SystemLog, e.Record)
+		from, to, hibernated, ok := activity.SleptOf(e)
+		if !ok || hibernated && a.fastStartup(from, e.At) {
+			return nil
+		}
+		if spans := a.src.Periods.Clip(from, to); len(spans) > 0 || a.src.Periods.Covers(to) {
+			a.g.Slept(to, spans, hibernated, activity.SystemLog, e.Record)
 		}
 		return nil
 	})
+}
+
+// fastStartup tells a boot of Fast Startup's from from to to (a "hibernation" that was a shutdown); not when the
+// boot's event isn't found.
+func (a *Activity) fastStartup(from, to time.Time) bool {
+	query := fmt.Sprintf("*[System[Provider[@Name='%s'] and (EventID=%d) and TimeCreated[@SystemTime >= '%s' and @SystemTime <= '%s']]]",
+		activity.BootProvider, activity.EventBoot, from.UTC().Format("2006-01-02T15:04:05.000Z"),
+		to.UTC().Format("2006-01-02T15:04:05.000Z"))
+	fast := false
+	if _, err := queryEvents(activity.SystemLog, query, 10, func(b []byte) error {
+		if e, err := activity.ParseEvent(b); err == nil && activity.FastStartup(e) {
+			fast = true
+		}
+		return nil
+	}); err != nil {
+		a.Log.Warn("the activity: a boot's type not read", "err", err)
+	}
+	return fast
 }
 
 // PowerEvery is how often the battery report is read while gathering is on (its recent usage covers 3 days).
@@ -438,6 +466,10 @@ const PowerEvery = time.Hour
 
 // powerGiveUp is how many reports in a row may fail after a period's end before its end is left unread.
 const powerGiveUp = 3
+
+// Settle is how long after a period's end its reads go on: an event written late (a sleep's, seconds after its
+// wake) is read still.
+const Settle = time.Minute
 
 // readPower reads the battery report (powercfg /batteryreport /xml): the computer's stretches active, on battery or on
 // the mains, that gathering was on in, and its batteries; written in the activity's folder, removed once read.
@@ -465,10 +497,16 @@ func (a *Activity) readPower() bool {
 	if err == nil {
 		r, perr = activity.ParseBatteryReport(b)
 	}
+	a.powerAt = time.Now() // tried: again in an hour, while on
 	if perr != nil {
 		a.powerFails++
-		a.Log.Warn("the activity: the battery report not read", "err", perr, "output", strings.TrimSpace(string(out)))
-		return a.powerFails >= powerGiveUp
+		level := slog.LevelWarn
+		if a.powerFails > 1 { // told once in a row (Windows Server makes none: each hour)
+			level = slog.LevelDebug
+		}
+		a.Log.Log(context.Background(), level, "the activity: the battery report not read", "err", perr,
+			"output", strings.TrimSpace(string(out)), "times", a.powerFails)
+		return false
 	}
 	a.powerFails = 0
 	for _, st := range r.Stretches {
@@ -479,7 +517,6 @@ func (a *Activity) readPower() bool {
 	if a.src.Periods.Covers(r.Scan) {
 		a.g.Batteries(r.Scan, r.Batteries)
 	}
-	a.powerAt = time.Now()
 	a.Log.Debug("the activity: the battery report read", "stretches", len(r.Stretches), "batteries", len(r.Batteries))
 	return true
 }

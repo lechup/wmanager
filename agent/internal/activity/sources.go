@@ -379,6 +379,18 @@ func SleptOf(e Event) (from, to time.Time, hibernated, ok bool) {
 	return from, to, strings.TrimSpace(e.Data["TargetState"]) == "5", true
 }
 
+// Windows' event of a boot's type (Kernel-Boot 27): 0 a cold boot, 1 Fast Startup's (a shutdown that hibernated
+// Windows' own session), 2 a resume from hibernation (trial 69).
+const (
+	EventBoot    = 27
+	BootProvider = "Microsoft-Windows-Kernel-Boot"
+)
+
+// FastStartup tells a boot of Fast Startup's: the time before it was the computer off, not a hibernation.
+func FastStartup(e Event) bool {
+	return e.ID == EventBoot && e.Provider == BootProvider && strings.TrimSpace(e.Data["BootType"]) == "1"
+}
+
 // The battery report (powercfg /batteryreport /xml): its time, its stretches active, its batteries.
 type BatteryReport struct {
 	Scan      time.Time

@@ -1987,11 +1987,15 @@ On the test machine `pro` (Windows 11 Pro, Polish, no battery), 2026-12-30.
 - **Gathered:** the gathering run on for 7 minutes (the sources every minute), the machine hibernated 3 minutes in,
   for 13 minutes, so past the gathering's end, and started again: the first read after it closed the period (the
   change seen at a read), read the return and the report. The computer's row: 1 hibernation, 12.9 minutes asleep,
-  3.75 minutes active on the mains (before the hibernation and after it), none on battery.
+  3.75 minutes active on the mains (from the period's start to the hibernation: the report's stretch after the wake
+  began after the read that closed the period), none on battery.
+- **Fast Startup:** turned on (hibernation on, `HiberbootEnabled` 1), `shutdown /s /hybrid` still booted cold on the
+  machine (Kernel-Boot 27, its type 0), with no Power-Troubleshooter event. A resume from hibernation is type 2;
+  Fast Startup's boot would be type 1 (Microsoft's), which the agent takes as the computer off.
 
 **What it decides:** sleeps come from the events, not the report's suspended stretches (off time too); a change of
 gathering made while the computer sleeps is seen at its first read after it (part 44e may give the change's time).
 
 **Not tried:** a real laptop's battery (its capacities and cycles, time on battery), standby (S3), modern standby
-(S0 low power idle).
+(S0 low power idle), Fast Startup's boot itself (whether it writes a Power-Troubleshooter event).
 
