@@ -446,11 +446,8 @@ func (a *Activity) readSleeps() bool {
 // fastStartup tells a boot of Fast Startup's from from to to (a "hibernation" that was a shutdown); not when the
 // boot's event isn't found.
 func (a *Activity) fastStartup(from, to time.Time) bool {
-	query := fmt.Sprintf("*[System[Provider[@Name='%s'] and (EventID=%d) and TimeCreated[@SystemTime >= '%s' and @SystemTime <= '%s']]]",
-		activity.BootProvider, activity.EventBoot, from.UTC().Format("2006-01-02T15:04:05.000Z"),
-		to.UTC().Format("2006-01-02T15:04:05.000Z"))
 	fast := false
-	if _, err := queryEvents(activity.SystemLog, query, 10, func(b []byte) error {
+	if _, err := queryEvents(activity.SystemLog, bootQuery(from, to), 10, func(b []byte) error {
 		if e, err := activity.ParseEvent(b); err == nil && activity.FastStartup(e) {
 			fast = true
 		}
@@ -459,6 +456,13 @@ func (a *Activity) fastStartup(from, to time.Time) bool {
 		a.Log.Warn("the activity: a boot's type not read", "err", err)
 	}
 	return fast
+}
+
+// bootQuery selects the boots' types from from to to.
+func bootQuery(from, to time.Time) string {
+	return fmt.Sprintf("*[System[Provider[@Name='%s'] and (EventID=%d) and TimeCreated[@SystemTime >= '%s' and @SystemTime <= '%s']]]",
+		activity.BootProvider, activity.EventBoot, from.UTC().Format("2006-01-02T15:04:05.000Z"),
+		to.UTC().Format("2006-01-02T15:04:05.000Z"))
 }
 
 // PowerEvery is how often the battery report is read while gathering is on (its recent usage covers 3 days).

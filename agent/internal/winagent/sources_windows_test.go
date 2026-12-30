@@ -204,6 +204,18 @@ func TestPowerRead(t *testing.T) {
 	if !a.readSleeps() {
 		t.Fatal("the returns from sleep not read")
 	}
+	// The boots' types (Fast Startup's left out of hibernations): this computer's boot is there, its type read
+	types := []string{}
+	if _, err := queryEvents(activity.SystemLog, bootQuery(time.Now().AddDate(0, 0, -30), time.Now()), 50, func(b []byte) error {
+		e, err := activity.ParseEvent(b)
+		if err == nil {
+			types = append(types, e.Data["BootType"])
+		}
+		return err
+	}); err != nil || len(types) == 0 || types[len(types)-1] == "" {
+		t.Fatalf("the boots' types %q (%v)", types, err)
+	}
+	t.Logf("the boots' types: %q; Fast Startup's from the last 3 days: %v", types, a.fastStartup(time.Now().Add(-72*time.Hour), time.Now()))
 	sys, _ := windows.GetSystemDirectory()
 	file := filepath.Join(t.TempDir(), "report.xml")
 	out, err := exec.Command(filepath.Join(sys, "powercfg.exe"), "/batteryreport", "/xml", "/output", file).CombinedOutput()
