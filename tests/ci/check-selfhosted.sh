@@ -4,6 +4,7 @@
 # lines in the tenant of its id) and Grafana: the data source of each company reads its tenant only, the dashboards and
 # the alert rules are provisioned. And wmanager-server: built from this repository, behind Caddy, with its PostgreSQL
 # roles; the owner made with selfhosted.sh, a sign-in, its headers, the audit heads in Loki, a backup and a restore.
+# Then a kit on PostgreSQL 17, as it ran before, moved to 19 by upgrade-postgres, cut short, back and forgotten.
 #
 # Usage: tests/ci/check-selfhosted.sh            (needs docker with compose, curl, openssl and python3)
 set -Eeuo pipefail
@@ -206,7 +207,7 @@ echo "$hdrs" | grep -qi "^content-security-policy: default-src 'none'" && echo "
     ok 'a form from another site is refused' || fail 'a cross-site form'
 panel -o /dev/null -H 'X-Forwarded-For: 203.0.113.77' --data email=nobody@example.test --data password=x "$purl/signin"
 sleep 1
-docker compose -p "$project" logs wmanager 2>&1 | grep -q '203\.0\.113\.77' &&
+[[ $(docker compose -p "$project" logs wmanager 2>&1 || true) == *203.0.113.77* ]] &&
     fail "a browser's own X-Forwarded-For was believed" || ok "a browser's own X-Forwarded-For is not believed"
 server_secrets=$(docker inspect "$(docker compose -p "$project" ps -q wmanager)" --format '{{range .Mounts}}{{.Destination}} {{end}}')
 [[ $server_secrets == *database-url* && $server_secrets != *migrate-database-url* ]] &&
@@ -331,6 +332,95 @@ old_backups
 WMANAGER_BACKUP_KEEP_DAYS=0 ./selfhosted.sh backup > backup3.txt 2>&1 && [[ -e backups/wmanager-20200101T000000Z.dump &&
     -e backups/wmanager-20200101T000000Z.files.tar ]] && ok 'WMANAGER_BACKUP_KEEP_DAYS=0 keeps every backup' ||
     fail "WMANAGER_BACKUP_KEEP_DAYS=0: $(ls backups) $(cat backup3.txt)"
+
+# --- PostgreSQL's major: a kit on 17, as it ran before, moved to 19 (docs/postgres-major.md) ----------------------
+# The kit taken down, its volumes with it; then the kit before the move: 17 with its volume at
+# /var/lib/postgresql/data, the image of 17 the script pins for a move
+docker compose -p "$project" down -v >/dev/null 2>&1
+old_pg=$(sed -n 's/^ *\[17\]=\(postgres:[^ ]*\)$/\1/p' selfhosted.sh)
+printf 'services:\n  postgres:\n    image: %s\n    volumes: !override\n      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro\n      - postgres-data:/var/lib/postgresql/data\n  roles:\n    image: %s\n' \
+    "$old_pg" "$old_pg" > old-kit.yml
+old_kit() { docker compose -p "$project" -f docker-compose.yml -f old-kit.yml "$@"; }
+on_pg_volume() {
+    docker run --rm --label "com.docker.compose.project.working_dir=$PWD" --network none -v "${project}_postgres-data:/v" \
+        --entrypoint sh "$pg_image" -c "$1"
+}
+panel_up() { for _ in $(seq 1 180); do [[ $(panel -o /dev/null -w '%{http_code}' "$purl/healthz") == 200 ]] && return 0; sleep 1; done; return 1; }
+on_major() {   # <major>: the server answers, the owner signs in, the company made on 17 is there, PostgreSQL is <major>
+    panel_up && [[ $(signin "$owner_pw") == "303 $purl/signin/totp" &&
+        $(psql_in wmanager "SELECT name FROM companies WHERE id = '$moved_id'") == 'CI on 17' &&
+        $(psql_in postgres 'SHOW server_version') == "$1".* ]]
+}
+refused() {   # the kit's 19 doesn't start beside 17's files: its image says why
+    docker compose -p "$project" up -d --no-deps postgres > up19.txt 2>&1 || true
+    for _ in $(seq 1 60); do
+        logs=$(docker compose -p "$project" logs postgres 2>&1 || true)
+        [[ $logs == *'appears to be PostgreSQL data'* ]] && return 0
+        sleep 1
+    done
+    return 1
+}
+moved_id=0c000000-0000-4000-8000-000000000017
+if old_kit up -d --build > old-up.txt 2>&1 && panel_up; then
+    owner_pw=$(openssl rand -hex 12)
+    printf '%s\n' "$owner_pw" | ./selfhosted.sh create-owner owner@example.test > /dev/null
+    psql_in wmanager "INSERT INTO companies (id, name) VALUES ('$moved_id', 'CI on 17')" > /dev/null
+    on_major 17 && ok 'the kit as before: PostgreSQL 17, the owner and a company' || fail 'the kit on 17'
+else
+    fail "the kit on 17 didn't start: $(tail -5 old-up.txt)"
+fi
+# The kit updated (its compose file names 19): init stops, saying what to run; 19 alone refuses 17's files
+if ./selfhosted.sh init > init-old.txt 2>&1; then fail 'init went on with 17 in the volume'
+elif grep -q 'run ./selfhosted.sh upgrade-postgres' init-old.txt; then ok 'init stops, saying to run upgrade-postgres'
+else fail "init with 17 in the volume: $(cat init-old.txt)"; fi
+refused && ok "19 refuses to start beside 17's files" || fail "19 beside 17's files: $(tail -5 up19.txt)"
+# Cut short at its worst moment, after the restore and the counts, before the rename: no trap runs; 19/new is there,
+# 17 as it was, and the kit's 19 still refuses
+move_cut() {
+    WMANAGER_UPGRADE_DIE_AT=before-rename ./selfhosted.sh upgrade-postgres > cut.txt 2>&1 && return 1
+    [[ $(on_pg_volume 'cat /v/PG_VERSION; cat /v/19/new/PG_VERSION; [ -s /v/19/docker/PG_VERSION ] || echo none') == $'17\n19\nnone' ]] &&
+        refused
+}
+move_cut && ok 'a move cut short before the rename: 17 as it was, 19 still refuses' || fail "a move cut short: $(tail -5 cut.txt)"
+if ./selfhosted.sh upgrade-postgres > move.txt 2>&1 && grep -q 'Removed 19/new, left by a move cut short' move.txt &&
+        grep -q "rows the same in both" move.txt && on_major 19; then
+    ok "the move: on 19 the owner signs in and the company made on 17 is there"
+else
+    fail "the move: $(tail -8 move.txt)"
+fi
+ls backups/wmanager-*-pg17.dump > /dev/null 2>&1 && ok "the move's backup of 17, in backups/" || fail "no backup of 17: $(ls backups)"
+[[ $(on_pg_volume 'cat /v/PG_VERSION /v/19/docker/PG_VERSION') == $'17\n19' ]] && ok "17's files kept beside 19's" ||
+    fail "the volume after the move: $(on_pg_volume 'ls /v /v/19')"
+./selfhosted.sh init > init-moved.txt 2>&1 && grep -q 'upgrade-postgres forget removes them' init-moved.txt &&
+    ok "init reminds that 17's files are kept" || fail "init after the move: $(tail -3 init-moved.txt)"
+# Back: a dump of 19, its folder 19/undone; the previous kit starts on 17's files with what it had
+if ./selfhosted.sh upgrade-postgres back > back.txt 2>&1 && ls backups/wmanager-*-pg19.dump > /dev/null 2>&1 &&
+        [[ $(on_pg_volume 'cat /v/19/undone/PG_VERSION; [ -e /v/19/docker/PG_VERSION ] || echo none') == $'19\nnone' ]] &&
+        old_kit up -d > old-up2.txt 2>&1 && on_major 17; then
+    ok 'back: a dump of 19, then the previous kit on 17 with its data'
+else
+    fail "back: $(tail -5 back.txt) $(tail -3 old-up2.txt 2>/dev/null)"
+fi
+# Again: refused while 19/undone is kept; forget removes only it (17 in use); cut short once, then the move
+if ./selfhosted.sh upgrade-postgres > again.txt 2>&1; then fail 'a move with 19/undone kept'
+elif grep -q 'forget removes it' again.txt; then ok 'a move refuses while 19/undone is kept'
+else fail "a move with 19/undone: $(tail -3 again.txt)"; fi
+./selfhosted.sh upgrade-postgres forget > forget1.txt 2>&1 && grep -q 'Removed 19/undone' forget1.txt &&
+    ! grep -q "Removed PostgreSQL 17's files" forget1.txt && [[ $(on_pg_volume 'cat /v/PG_VERSION; ls /v/19') == 17 ]] &&
+    ok "forget after back removes 19/undone only" || fail "forget after back: $(cat forget1.txt)"
+old_kit down > /dev/null 2>&1
+move_cut && ./selfhosted.sh upgrade-postgres > move2.txt 2>&1 && on_major 19 &&
+    ok 'from a kit taken down (docker compose down), cut short again, then moved: on 19 with the data' ||
+    fail "the second move: $(tail -5 move2.txt)"
+# Forget: 17's files gone, 19 running on
+if ./selfhosted.sh upgrade-postgres forget > forget2.txt 2>&1 && grep -q "Removed PostgreSQL 17's files" forget2.txt &&
+        [[ $(on_pg_volume 'ls -A /v; cat /v/19/docker/PG_VERSION') == $'19\n19' ]] && on_major 19; then
+    ok "forget removes 17's files, the server on 19 as before"
+else
+    fail "forget: $(cat forget2.txt) $(on_pg_volume 'ls -A /v')"
+fi
+./selfhosted.sh init > init-done.txt 2>&1 && ! grep -q 'upgrade-postgres' init-done.txt &&
+    ok 'init has nothing to say about PostgreSQL then' || fail "init after forget: $(tail -3 init-done.txt)"
 
 if (( failures > 0 )); then
     docker compose -p "$project" logs --tail 30

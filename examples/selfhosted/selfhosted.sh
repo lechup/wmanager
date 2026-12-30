@@ -18,6 +18,12 @@
 #                                          wmanager-sign add-file, into backups/ (only you can read them); then those
 #                                          older than WMANAGER_BACKUP_KEEP_DAYS (30; 0 keeps all) deleted
 #   ./selfhosted.sh restore <file>         put a dump back: stops wmanager-server, replaces its database, starts it
+#   ./selfhosted.sh upgrade-postgres       after an update of the kit to a new major version of PostgreSQL (init says
+#                                          so): a backup, then the data moved to the new major and checked, the old
+#                                          major's files kept beside it (docs/postgres-major.md)
+#   ./selfhosted.sh upgrade-postgres back    back to the old major's files, a dump of the new one first; then the
+#                                          previous kit
+#   ./selfhosted.sh upgrade-postgres forget  the old major's files removed, once the server is checked
 #   ./selfhosted.sh agent [vX.Y.Z]         the signed wmanager-agent.exe of this kit's release (../../VERSION) or the
 #                                          one given, from the release, checked against its SHA256SUMS (and again
 #                                          each time): what the server tags for a company's installer (init does
@@ -222,6 +228,7 @@ EOF
             echo "Added PANEL_DOMAIN to .env."
         fi
         echo ".env is there already; kept. The dashboard is copied again."
+        pg_init_check
         return
     fi
     local grafana=${GRAFANA_DOMAIN:-} panel=${PANEL_DOMAIN:-} email=${ACME_EMAIL:-}
@@ -352,8 +359,15 @@ lock() {
 # A dump of wmanager-server's database (custom format, with its roles' ownership), readable by you only
 cmd_backup() {
     lock -w 3600 || die "a restore has held backups/.lock for an hour: no backup made"
+    backup_now ""
+    prune_backups "$backup_file" "${backup_file%.dump}.files.tar"
+}
+
+# The backup itself, backups/.lock held: <suffix> after the time in its name (upgrade-postgres's -pg<major>). Sets
+# backup_file.
+backup_now() {
     local file
-    file=backups/wmanager-$(date -u +%Y%m%dT%H%M%SZ).dump
+    file=backups/wmanager-$(date -u +%Y%m%dT%H%M%SZ)$1.dump
     # Written aside first: a dump that fails half-way never looks like a backup
     if ! (umask 077; docker compose exec -T postgres pg_dump --username postgres --format custom wmanager > "$file.partial"); then
         rm -f "$file.partial"
@@ -371,7 +385,7 @@ cmd_backup() {
     mv "$file.partial" "$file"
     echo "Written $file. Keep a copy off this server (it holds the secrets' values the server keeps)."
     echo "Written $files: the files added with wmanager-sign add-file. Keep it with the dump."
-    prune_backups "$file" "$files"
+    backup_file=$file
 }
 
 # The backups older than WMANAGER_BACKUP_KEEP_DAYS (the environment's, else .env's; 30 by default, 0 keeps all) are
@@ -451,6 +465,252 @@ SQL
     echo "The audit heads in Loki newer than the dump no longer match: an older dump ends before them."
 }
 
+# --- PostgreSQL's major version (docs/postgres-major.md) --------------------------------------------------------------
+# The image of each older major a kit has run, to read its data once more for a move to the kit's major: pinned as the
+# kit's images are (tests/ci/check-pins.sh) and moved by hand, as Dependabot doesn't read this file (any of the major's
+# minor versions opens its files)
+declare -A pg_images=(
+    [17]=postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+)
+
+# The compose files in use, as docker compose's -f options (cf): COMPOSE_FILE from the environment or .env, else
+# docker-compose.yml
+set_compose_files() {
+    local list=${COMPOSE_FILE:-} f
+    if [[ -z $list && -f .env ]]; then list=$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -1); fi
+    cf=()
+    local IFS=${COMPOSE_PATH_SEPARATOR:-:}
+    for f in ${list:-docker-compose.yml}; do cf+=(-f "$f"); done
+}
+# docker compose with the kit's files and, when given (not ''), one of this command's own after them
+kit_compose() {
+    local extra=$1
+    shift
+    if [[ -n $extra ]]; then docker compose "${cf[@]}" -f "$extra" "$@"; else docker compose "${cf[@]}" "$@"; fi
+}
+
+# The kit's PostgreSQL image (its service postgres), its major version and the volume postgres-data's name, from
+# compose's own configuration (the project's name and any other compose file taken into account)
+pg_config() {
+    set_compose_files
+    local conf
+    conf=$(docker compose "${cf[@]}" config --format json) || return 1
+    read -r pg_image pg_volume < <(printf '%s' "$conf" | python3 -c 'import json, sys
+d = json.load(sys.stdin)
+print(d["services"]["postgres"]["image"], d["volumes"]["postgres-data"]["name"])') || return 1
+    pg_major=${pg_image#postgres:}
+    pg_major=${pg_major%%[.@-]*}
+    [[ $pg_major =~ ^[0-9]+$ ]] || die "the kit's PostgreSQL image ($pg_image) names no major version"
+}
+pg_setup() {
+    pg_config || die "docker compose config failed (above): run ./selfhosted.sh init first"
+    # Checked first: a docker run with a volume not there would make it, without compose's labels
+    docker volume inspect "$pg_volume" >/dev/null 2>&1 || die "no volume $pg_volume: no PostgreSQL data of this kit's"
+}
+
+# Shell commands, as root in a container of the kit's PostgreSQL image with the volume at /v (nothing of PostgreSQL
+# started, no network)
+on_volume() {
+    docker run --rm --label "com.docker.compose.project.working_dir=$here" --network none -v "$pg_volume:/v" \
+        --entrypoint sh "$pg_image" -c "$1"
+}
+# What the volume holds: pg_old, the newest older major's data there (none), and pg_where, where (top: the volume's
+# top, as 17 kept it; or <major>/docker, as 18 and later keep it); pg_docker 1 when the kit's major's folder holds a
+# database; pg_new and pg_undone 1 when <major>/new (a move's) and <major>/undone (back's) are there
+pg_state() {
+    local out
+    out=$(on_volume "
+        old=none where=-
+        if [ -s /v/PG_VERSION ]; then old=\$(cat /v/PG_VERSION); where=top; fi
+        for f in /v/*/docker/PG_VERSION; do
+            [ -s \"\$f\" ] || continue
+            m=\$(cat \"\$f\")
+            if [ \"\$m\" -lt $pg_major ] && { [ \$old = none ] || [ \"\$m\" -gt \"\$old\" ]; }; then old=\$m where=\$m/docker; fi
+        done
+        d=0; [ -s /v/$pg_major/docker/PG_VERSION ] && d=1
+        n=0; [ -e /v/$pg_major/new ] && n=1
+        u=0; [ -e /v/$pg_major/undone ] && u=1
+        echo \$old \$where \$d \$n \$u") || die "couldn't read the volume $pg_volume"
+    read -r pg_old pg_where pg_docker pg_new pg_undone <<< "$out"
+    [[ $pg_old == none || $pg_old =~ ^[0-9]+$ ]] || die "the volume's PG_VERSION reads '$pg_old'"
+}
+
+# In init, after an update of the kit: an older major's data in the volume stops it, its files kept beside the new
+# major's are mentioned
+pg_init_check() {
+    [[ -f .env ]] || return 0
+    pg_config 2>/dev/null || return 0
+    docker volume inspect "$pg_volume" >/dev/null 2>&1 || return 0
+    pg_state
+    if [[ $pg_old != none && $pg_docker == 0 ]]; then
+        die "the volume $pg_volume holds PostgreSQL $pg_old's data and the kit runs $pg_major, which can't open it: run ./selfhosted.sh upgrade-postgres (a backup first, then the move; docs/postgres-major.md)"
+    fi
+    if [[ $pg_old != none || $pg_undone == 1 ]]; then
+        echo "PostgreSQL ${pg_old/none/$pg_major}'s files are kept in the volume beside $pg_major's database: once the server is checked, ./selfhosted.sh upgrade-postgres forget removes them."
+    fi
+}
+
+pg_query() {   # <database> <SQL>: one value
+    docker compose "${cf[@]}" exec -T postgres psql -qAtX -v ON_ERROR_STOP=1 --username postgres --dbname "$1" -c "$2"
+}
+# Each table's exact row count in the database wmanager, a line each ("<schema>.<table> <rows>"), in order
+pg_counts() {
+    docker compose "${cf[@]}" exec -T postgres psql -qAtX -v ON_ERROR_STOP=1 --username postgres --dbname wmanager <<'SQL'
+SELECT format('SELECT %L || '' '' || count(*) FROM %I.%I', schemaname || '.' || tablename, schemaname, tablename)
+FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1 \gexec
+SQL
+}
+
+# The move (docs/postgres-major.md): the older major's files stay where they are; the kit's major is built beside them
+# in <major>/new, which compose never uses, the dump of the older restored there and each table's rows counted in
+# both; only then <major>/new becomes <major>/docker, by one rename. Until that rename the kit's image refuses to
+# start (the older data, its own folder empty), so a move cut short never leaves the kit an empty database.
+cmd_upgrade_postgres() {
+    pg_setup
+    pg_state
+    if [[ $pg_old == none ]]; then
+        [[ $pg_docker == 1 ]] && { echo "PostgreSQL's data is $pg_major's already: nothing to move."; return; }
+        die "no PostgreSQL data in the volume $pg_volume to move"
+    fi
+    [[ $pg_docker == 0 ]] ||
+        die "moved already: $pg_major/docker holds the database, $pg_old's files kept beside it (./selfhosted.sh upgrade-postgres forget removes them, back goes back to them)"
+    [[ $pg_undone == 0 ]] ||
+        die "$pg_major/undone, left by upgrade-postgres back, is in the volume: ./selfhosted.sh upgrade-postgres forget removes it, then run this again"
+    local old_image=${pg_images[$pg_old]:-} old_mount=/var/lib/postgresql
+    [[ -n $old_image ]] || die "no image of PostgreSQL $pg_old pinned in selfhosted.sh (pg_images): take a kit that names one"
+    [[ $pg_where == top ]] && old_mount=/var/lib/postgresql/data
+    lock -n || die "a backup is running (backups/.lock): run this once it has ended"
+    upgrade_work=$(mktemp -d)
+    # Compose files of the move's own: the older major's image on its mount, then the kit's with PGDATA <major>/new
+    printf 'services:\n  postgres:\n    image: %s\n    volumes: !override\n      - postgres-data:%s\n' \
+        "$old_image" "$old_mount" > "$upgrade_work/old.yml"
+    printf 'services:\n  postgres:\n    environment:\n      PGDATA: /var/lib/postgresql/%s/new\n' "$pg_major" > "$upgrade_work/new.yml"
+    echo "Moving PostgreSQL $pg_old's data to $pg_major (docs/postgres-major.md); the kit is stopped until it is done."
+    kit_compose '' stop
+    trap upgrade_undo EXIT
+    trap 'exit 130' INT TERM
+    # The backup takes the added files from the server's container, which a docker compose down removed: made, not
+    # started
+    kit_compose '' up --no-start --no-deps wmanager || die "the server's container wasn't made (above)"
+    if [[ $pg_new == 1 ]]; then
+        on_volume "rm -rf /v/$pg_major/new"
+        echo "Removed $pg_major/new, left by a move cut short."
+    fi
+    kit_compose "$upgrade_work/old.yml" up -d --no-deps --wait --wait-timeout 300 postgres ||
+        die "PostgreSQL $pg_old didn't start on its data (above)"
+    local size others need avail
+    size=$(pg_query postgres "SELECT pg_database_size('wmanager')")
+    others=$(pg_query postgres "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE datname NOT IN ('postgres', 'wmanager', 'template0', 'template1')")
+    # Room for the dump in backups/, and in Docker's filesystem for a second copy (the database and a fifth more, and
+    # 256 MiB)
+    need=$(( size / 1024 * 12 / 10 + 262144 ))
+    avail=$(on_volume "df -Pk /v | awk 'NR == 2 { print \$4 }'")
+    (( avail >= need )) ||
+        die "the volume's filesystem has $((avail / 1024)) MiB free, the move needs about $((need / 1024)) MiB (a second copy of the database): free some, then run this again"
+    avail=$(df -Pk backups | awk 'NR == 2 { print $4 }')
+    (( avail >= size / 1024 )) ||
+        die "backups/ has $((avail / 1024)) MiB free, the dump needs about $((size / 1048576)) MiB: free some, then run this again"
+    pg_counts > "$upgrade_work/counts-old"
+    backup_now "-pg$pg_old"
+    kit_compose "$upgrade_work/old.yml" rm -sf postgres >/dev/null
+    kit_compose "$upgrade_work/new.yml" up -d --no-deps --wait --wait-timeout 300 postgres ||
+        die "PostgreSQL $pg_major didn't start in $pg_major/new (above)"
+    # The roles from the secrets (init.sh made the first ones), before the dump's grants to them; nothing after them
+    kit_compose "$upgrade_work/new.yml" run --rm --no-deps roles >/dev/null
+    docker compose "${cf[@]}" exec -T postgres pg_restore --username postgres --role wmanager_owner --single-transaction \
+        --exit-on-error --dbname wmanager < "$backup_file" || die "the dump didn't restore on PostgreSQL $pg_major (above)"
+    # Before any migration: a pull can bring new ones, and they may change rows
+    pg_counts > "$upgrade_work/counts-new"
+    if ! cmp -s "$upgrade_work/counts-old" "$upgrade_work/counts-new"; then
+        diff "$upgrade_work/counts-old" "$upgrade_work/counts-new" | head -20 >&2
+        die "the tables' rows differ between PostgreSQL $pg_old and $pg_major (above)"
+    fi
+    local tables
+    tables=$(wc -l < "$upgrade_work/counts-new")
+    # CI's test of a move cut short at its worst moment (tests/ci/check-selfhosted.sh): no trap runs
+    [[ ${WMANAGER_UPGRADE_DIE_AT:-} == before-rename ]] && kill -KILL $$
+    kit_compose "$upgrade_work/new.yml" rm -sf postgres >/dev/null
+    # One rename: over the empty folder a refused start of the kit's image leaves; a folder not empty refuses it. Ctrl-C
+    # and TERM ignored from here: the rename, once begun, ends, and the EXIT trap says what happened only if it failed
+    trap '' INT TERM
+    on_volume "mkdir -p /v/$pg_major && mv -T /v/$pg_major/new /v/$pg_major/docker" ||
+        die "$pg_major/new didn't become $pg_major/docker (above)"
+    trap - EXIT INT TERM
+    rm -rf "$upgrade_work"
+    echo "PostgreSQL $pg_old's data is $pg_major's now: each of the $tables tables' rows the same in both."
+    [[ -z $others ]] || echo "Warning: the databases $others weren't moved (only wmanager is); they stay with $pg_old's files." >&2
+    docker compose "${cf[@]}" up -d || die "the data is moved, but the kit didn't start (above): docker compose up -d"
+    echo "The kit runs on PostgreSQL $pg_major. $pg_old's files are kept in the volume: ./selfhosted.sh upgrade-postgres"
+    echo "forget removes them once the server is checked; ./selfhosted.sh upgrade-postgres back goes back to them."
+}
+# A move that stops before its rename: whichever PostgreSQL it ran removed, <major>/new too; the older files as they
+# were, the kit stopped
+upgrade_undo() {
+    local rc=$?
+    trap - EXIT INT TERM
+    docker compose "${cf[@]}" rm -sf postgres >/dev/null 2>&1 || true
+    on_volume "rm -rf /v/$pg_major/new" >/dev/null 2>&1 || true
+    rm -rf "$upgrade_work"
+    echo "The move stopped before PostgreSQL $pg_major's data took the place of $pg_old's: $pg_old's files are as they" \
+        "were, and the kit is stopped. Run ./selfhosted.sh upgrade-postgres again, or go back to the previous kit." >&2
+    exit $(( rc == 0 ? 1 : rc ))
+}
+
+# Back to the older major's files (docs/postgres-major.md): a dump of the kit's major first (it restores on that major
+# or later only), its folder renamed <major>/undone; then the previous kit, whose compose file names the older major
+cmd_upgrade_back() {
+    pg_setup
+    pg_state
+    [[ $pg_docker == 1 && $pg_old != none ]] ||
+        die "nothing to go back to: that needs $pg_major's database moved here by upgrade-postgres and the older major's files still kept beside it"
+    [[ $pg_undone == 0 ]] || die "$pg_major/undone is in the volume already: ./selfhosted.sh upgrade-postgres forget removes it"
+    lock -n || die "a backup is running (backups/.lock): run this once it has ended"
+    kit_compose '' stop
+    kit_compose '' up --no-start --no-deps wmanager || die "the server's container wasn't made (above)"
+    kit_compose '' up -d --no-deps --wait --wait-timeout 300 postgres || die "PostgreSQL $pg_major didn't start (above)"
+    backup_now "-pg$pg_major"
+    kit_compose '' rm -sf postgres >/dev/null
+    on_volume "mv -T /v/$pg_major/docker /v/$pg_major/undone" || die "$pg_major/docker wasn't renamed (above)"
+    local commit=''
+    if git rev-parse --git-dir >/dev/null 2>&1; then
+        commit=$(git log -1 --format=%H -S"image: postgres:$pg_old." -- docker-compose.yml 2>/dev/null || true)
+        [[ -z $commit ]] || commit=$(git rev-parse --short "$commit^" 2>/dev/null || true)
+    fi
+    echo "Back at PostgreSQL $pg_old's files; $pg_major's database is kept as $pg_major/undone until ./selfhosted.sh upgrade-postgres forget."
+    echo "What the server wrote on $pg_major is in $backup_file only, which restores on PostgreSQL $pg_major or later."
+    echo "The audit heads in Loki newer than that are newer than $pg_old's audit log, as after a restore of an older dump."
+    if [[ -n $commit ]]; then
+        echo "The kit stays stopped: start the previous kit, the last whose compose file names $pg_old: git checkout $commit, then docker compose up -d --build."
+    else
+        echo "The kit stays stopped: start the previous kit (the release before, whose compose file names PostgreSQL $pg_old), then docker compose up -d --build."
+    fi
+}
+
+# The files kept beside the kit's major removed: after a move, the older major's (and a back's <major>/undone); after
+# a back, only <major>/undone (the older files are in use again)
+cmd_upgrade_forget() {
+    pg_setup
+    pg_state
+    if [[ $pg_docker == 1 ]]; then
+        if [[ $pg_old == none && $pg_undone == 0 ]]; then echo "Nothing is kept beside PostgreSQL $pg_major's database."; return; fi
+        if [[ $pg_old != none ]]; then
+            if [[ $pg_where == top ]]; then
+                on_volume "find /v -mindepth 1 -maxdepth 1 ! -name $pg_major -exec rm -rf {} +"
+            else
+                on_volume "rm -rf /v/${pg_where%/docker}"
+            fi
+            echo "Removed PostgreSQL $pg_old's files from the volume."
+        fi
+    elif [[ $pg_undone == 0 ]]; then
+        echo "Nothing to remove: no $pg_major database moved here, no $pg_major/undone."
+        return
+    fi
+    if [[ $pg_undone == 1 ]]; then
+        on_volume "rm -rf /v/$pg_major/undone"
+        echo "Removed $pg_major/undone, the database back left."
+    fi
+}
+
 cmd_list() {
     [[ -s $tenants ]] || { echo "No companies yet: ./selfhosted.sh add-company <name> <id>"; return; }
     local name tenant
@@ -470,5 +730,13 @@ case $cmd in
     backup)      [[ $# -eq 0 ]] || die "usage: $0 backup"; cmd_backup ;;
     restore)     [[ $# -eq 1 ]] || die "usage: $0 restore <file>"; cmd_restore "$1" ;;
     agent)       [[ $# -le 1 ]] || die "usage: $0 agent [vX.Y.Z]"; cmd_agent "$@" ;;
-    *)           die "unknown command $cmd (init, add-company, list, create-owner, backup, restore, agent)" ;;
+    upgrade-postgres)
+        [[ $# -le 1 ]] || die "usage: $0 upgrade-postgres [back|forget]"
+        case ${1:-} in
+            '')     cmd_upgrade_postgres ;;
+            back)   cmd_upgrade_back ;;
+            forget) cmd_upgrade_forget ;;
+            *)      die "usage: $0 upgrade-postgres [back|forget]" ;;
+        esac ;;
+    *)           die "unknown command $cmd (init, add-company, list, create-owner, backup, restore, agent, upgrade-postgres)" ;;
 esac
