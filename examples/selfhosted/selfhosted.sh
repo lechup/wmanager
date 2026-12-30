@@ -587,11 +587,11 @@ cmd_upgrade_postgres() {
     printf 'services:\n  postgres:\n    environment:\n      PGDATA: /var/lib/postgresql/%s/new\n' "$pg_major" > "$upgrade_work/new.yml"
     echo "Moving PostgreSQL $pg_old's data to $pg_major (docs/postgres-major.md); the kit is stopped until it is done."
     kit_compose '' stop
+    trap upgrade_undo EXIT
+    trap 'exit 130' INT TERM
     # The backup takes the added files from the server's container, which a docker compose down removed: made, not
     # started
     kit_compose '' up --no-start --no-deps wmanager || die "the server's container wasn't made (above)"
-    trap upgrade_undo EXIT
-    trap 'exit 130' INT TERM
     if [[ $pg_new == 1 ]]; then
         on_volume "rm -rf /v/$pg_major/new"
         echo "Removed $pg_major/new, left by a move cut short."
