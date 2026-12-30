@@ -74,6 +74,18 @@ func TestPageOf(t *testing.T) {
 		{"edge, a page's own count", Window{edgeExe, "Kowalski i jeszcze 3 osoby - Facebook i jeszcze 2 strona — Profil 1 — Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Profil 1"}, Page{Title: "Kowalski i jeszcze 3 osoby - Facebook"}},
 		{"edge, a page's own count, one tab", Window{edgeExe, "Kowalski i jeszcze 3 osoby - Facebook — Profil 1 — Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Profil 1"}, Page{Title: "Kowalski i jeszcze 3 osoby - Facebook"}},
 		{"edge in English, a page's own count", Window{edgeExe, "Top 10 and 5 more things - Personal - Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Personal"}, Page{Title: "Top 10 and 5 more things"}},
+		// The re-review of #300: a space alone isn't the browser's separator; other forms of an address
+		{"firefox private in French, its normal ID", Window{firefoxExe, "Exemple — Navigation privée de Mozilla Firefox", ff}, false, nil, Page{}},
+		{"firefox private in Spanish, its normal ID", Window{firefoxExe, "Ejemplo — Navegación privada de Mozilla Firefox", ff}, false, nil, Page{}},
+		{"chrome's welcome", Window{chromeExe, "Welcome to Google Chrome", "Chrome"}, true, nil, Page{}},
+		{"an IP address", Window{chromeExe, "192.168.1.1/admin?pw=x - Google Chrome", "Chrome"}, true, nil, Page{}},
+		{"a host without a dot", Window{chromeExe, "intranet/wiki/Secret?id=5 - Google Chrome", "Chrome"}, true, nil, Page{}},
+		{"a host in Cyrillic", Window{chromeExe, "пример.рф/путь?k=1 - Google Chrome", "Chrome"}, true, nil, Page{}},
+		{"an IPv6 host", Window{chromeExe, "[::1]/a - Google Chrome", "Chrome"}, true, nil, Page{}},
+		{"a data address", Window{chromeExe, "data:text/html,secret - Google Chrome", "Chrome"}, true, nil, Page{}},
+		{"about:blank", Window{firefoxExe, "about:blank — Mozilla Firefox", ff}, false, nil, Page{}},
+		{"edge, an address, a profile not known", Window{edgeExe, "example.net/a?token=1 - Profil 9 - Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Profil 1", "Work"}, Page{}},
+		{"edge, a title, a profile not known", Window{edgeExe, "Pricing - Profil 9 - Microsoft" + zw + " Edge", "MSEdge"}, false, []string{"Profil 1"}, Page{Title: "Pricing - Profil 9"}},
 		// Digits of another script: Persian's
 		{"edge in Persian", Window{edgeExe, "قیمت و ۷ صفحه دیگر - Work - Microsoft" + zw + " Edge", "MSEdge"}, false, nil, Page{Title: "قیمت"}},
 	} {

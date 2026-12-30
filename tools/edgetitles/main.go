@@ -8,9 +8,10 @@
 //
 //	go run ./tools/edgetitles -edge <version> <Locales folder>
 //
-// The texts are found by their English ones in en-US.pak, as their ids change between Edge's versions; several ids
-// of one English text are taken only when each language has them the same. A language the file has and the folder
-// hasn't is refused, unless -force.
+// The texts are found by their English ones in en-US.pak, as their ids change between Edge's versions. Edge's own
+// suffix ("$1 - Microsoft Edge") must be one id; a text other parts of Edge have too ("$1 - $2" has 17 ids in Edge
+// 159, translated apart) is taken by the id nearest to it, as Edge defines its window title's texts together. A
+// language the file has and the folder hasn't is refused, unless -force.
 package main
 
 import (
@@ -76,19 +77,25 @@ func read(dir, edge string) (Titles, error) {
 	if err != nil {
 		return Titles{}, err
 	}
-	ids := map[string][]uint32{}
+	found := map[string][]uint32{}
 	for name, text := range english {
-		if ids[name] = idsOf(en, func(s string) bool { return s == text }); len(ids[name]) == 0 {
+		if found[name] = idsOf(en, func(s string) bool { return s == text }); len(found[name]) == 0 {
 			return Titles{}, fmt.Errorf("en-US.pak: no text %q", text)
 		}
 	}
-	more := idsOf(en, func(s string) bool {
+	if found["more"] = idsOf(en, func(s string) bool {
 		return strings.HasPrefix(s, "{1, plural,") && strings.Contains(s, "{0} and 1 more page}")
-	})
-	if len(more) == 0 {
+	}); len(found["more"]) == 0 {
 		return Titles{}, errors.New(`en-US.pak: no text of "and N more pages"`)
 	}
-	ids["more"] = more
+	if len(found["edge"]) != 1 {
+		return Titles{}, fmt.Errorf("en-US.pak: Edge's suffix under %d ids %v, not one", len(found["edge"]), found["edge"])
+	}
+	edgeID := found["edge"][0]
+	ids := map[string]uint32{}
+	for name, list := range found {
+		ids[name] = nearest(list, edgeID)
+	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.pak"))
 	if err != nil {
 		return Titles{}, err
@@ -103,29 +110,8 @@ func read(dir, edge string) (Titles, error) {
 		if err != nil {
 			return Titles{}, err
 		}
-		// One English text under several ids: those this language has must be one text in it too
-		text := func(name string) (string, error) {
-			v := ""
-			for _, id := range ids[name] {
-				switch t, ok := res[id]; {
-				case !ok:
-				case v == "":
-					v = t
-				case t != v:
-					return "", fmt.Errorf("%s: the ids %v of %s differ", filepath.Base(f), ids[name], name)
-				}
-			}
-			return v, nil
-		}
-		var l Locale
-		for _, x := range []struct {
-			name string
-			to   *string
-		}{{"join", &l.Join}, {"edge", &l.Edge}, {"inprivate", &l.InPrivate}, {"guest", &l.Guest}, {"more", &l.More}} {
-			if *x.to, err = text(x.name); err != nil {
-				return Titles{}, err
-			}
-		}
+		l := Locale{Join: res[ids["join"]], Edge: res[ids["edge"]], InPrivate: res[ids["inprivate"]],
+			Guest: res[ids["guest"]], More: res[ids["more"]]}
 		if err := l.check(); err != nil {
 			return Titles{}, fmt.Errorf("%s: %w", filepath.Base(f), err)
 		}
@@ -150,6 +136,23 @@ func (l Locale) check() error {
 		return fmt.Errorf("the more pages' text %q", l.More)
 	}
 	return nil
+}
+
+// nearest is the id of list nearest to id (the lower of two as near).
+func nearest(list []uint32, id uint32) uint32 {
+	best := list[0]
+	dist := func(a uint32) uint32 {
+		if a > id {
+			return a - id
+		}
+		return id - a
+	}
+	for _, c := range list[1:] {
+		if dist(c) < dist(best) {
+			best = c
+		}
+	}
+	return best
 }
 
 func idsOf(res map[uint32]string, want func(string) bool) []uint32 {

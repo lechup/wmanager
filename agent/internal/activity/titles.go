@@ -107,8 +107,8 @@ func browserApp(id, browser string) (p Page, ok bool) {
 }
 
 // productSep is the separator a browser puts before its name, in each language (a hyphen, an en dash, an em dash,
-// a colon, a space)
-var productSep = regexp.MustCompile(`\s*(?:[-–—:]|\s)\s*$`)
+// a colon): a space alone isn't one ("Navigation privée de Mozilla Firefox" isn't a page's title)
+var productSep = regexp.MustCompile(`\s*[-–—:]\s*$`)
 
 // cutProduct takes "<sep><product>" off a title's end; a title without it the browser didn't build, and a title
 // that is the product's name alone has no page: both give "".
@@ -126,17 +126,24 @@ func cutProduct(title, product string) string {
 }
 
 // An address as a page's title: a page without a title of its own (a PDF, an image, a page loading) shows its
-// address; and a local file's path
+// address; and a local file's path. A word with a slash in it is taken for one, as a host without a dot is
+// (intranet/wiki), so a one-word title such as "TCP/IP" is left out too: the rule fails closed.
 var (
 	addressScheme = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://`)
-	addressBare   = regexp.MustCompile(`(?i)^(?:www\.)?[^\s/]+\.[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$`)
-	addressHost   = regexp.MustCompile(`(?i)^[^\s/]+:\d+(?:[/?#]\S*)?$`)
-	addressPath   = regexp.MustCompile(`(?i)^(?:[a-z]:[\\/]|\\\\|/)`)
+	addressOpaque = regexp.MustCompile(`(?i)^(?:data|blob|javascript|view-source|about|file|mailto|tel|ftp|chrome|edge|` +
+		`chrome-extension|moz-extension|extension):`)
+	addressBare = regexp.MustCompile(`^(?:www\.)?[^\s/]+\.\p{L}{2,}(?::\d+)?(?:[/?#]\S*)?$`)
+	addressIP   = regexp.MustCompile(`^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]*\])(?::\d+)?(?:[/?#]\S*)?$`)
+	addressHost = regexp.MustCompile(`^[^\s/]+:\d+(?:[/?#]\S*)?$`)
+	addressPath = regexp.MustCompile(`(?i)^(?:[a-z]:[\\/]|\\\\|/)`)
 )
 
 func looksLikeAddress(t string) bool {
-	return addressScheme.MatchString(t) || addressBare.MatchString(t) || addressHost.MatchString(t) ||
-		addressPath.MatchString(t)
+	if !strings.ContainsFunc(t, unicode.IsSpace) && strings.ContainsRune(t, '/') {
+		return true
+	}
+	return addressScheme.MatchString(t) || addressOpaque.MatchString(t) || addressBare.MatchString(t) ||
+		addressIP.MatchString(t) || addressHost.MatchString(t) || addressPath.MatchString(t)
 }
 
 // clean makes a title fit to keep: control characters out, spaces trimmed, at most MaxTitle characters; an address
@@ -344,7 +351,20 @@ func edgeTitle(title string, profiles []string) string {
 			}
 		}
 	}
-	// Its name not known: the count of the other tabs with whatever profile after it
+	// Its name not known: the count of the other tabs with whatever profile after it; an address before any profile's
+	// separator is left out, as the profile's part would hide it from clean's rule
+	for _, j := range edgeTitles.joins {
+		for i := strings.Index(t, j); i > 0; {
+			if looksLikeAddress(strings.TrimSpace(t[:i])) {
+				return ""
+			}
+			next := strings.Index(t[i+len(j):], j)
+			if next < 0 {
+				break
+			}
+			i += len(j) + next
+		}
+	}
 	return clean(cutMore(t, edgeTitles.moreAny))
 }
 

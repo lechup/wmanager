@@ -67,8 +67,8 @@ service keeping every snapshot; when it can't be reached the build stops (no fal
    go run ./tools/edgetitles -edge <Edge's version> <the Locales folder>
    ```
 
-   (it refuses a folder that isn't Edge's or a language whose texts lack their places, and a file losing more than a
-   tenth of its languages); and the Windows support table (`server/internal/compliance/windows.json`, v1.2), checked
+   (it refuses a folder that isn't Edge's, a language whose texts lack their places, and a file losing a language,
+   unless `-force`); and the Windows support table (`server/internal/compliance/windows.json`, v1.2), checked
    by hand against Microsoft's release information with its `checked` date.
 
 1. After the changes are merged, tag `main` with a signed tag ([Signed tags](#signed-tags)) and push it:

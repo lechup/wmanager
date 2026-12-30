@@ -155,27 +155,28 @@ func TestWriteRefusesLosingLanguages(t *testing.T) {
 	}
 }
 
-// A text stored as an alias of another entry is read; an English text under two ids is taken only when each
-// language has them the same
+// A text stored as an alias of another entry is read; an English text under several ids (other parts of Edge's
+// "$1 - $2") is taken by the id nearest to Edge's suffix, which must be one
 func TestAliases(t *testing.T) {
 	dir := locales(t, 40)
 	en := map[uint32]string{253: "$1 - $2", 254: "$1 - Microsoft\u200b Edge", 1195: "$1 - [InPrivate]",
-		1196: "$1 - [Guest]", 1194: "{1, plural,\n =1 {{0} and 1 more page}\n other {{0} and # more pages}}"}
+		1196: "$1 - [Guest]", 1194: "{1, plural,\n =1 {{0} and 1 more page}\n other {{0} and # more pages}}",
+		9000: "$1 - $2"}
 	pakAliases(t, filepath.Join(dir, "en-US.pak"), en, map[uint32]uint32{3000: 253}) // 3000 is "$1 - $2" too
 	pl := map[uint32]string{253: "$1 — $2", 254: "$1 — Microsoft\u200b Edge", 1195: "$1 — [InPrivate]",
-		1196: "$1 — [Gość]", 1194: "{1, plural,\n other {{0} i jeszcze # strona}}"}
-	pakAliases(t, filepath.Join(dir, "pl.pak"), pl, map[uint32]uint32{3000: 253})
+		1196: "$1 — [Gość]", 1194: "{1, plural,\n other {{0} i jeszcze # strona}}", 3000: "$1 / $2", 9000: "$1: $2"}
+	pak(t, filepath.Join(dir, "pl.pak"), pl)
 	ti, err := read(dir, "1")
 	if err != nil || ti.Locales["pl"].Join != "$1 — $2" {
 		t.Fatalf("%v %+v", err, ti.Locales["pl"])
 	}
-	pl[3000] = "$1 / $2" // the same English text, another Polish one
-	pak(t, filepath.Join(dir, "pl.pak"), pl)
-	if _, err := read(dir, "1"); err == nil || !strings.Contains(err.Error(), "differ") {
-		t.Fatalf("two Polish texts of one English: %v", err)
-	}
 	res, err := readPak(filepath.Join(dir, "en-US.pak"))
 	if err != nil || res[3000] != "$1 - $2" {
 		t.Fatalf("the alias: %q %v", res[3000], err)
+	}
+	en[255] = "$1 - Microsoft\u200b Edge" // Edge's suffix twice: which is the title's isn't known
+	pak(t, filepath.Join(dir, "en-US.pak"), en)
+	if _, err := read(dir, "1"); err == nil || !strings.Contains(err.Error(), "not one") {
+		t.Fatalf("Edge's suffix under two ids: %v", err)
 	}
 }
