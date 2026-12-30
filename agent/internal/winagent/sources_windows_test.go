@@ -93,7 +93,7 @@ func TestActivitySourcesSet(t *testing.T) {
 		if printsErr == nil {
 			f.PrintLog = &prints.Enabled
 		}
-		if err := setBack(f, a.Log); err != nil {
+		if err := setBack(f, true, a.Log); err != nil {
 			t.Error(err)
 		}
 	})

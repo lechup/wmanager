@@ -335,3 +335,25 @@ func TestPrintedDays(t *testing.T) {
 		t.Fatalf("%d %+v %+v", len(r.Prints), r.OtherPrints, r.Prints[0])
 	}
 }
+
+func TestPrintLogOwed(t *testing.T) {
+	on, off := true, false
+	for _, c := range []struct {
+		f    *Found
+		owed bool
+	}{
+		{nil, false},
+		{&Found{}, false},              // the log not on the computer, or not read
+		{&Found{PrintLog: &on}, false}, // an administrator's: left as it is
+		{&Found{PrintLog: &off}, true},
+	} {
+		if s := (Sources{Found: c.f}); s.PrintLogOwed() != c.owed {
+			t.Errorf("%+v: %v", c.f, !c.owed)
+		}
+	}
+	at := time.Date(2027, 3, 1, 10, 0, 0, 0, time.UTC)
+	c := PruneCleared([]time.Time{at, at.Add(time.Hour), at.Add(2 * time.Hour)}, at.Add(time.Hour))
+	if len(c) != 2 || c[0] != at.Add(time.Hour) {
+		t.Fatal(c)
+	}
+}

@@ -112,14 +112,14 @@ var ownClears struct {
 	at []time.Time
 }
 
-// noteOwnClears adds clears of the agent's own, the newest maxOwnClears kept.
+// noteOwnClears adds clears of the agent's own, those of the last activity.KeepCleared kept. From part 44e the
+// service notes those kept (the sources' state, activity.Sources.Cleared) before it reads the security events.
 func noteOwnClears(at ...time.Time) {
 	ownClears.Lock()
 	defer ownClears.Unlock()
 	ownClears.at = append(ownClears.at, at...)
-	if n := len(ownClears.at); n > activity.MaxCleared {
-		ownClears.at = ownClears.at[n-activity.MaxCleared:]
-	}
+	newest := slices.MaxFunc(append([]time.Time{{}}, ownClears.at...), time.Time.Compare)
+	ownClears.at = activity.PruneCleared(ownClears.at, newest.Add(-activity.KeepCleared))
 }
 
 func ownClearTimes() []time.Time {

@@ -68,11 +68,15 @@ func TestDropOwnClears(t *testing.T) {
 	if got := dropOwnClears(slices.Clone(events), nil); len(got) != 9 {
 		t.Fatal(len(got))
 	}
-	for range activity.MaxCleared + 5 {
-		noteOwnClears(at)
+	// Kept by their age, however many: the oldest past KeepCleared left
+	for i := range 100 {
+		noteOwnClears(at.Add(time.Duration(i) * time.Minute))
 	}
-	noteOwnClears(at.Add(time.Hour))
-	if c := ownClearTimes(); len(c) != activity.MaxCleared || c[len(c)-1] != at.Add(time.Hour) {
+	if c := ownClearTimes(); len(c) != 100 {
 		t.Fatal(len(c))
+	}
+	noteOwnClears(at.Add(activity.KeepCleared + 30*time.Minute + time.Second))
+	if c := ownClearTimes(); len(c) != 70 || c[0] != at.Add(31*time.Minute) {
+		t.Fatal(len(c), c[0])
 	}
 }

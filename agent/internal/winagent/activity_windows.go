@@ -44,6 +44,7 @@ type Activity struct {
 	// the sources' read's accounts, and how many reads in a row each one's lookup failed
 	people      map[string]person
 	lookupFails map[string]int
+	failed      map[string]bool // the accounts not told at this read
 	today       string
 	kick        chan struct{}
 	mu          sync.Mutex

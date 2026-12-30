@@ -46,27 +46,36 @@ func (a *Activity) sources(now time.Time) {
 	if on {
 		a.setWindows()
 	}
-	a.people = map[string]person{} // this read's
+	a.people, a.failed = map[string]person{}, map[string]bool{} // this read's
+	// The print log the service turned on: read and cleared until it is set back off
+	owed := s.PrintLogOwed()
 	printsRead := false
-	if on || s.Unread {
-		started := a.readStarted()
+	if on || s.Unread || owed {
+		started := true
+		if on || s.Unread {
+			started = a.readStarted()
+		}
 		printsRead = a.readPrints()
 		if started && printsRead && !on {
 			s.Unread = false
 		}
 	}
-	// The print log cleared once read, where the service turned it on (a log an administrator had on stays)
-	clear := printsRead && s.Found != nil && s.Found.PrintLog != nil && !*s.Found.PrintLog
+	// The days' sums kept before the bookmark after them (else the bookmark kept later), and the prints counted kept
+	// before their events are cleared
+	kept := a.save() && a.saveSources() == nil
+	emptied := !owed
+	if kept && printsRead && owed {
+		emptied = a.clearPrints()
+	}
 	if !on && s.Found != nil {
-		if err := setBack(*s.Found, a.Log); err != nil {
+		// The print log set back off only once emptied: else left on, read and cleared at the next read
+		if err := setBack(*s.Found, emptied, a.Log); err != nil {
 			a.Log.Warn("the activity: Windows' settings not set back yet", "err", err)
-		} else {
+		} else if emptied {
 			s.Found = nil
 		}
-	}
-	if a.save() && a.saveSources() == nil { // the days' sums kept before the bookmark after them, or the bookmark later
-		if clear { // and the prints counted kept before their events go
-			a.clearPrints()
+		if kept {
+			a.saveSources()
 		}
 	}
 }
@@ -151,7 +160,7 @@ func (a *Activity) setPrintLog() {
 }
 
 // setBack sets back Windows' settings as found, those still as the service set them (another's change since stays).
-func setBack(f activity.Found, log *slog.Logger) error {
+func setBack(f activity.Found, printLog bool, log *slog.Logger) error {
 	var errs []error
 	if audit, err := auditPolicy(auditProcessCreation); err != nil {
 		errs = append(errs, err)
@@ -171,7 +180,7 @@ func setBack(f activity.Found, log *slog.Logger) error {
 			log.Info("the activity: the Security log's size set back", "bytes", f.SecurityMaxSize)
 		}
 	}
-	if f.PrintLog != nil && !*f.PrintLog {
+	if printLog && f.PrintLog != nil && !*f.PrintLog {
 		if c, err := readChannel(activity.PrintLog); err != nil {
 			if !errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
 				errs = append(errs, err)
@@ -196,11 +205,17 @@ func SetBackSources(dir string, log *slog.Logger) error {
 	if err != nil || s.Found == nil {
 		return err
 	}
-	if err := setBack(*s.Found, log); err != nil {
-		return err
+	var cleared error
+	if s.PrintLogOwed() { // the prints not read yet go uncounted: the documents' names don't stay
+		if cleared = clearLog(activity.PrintLog); errors.Is(cleared, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+			cleared = nil
+		}
+	}
+	if err := setBack(*s.Found, true, log); err != nil {
+		return errors.Join(cleared, err)
 	}
 	s.Found = nil
-	return st.SaveSources(s)
+	return errors.Join(cleared, st.SaveSources(s))
 }
 
 // person is an account's employee (none: not an employee's) and its profile's folder.
@@ -263,7 +278,14 @@ func (a *Activity) personOf(sid string) (person, error) {
 		if a.lookupFails == nil {
 			a.lookupFails = map[string]int{}
 		}
-		if a.lookupFails[sid]++; a.lookupFails[sid] < lookupGiveUp {
+		if a.failed == nil {
+			a.failed = map[string]bool{}
+		}
+		if !a.failed[sid] { // a strike a read, however many of its logs had the account
+			a.lookupFails[sid]++
+		}
+		a.failed[sid] = true
+		if a.lookupFails[sid] < lookupGiveUp {
 			a.Log.Warn("the activity: an account not told: the read goes on from it later", "sid", sid, "err", err)
 			return person{}, errLookup
 		}
@@ -325,7 +347,9 @@ func (a *Activity) readEvents(log string, id int, count func(e activity.Event) e
 	if unread > 0 {
 		a.Log.Warn("the activity: events of a log not read", "log", log, "events", unread)
 	}
-	if known || last > after || complete { // a first read that failed keeps no bookmark: the next one is a first read
+	// A first read that failed keeps no bookmark, nor one of an empty log (its next record's number not known: a log
+	// cleared before goes on from its old numbers): the next one is a first read
+	if known || last > after || complete && newest > 0 {
 		if s.Bookmarks == nil {
 			s.Bookmarks = map[string]int64{}
 		}
@@ -367,24 +391,31 @@ func (a *Activity) readPrints() bool {
 	})
 }
 
-// clearPrints clears the PrintService log, read to its newest, so the documents' names don't stay there: only where
-// the service turned it on itself, and nothing printed since its read (else at the next read). The clear is kept as
-// its own, which the security events leave out.
-func (a *Activity) clearPrints() {
+// clearPrints clears the PrintService log, read to its newest, so the documents' names don't stay there: whether it
+// holds none now. Something printed since its read waits for the next read (a print in the moment between the newest
+// record's read and the clear is gone uncounted: the next read gives it as lost). The clear is kept as the service's
+// own, which the security events leave out.
+func (a *Activity) clearPrints() bool {
 	_, newest, err := logRecords(activity.PrintLog)
-	if err != nil || newest == 0 || newest > a.src.Bookmarks[activity.PrintLog] {
-		return
+	switch {
+	case errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND):
+		return true
+	case err != nil:
+		a.Log.Warn("the activity: the print log not read before its clear", "err", err)
+		return false
+	case newest == 0:
+		return true
+	case newest > a.src.Bookmarks[activity.PrintLog]:
+		return false
 	}
 	if err := clearLog(activity.PrintLog); err != nil {
 		a.Log.Warn("the activity: the print log not cleared", "err", err)
-		return
+		return false
 	}
 	at := time.Now().Round(0)
 	noteOwnClears(at)
-	a.src.Cleared = append(a.src.Cleared, at)
-	if n := len(a.src.Cleared); n > activity.MaxCleared {
-		a.src.Cleared = a.src.Cleared[n-activity.MaxCleared:]
-	}
+	a.src.Cleared = activity.PruneCleared(append(a.src.Cleared, at), at.Add(-activity.KeepCleared))
 	a.saveSources()
 	a.Log.Info("the activity: the print log cleared, read to its record", "record", newest)
+	return true
 }

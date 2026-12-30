@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,13 +80,25 @@ type Sources struct {
 	Found     *Found           `json:"found,omitempty"`
 	// Unread: a period closed whose events aren't all read yet; read on until a read comes to the logs' newest
 	Unread bool `json:"unread,omitempty"`
-	// Cleared are the service's own clears of the PrintService log, the newest MaxCleared: Windows writes each in the
-	// System log, which the security events leave out (part 44b-2)
+	// Cleared are the service's own clears of the PrintService log, those of the last KeepCleared: Windows writes each
+	// in the System log, which the security events leave out (part 44b-2), however long they wait to be read
 	Cleared []time.Time `json:"cleared,omitempty"`
 }
 
-// MaxCleared is the most of the service's own clears kept.
-const MaxCleared = 50
+// KeepCleared is how long the service's own clears are kept: the security events read later (a computer without its
+// server for weeks) still leave them out.
+const KeepCleared = KeepPeriods
+
+// PruneCleared leaves the clears from before out.
+func PruneCleared(c []time.Time, before time.Time) []time.Time {
+	return slices.DeleteFunc(c, func(t time.Time) bool { return t.Before(before) })
+}
+
+// PrintLogOwed tells the PrintService log turned on by the service itself, so cleared once read and before it is set
+// back off: until then the settings as found are kept.
+func (s *Sources) PrintLogOwed() bool {
+	return s.Found != nil && s.Found.PrintLog != nil && !*s.Found.PrintLog
+}
 
 // Found is Windows' settings as the service found them, before it set them.
 type Found struct {

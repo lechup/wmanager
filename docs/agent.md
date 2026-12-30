@@ -1694,8 +1694,14 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
   ([trial 57](trials.md#trial-57-prints-and-power-v15-s5),
   [trial 68](trials.md#trial-68-the-prints-and-the-print-log-cleared-v15-44b-2)). Where the service turned the log on
   itself, it clears it once its read is kept and nothing was printed since (else at the next read), so the
-  documents' names don't stay there; Windows writes each clear in the System log (104), and the security events leave
-  out the service's own (the log's clears within 10 seconds of one it keeps), any other clear still given.
+  documents' names don't stay there; once gathering stops, it reads and clears it once more before it sets it back
+  off, at every read till both are done. Windows writes each clear in the System log (104), and the security events
+  leave out the service's own (the log's clears within 10 seconds of one it keeps, kept 60 days), any other clear
+  still given. What it doesn't do: a log found off is cleared with the records it held from before (never read: they
+  are older than the first period); a log an administrator turns on after the service did can't be told from the
+  service's own (one to be kept is turned on before gathering starts, then left as it is); a print in the moment
+  between the read and the clear is gone uncounted, the next read giving it as lost; uninstalling clears the log with
+  the prints not read yet.
 - **Windows' settings:** while gathering is on, the audit of process creation (its subcategory by its GUID) is on,
   the PrintService's operational log on, and the Security log at least 192 MB (196,608 KB, Microsoft's security baselines'), set again at each read where a
   policy set them back. The first time it sets them, the service keeps them as it found them, before it sets
@@ -1703,9 +1709,9 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
   agent's uninstall does the same (`SetBackSources`, part 44e)
   ([trial 67](trials.md#trial-67-the-programs-started-and-the-audit-set-back-v15-44b-1)).
 - **Kept:** `activity\sources.json`: the periods, each log's bookmark, the settings as found (when they can't be
-  kept, nothing is set), the service's own clears of the print log (the newest 50). The days' sums are kept before
-  the bookmark after them, each day with the newest record of each log counted into it, so an event read again after
-  a stop between the two isn't counted twice.
+  kept, nothing is set), the service's own clears of the print log (those of the last 60 days). The days' sums are
+  kept before the bookmark after them, each day with the newest record of each log counted into it, so an event read
+  again after a stop between the two isn't counted twice.
 - **The state's changes:** gathering turned on or off is read at once (`CueSources`, part 44e), not at the next read.
 
 ```mermaid
@@ -1714,7 +1720,8 @@ stateDiagram-v2
     Off --> On: the state turns gathering on (a period opens; the settings as found kept, then set)
     On --> On: every 10 min, the settings set again where a policy set them back, the events after the bookmark read, the print log cleared once read where the service turned it on
     On --> Stopped: gathering off (the period closes)
-    Stopped --> Off: the events up to its end read once more, the settings still as set set back as found
+    Stopped --> Stopped: the print log not emptied yet (a read not complete, a print since): left on, read and cleared again
+    Stopped --> Off: the events up to its end read once more, the print log cleared, the settings still as set set back as found
 ```
 
 ```mermaid
