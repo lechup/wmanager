@@ -117,6 +117,7 @@ func LiftIsolation() (string, error) {
 	ps := filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`)
 	cmd := exec.Command(ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-EncodedCommand", base64.StdEncoding.EncodeToString(b))
+	cmd.Env = powerShellEnv(os.Environ())
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {

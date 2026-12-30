@@ -185,6 +185,7 @@ func runRemove(command string, limit time.Duration, what string) error {
 	ps := filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe")
 	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-EncodedCommand", base64.StdEncoding.EncodeToString(b))
+	cmd.Env = powerShellEnv(os.Environ())
 	cmd.WaitDelay = 10 * time.Second // its output's pipes too, held by a program it started
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
@@ -194,16 +195,6 @@ func runRemove(command string, limit time.Duration, what string) error {
 		return fmt.Errorf("%s: %w: %s", what, err, show.Clip(strings.TrimSpace(string(out)), 600))
 	}
 	return nil
-}
-
-// WaitPayload waits for a run of the payload to end (its lock free), up to the time given; whether it ended.
-func WaitPayload(d time.Duration) bool {
-	for end := time.Now().Add(d); PayloadRunning(); time.Sleep(2 * time.Second) {
-		if time.Now().After(end) {
-			return false
-		}
-	}
-	return true
 }
 
 func removeRollback() {
@@ -304,16 +295,23 @@ func checkNew(a *agent.Agent) string {
 	script := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; . '" +
 		strings.ReplaceAll(common, "'", "''") + "'; if (Test-Path -LiteralPath (Join-Path $script:WmManagedDir 'state.json')) { $null = Get-WmAgentView }"
 	sys, _ := windows.GetSystemDirectory()
-	out, err := exec.CommandContext(ctx, filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`), "-NoLogo", "-NoProfile",
-		"-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script).CombinedOutput()
+	cmd := exec.CommandContext(ctx, filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`), "-NoLogo", "-NoProfile",
+		"-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+	cmd.Env = powerShellEnv(os.Environ())
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "the payload doesn't read the state through it: " + strings.TrimSpace(string(out))
 	}
 	return ""
 }
 
+// rollbackPoll is how often the task reads the update's record while it gives the new program its time again.
+const rollbackPoll = 10 * time.Second
+
 // UpdateCheck is `wmanager-agent update-check`, which the task runs from the old program after the deadline: an
 // update that hasn't passed its check by then is undone, the old program put back and the service started again.
+// Found past late (the computer off or asleep over the deadline: agent.RollbackStep), the service is started and the
+// new program given agent.CheckWithin again, the record read meanwhile, before it is judged.
 func UpdateCheck() error {
 	dir, err := Folder()
 	if err != nil {
@@ -323,11 +321,12 @@ func UpdateCheck() error {
 	if err != nil {
 		return err
 	}
-	if u == nil || u.State != agent.UpdateTrying {
+	step := agent.RollbackStep(u, time.Now(), BootedAt(), false)
+	switch step {
+	case agent.RollbackNone:
 		removeRollback()
 		return nil
-	}
-	if time.Now().Before(u.Deadline) {
+	case agent.RollbackLater:
 		return nil // too early (a start of the computer): the time's trigger comes
 	}
 	m, err := mgr.Connect()
@@ -340,6 +339,23 @@ func UpdateCheck() error {
 		return err
 	}
 	defer s.Close()
+	if step == agent.RollbackWait {
+		// The service started (already running or starting: as it is), its record read until the new time is up
+		s.Start()
+		for range int(agent.CheckWithin / rollbackPoll) {
+			time.Sleep(rollbackPoll)
+			if v, err := agent.ReadUpdate(dir); err == nil {
+				u = v
+			}
+			if agent.RollbackStep(u, time.Now(), BootedAt(), true) == agent.RollbackNone {
+				removeRollback()
+				return nil
+			}
+		}
+		if agent.RollbackStep(u, time.Now(), BootedAt(), true) != agent.RollbackPutBack {
+			return nil
+		}
+	}
 	stop(s)
 	if err := putBack(); err != nil {
 		s.Start()

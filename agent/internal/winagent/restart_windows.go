@@ -2,12 +2,10 @@ package winagent
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -53,33 +51,14 @@ func RestartNeeded() bool {
 	return err == nil && v == 1
 }
 
-// PayloadRunning says whether a run of the payload holds its lock now (the scheduled update, say). The lock opened,
-// not made, with only the rights to wait for it and let it go: a run as SYSTEM makes it with SYSTEM's default
-// security, which gives the administrators no more (an administrator's uninstall asks too). One that can't be opened
-// for another reason counts as held.
+// PayloadRunning says whether a run of the payload holds its lock now (the scheduled update, say): its lock file in
+// the agent's folder held open by another (lockHeld). None there, or one that opens, is no run.
 func PayloadRunning() bool {
-	runtime.LockOSThread() // a mutex is its thread's: taken and released on the same one
-	defer runtime.UnlockOSThread()
-	name, err := windows.UTF16PtrFromString(RunMutex)
+	dir, err := Folder()
 	if err != nil {
 		return false
 	}
-	h, err := windows.OpenMutex(windows.SYNCHRONIZE|windows.MUTEX_MODIFY_STATE, false, name)
-	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
-		return false // no run made it
-	}
-	if err != nil {
-		return true
-	}
-	defer windows.CloseHandle(h)
-	switch ev, err := windows.WaitForSingleObject(h, 0); {
-	case err != nil:
-		return false
-	case ev == windows.WAIT_OBJECT_0, ev == windows.WAIT_ABANDONED:
-		windows.ReleaseMutex(h)
-		return false
-	}
-	return true
+	return lockHeld(filepath.Join(dir, RunLockFile))
 }
 
 // Notice starts and ends the restart's notice in the person's session, and reads their choice: the notice's exit code
@@ -166,7 +145,7 @@ func (n *Notice) Show(nt agent.Notice) error {
 		return fmt.Errorf("the person's environment: %w", err)
 	}
 	var block []uint16
-	for _, kv := range env {
+	for _, kv := range powerShellEnv(env) {
 		u, _ := windows.UTF16FromString(kv)
 		block = append(block, u...)
 	}

@@ -3,12 +3,14 @@ package statements
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -56,8 +58,9 @@ type Next struct {
 	// Computers is how many computers the company has; Old how many of them have an agent that refuses a state with
 	// maintenance (v1.0's: verify.MaintenanceLevel); OldAudit how many refuse one with the audit log's period (v1.2's
 	// and before: verify.AuditKeepLevel); OldNetworks how many refuse one with networks (v1.3's and before:
-	// verify.NetworksLevel)
-	Computers, Old, OldAudit, OldNetworks int
+	// verify.NetworksLevel); OldInstallHash how many refuse one with a Chocolatey install script's SHA-256
+	// (verify.InstallHashLevel)
+	Computers, Old, OldAudit, OldNetworks, OldInstallHash int
 }
 
 // Behind says whether a newer state than the one it was made from is kept since: what that one changed isn't in it.
@@ -126,10 +129,11 @@ func nextStateOf(ctx context.Context, tx pgx.Tx, companyID string, def Defaults,
 	// window on (decided 2026-12-02), for an administrator to change before signing; none before: a computer of
 	// v1.0 would refuse the state
 	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE state_level < $2),
-	                                   count(*) FILTER (WHERE state_level < $3), count(*) FILTER (WHERE state_level < $4)
+	                                   count(*) FILTER (WHERE state_level < $3), count(*) FILTER (WHERE state_level < $4),
+	                                   count(*) FILTER (WHERE state_level < $5)
 	                            FROM computers WHERE company_id = $1`,
-		companyID, verify.MaintenanceLevel, verify.AuditKeepLevel, verify.NetworksLevel).Scan(&n.Computers, &n.Old, &n.OldAudit,
-		&n.OldNetworks); err != nil {
+		companyID, verify.MaintenanceLevel, verify.AuditKeepLevel, verify.NetworksLevel, verify.InstallHashLevel).Scan(&n.Computers,
+		&n.Old, &n.OldAudit, &n.OldNetworks, &n.OldInstallHash); err != nil {
 		return n, err
 	}
 	if n.Draft.Maintenance == nil {
@@ -181,6 +185,27 @@ func maintenanceOf(raw []byte) (*verify.Maintenance, error) {
 // seen any more, nothing is changed: ErrChanged. An error of edit is returned as it is.
 func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults,
 	edit func(*verify.StateDraft) error, files ...[]byte) (Next, error) {
+	return editNext(ctx, s, accountID, companyID, seen, def, edit, nil, files...)
+}
+
+// RenameNextGroup renames a group of the next state (RenameGroup) as EditNext edits it, and keeps the rename with it:
+// once the state signed from it is kept, the rights given by the group's name follow it (followGroups).
+func RenameNextGroup(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults, from, to string) (Next, error) {
+	return editNext(ctx, s, accountID, companyID, seen, def, func(d *verify.StateDraft) error { return RenameGroup(d, from, to) },
+		&GroupEdit{From: from, To: to})
+}
+
+// RemoveNextGroup removes a group of the next state (RemoveGroup) as EditNext edits it, and keeps the removal with it:
+// once the state signed from it is kept, the rights given by the group's name go (followGroups).
+func RemoveNextGroup(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults, name string) (Next, error) {
+	name = strings.TrimSpace(name)
+	return editNext(ctx, s, accountID, companyID, seen, def, func(d *verify.StateDraft) error { return RemoveGroup(d, name) },
+		&GroupEdit{From: name})
+}
+
+// editNext is EditNext, which keeps edited (when not nil) after the next state's group edits.
+func editNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults,
+	edit func(*verify.StateDraft) error, edited *GroupEdit, files ...[]byte) (Next, error) {
 	for _, f := range files {
 		if len(f) > MaxFile {
 			return Next{}, ErrTooLarge
@@ -240,10 +265,38 @@ func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		                                   updated_at = now() WHERE company_id = $1`, companyID, body, accountID); err != nil {
 			return err
 		}
+		if edited != nil {
+			if err := keepGroupEdit(ctx, tx, companyID, *edited); err != nil {
+				return err
+			}
+		}
 		out, err = nextState(ctx, tx, companyID, def, false)
 		return err
 	})
 	return out, err
+}
+
+// keepGroupEdit keeps a group's edit after the next state's (its row there and locked), with an ID of its own; past
+// MaxGroupEdits waiting, ErrTooManyGroupEdits (the caller's transaction then keeps nothing of the edit).
+func keepGroupEdit(ctx context.Context, tx pgx.Tx, companyID string, e GroupEdit) error {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT group_edits FROM next_states WHERE company_id = $1`, companyID).Scan(&raw); err != nil {
+		return err
+	}
+	var es []GroupEdit
+	if err := json.Unmarshal(raw, &es); err != nil {
+		return err
+	}
+	if len(es) >= MaxGroupEdits {
+		return ErrTooManyGroupEdits
+	}
+	e.ID = rand.Text()
+	raw, err := json.Marshal(append(es, e))
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE next_states SET group_edits = $2 WHERE company_id = $1`, companyID, raw)
+	return err
 }
 
 // SendNext sends the company's next state, as the administrator saw it (seen), to wmanager-sign as a waiting draft,
@@ -284,7 +337,10 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		if waiting >= MaxDrafts {
 			return ErrTooMany
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, from_next) VALUES ($1, 'state', $2, $3, true)
+		// With the next state's group edits, which the state signed from it does to the rights (followGroups)
+		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, from_next, group_edits)
+		                            VALUES ($1, 'state', $2, $3, true,
+		                                    coalesce((SELECT group_edits FROM next_states WHERE company_id = $1), '[]'))
 		                            RETURNING id`, companyID, body, accountID).Scan(&id); err != nil {
 			return err
 		}
@@ -445,19 +501,25 @@ func newestState(ctx context.Context, tx pgx.Tx, companyID string) (*verify.Stat
 
 // settleNext drops the company's next state when the state just kept is it: the next one is made from that state
 // again. One that differs stays: made from the state kept when that came from a draft sent from it (sent, then
-// edited on), otherwise Behind.
-func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State, fromNext bool) error {
-	var body []byte
-	err := tx.QueryRow(ctx, `SELECT body FROM next_states WHERE company_id = $1 FOR UPDATE`, companyID).Scan(&body)
+// edited on), otherwise Behind. It says which group edits the state kept does (followGroups), in their order: those
+// still waiting in the next state that the draft it was signed from had (sent), or, the state being the next state,
+// all of them; they are no longer waiting then. Another draft sent from it, kept before, did the others.
+func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State, fromNext bool, sent []GroupEdit) ([]GroupEdit, error) {
+	var body, raw []byte
+	err := tx.QueryRow(ctx, `SELECT body, group_edits FROM next_states WHERE company_id = $1 FOR UPDATE`, companyID).Scan(&body, &raw)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return nil
+		return nil, nil
 	case err != nil:
-		return err
+		return nil, err
 	}
 	var d verify.StateDraft
 	if err := json.Unmarshal(body, &d, json.RejectUnknownMembers(true)); err != nil {
-		return err
+		return nil, err
+	}
+	var waiting []GroupEdit
+	if err := json.Unmarshal(raw, &waiting); err != nil {
+		return nil, err
 	}
 	// As it was read: what it doesn't name yet, the state signed from it does
 	if d.Release == "" {
@@ -474,9 +536,22 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	switch {
 	case err1 == nil && err2 == nil && bytes.Equal(saved, kept):
 		_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
+		return waiting, err
 	case fromNext:
-		_, err = tx.Exec(ctx, `UPDATE next_states SET base_admins = $2, base_serial = $3 WHERE company_id = $1`,
-			companyID, st.Admins, st.Serial)
+		var done, left []GroupEdit
+		for _, e := range waiting {
+			if slices.ContainsFunc(sent, func(x GroupEdit) bool { return x.ID == e.ID }) {
+				done = append(done, e)
+			} else {
+				left = append(left, e)
+			}
+		}
+		if raw, err = json.Marshal(append([]GroupEdit{}, left...)); err != nil {
+			return nil, err
+		}
+		_, err = tx.Exec(ctx, `UPDATE next_states SET base_admins = $2, base_serial = $3, group_edits = $4 WHERE company_id = $1`,
+			companyID, st.Admins, st.Serial, raw)
+		return done, err
 	}
-	return err
+	return nil, nil
 }

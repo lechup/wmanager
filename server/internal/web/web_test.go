@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/pkglist"
@@ -1942,6 +1943,31 @@ func TestInstaller(t *testing.T) {
 	if code, _ := pc.enroll(tag.Token, "OFFICE-03", e.clock.now()); code != http.StatusOK {
 		t.Fatalf("enrolling with the installer's token: %d", code)
 	}
+	// An agent of some MB (a certificate of its signature with a large extension), its installer read slowly, for
+	// longer than the server's write timeout: it arrives whole
+	largeTmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "wmanager test release"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		ExtraExtensions: []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 32473, 1}, Value: bytes.Repeat([]byte("padding "), 3<<20/8)}}}
+	largeCert, err := x509.CreateCertificate(rand.Reader, largeTmpl, largeTmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	largePE, err := certtag.TestPE([][]byte{largeCert}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "wmanager-agent.exe"), largePE, 0o644)
+	owner.get("/c/" + acme)
+	form := url.Values{"days": {"7"}, "uses": {"1"}, "csrf": {csrfRe.FindStringSubmatch(owner.last)[1]}}
+	code, slow, err := newSlowPanel(owner).do(http.MethodPost, "/c/"+acme+"/installer", "application/x-www-form-urlencoded", []byte(form.Encode()))
+	if err != nil || code != http.StatusOK || len(slow) <= len(largePE) {
+		t.Fatalf("a large installer read slowly: %d, %d bytes, %v", code, len(slow), err)
+	}
+	if raw, ok, err := certtag.Get(slow); !ok || err != nil {
+		t.Fatalf("a large installer read slowly: its tag %v %v", ok, err)
+	} else if tag, err := agentproto.ParseTag(raw); err != nil || tag.Company != acme {
+		t.Fatalf("a large installer read slowly: %+v %v", tag, err)
+	}
 	// A person of the company makes none
 	person := e.person(owner, "person@example.com", acme, "person")
 	person.get("/c/" + acme)
@@ -2003,6 +2029,9 @@ func TestInstaller(t *testing.T) {
 	}
 	e.panel.InventoryEvery = time.Nanosecond // each report taken (the server takes one in 6 hours)
 	send := func(a *fakeAgent, report string) {
+		// A second on: the database keeps microseconds, so two reports at one clock time can be 0 apart, under
+		// InventoryEvery's nanosecond, and the second not kept
+		e.clock.add(time.Second)
 		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, strings.NewReader(report))
 		req.Header.Set("Authorization", a.authorization(http.MethodPost, path, e.clock.now(), []byte(report)))
 		resp, err := e.srv.Client().Do(req)
@@ -2231,6 +2260,7 @@ func TestInstaller(t *testing.T) {
 		want string
 	}{
 		{url.Values{"computers": {strings.Repeat("e", 64)}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "the newest state doesn"},
+		{url.Values{"groups": {"lab"}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "the newest state doesn"},
 		{url.Values{"script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "Choose a computer or a group"},
 		{url.Values{"groups": {"office"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "Choose a script"},
 		{url.Values{"groups": {"office"}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"200"}, "limit_minutes": {"10"}}, "Valid for 1 to 168"},
@@ -2267,6 +2297,11 @@ func TestInstaller(t *testing.T) {
 	if jsonv2.Unmarshal(jd.Body, &body, jsonv2.RejectUnknownMembers(true)) != nil || !slices.Equal(body.Computers, []string{pc.id}) || !slices.Equal(body.Groups, []string{"finance"}) ||
 		body.Script != hex.EncodeToString(scriptHash[:]) || body.ValidFor != 86400 || body.Limit != 600 || !slices.Equal(body.Secrets, []string{"Wifi"}) {
 		t.Fatalf("the job's draft: %s", jd.Body)
+	}
+	// A group in another case: its computers as wmanager-sign has them (verify.State.ViewOf, regardless of case)
+	if code, _ := draftOf(url.Values{"groups": {"FINANCE"}, "script": {"Write-Output 'hi'"}, "run_as": {"system"},
+		"valid_hours": {"24"}, "limit_minutes": {"10"}}); code != http.StatusOK || !strings.Contains(owner.last, "waits for wmanager-sign") {
+		t.Fatalf("a group in another case: %d %.2000s", code, owner.last)
 	}
 	// From the library, with a start: its text as a group's copy, the start in UTC
 	start := e.clock.now().UTC().Add(time.Hour).Truncate(time.Minute)
@@ -2311,6 +2346,12 @@ func TestInstaller(t *testing.T) {
 	setLevel(3)
 	if code, body := draftOf(join(good)); code != http.StatusBadRequest || !strings.Contains(body, "too old to take a job with values") {
 		t.Fatalf("a job with values for an old agent: %d", code)
+	}
+	byGroup := join(good)
+	byGroup.Del("computers")
+	byGroup.Set("groups", "OFFICE") // its computer's group, in another case
+	if code, body := draftOf(byGroup); code != http.StatusBadRequest || !strings.Contains(body, "too old to take a job with values") {
+		t.Fatalf("a job with values for an old agent, by its group: %d", code)
 	}
 	setLevel(verify.JobValuesLevel)
 	owner.get("/c/" + acme + "/jobs")
@@ -2494,9 +2535,10 @@ func TestNextStatePage(t *testing.T) {
 	}
 	// With it: its certificate's hash and version, and sent
 	e.panel.AgentDir = t.TempDir()
-	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	cert := testCertificate(t, "wmanager test release")
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), cert, 0o644)
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
-	sum := sha256.Sum256([]byte("a certificate"))
+	sum := sha256.Sum256(cert)
 	owner.get("/c/" + acme + "/state")
 	if !strings.Contains(owner.last, hex.EncodeToString(sum[:])) || !strings.Contains(owner.last, "v1.2.3") ||
 		strings.Contains(owner.last, "names no release certificate") {
@@ -2559,7 +2601,7 @@ func TestStateEditors(t *testing.T) {
 	e := setup(t)
 	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", time.Second
 	e.panel.AgentDir = t.TempDir()
-	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), testCertificate(t, "wmanager test release"), 0o644)
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
 	owner := e.browser()
 	owner.enroll("owner@example.com")
@@ -2984,7 +3026,7 @@ func TestComputersReport(t *testing.T) {
 func TestScriptsEditor(t *testing.T) {
 	e := setup(t)
 	e.panel.AgentDir = t.TempDir()
-	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), testCertificate(t, "wmanager test release"), 0o644)
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
 	owner := e.browser()
 	owner.enroll("owner@example.com")
@@ -3323,6 +3365,8 @@ func TestSettingsEditor(t *testing.T) {
 	f.Set("browser_progid", "")
 	f.Set("admin_account", "wmadmin")
 	f.Set("rustdesk_server", "rd.example.com")
+	f.Set("install_url", "https://mirror.example.com/install.ps1")
+	f.Set("install_sha256", " "+strings.Repeat("AB", 32)+" ")
 	f.Set("log_days", "30")
 	f.Set("script_timeout", "20")
 	f.Set("job_timeout", "5")
@@ -3339,6 +3383,7 @@ func TestSettingsEditor(t *testing.T) {
 	want.DefaultBrowser = verify.DefaultBrowser{}
 	want.AdminAccount, want.LogRetentionDays, want.ScriptTimeoutMinutes, want.JobTimeoutMinutes = "wmadmin", 30, 20, 5
 	want.RustDeskServer = "rd.example.com"
+	want.ChocolateyInstallURL, want.ChocolateyInstallSHA256 = "https://mirror.example.com/install.ps1", strings.Repeat("AB", 32)
 	if got := settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the settings saved:\n%+v\nwant\n%+v", got, want)
 	}
@@ -3359,6 +3404,7 @@ func TestSettingsEditor(t *testing.T) {
 		{func(v url.Values) { v.Set("browser_name", "Chrome") }, []string{"Default browser: its package, name and ProgId"}},
 		{func(v url.Values) { v.Set("admin_account", "admin.") }, []string{"Administrator account"}},
 		{func(v url.Values) { v.Set("rustdesk_server", "rd.example.com:21116") }, []string{"The RustDesk server: a host"}},
+		{func(v url.Values) { v.Set("install_sha256", "abc") }, []string{"SHA-256 of the install script: 64 hexadecimal digits"}},
 		{func(v url.Values) { v.Set("log_days", "ninety") }, []string{"Days the logs are kept: a whole number"}},
 		{func(v url.Values) { v.Set("job_timeout", "0") }, []string{"A job&#39;s time limit"}},
 	} {
@@ -3451,6 +3497,43 @@ func TestSettingsEditor(t *testing.T) {
 	if code, _ := owner.post(base, v); code != http.StatusConflict || !strings.Contains(owner.last, `value="late"`) ||
 		!strings.Contains(owner.last, "what you typed is kept here") {
 		t.Fatalf("a stale form: %d", code)
+	}
+	// A Chocolatey install script's SHA-256 only once every computer's agent takes a state with it (level 6); one the
+	// draft has already is kept, the state's page saying which computers would refuse it
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, strings.Repeat("a1", 32), acme)
+	mirror := func() url.Values {
+		owner.get(base)
+		v := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+		v.Set("install_url", "https://mirror.example.com/install.ps1")
+		v.Set("install_sha256", strings.Repeat("cd", 32))
+		return v
+	}
+	if code, _ := owner.post(base, mirror()); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "Not every computer&#39;s agent takes a state with the install script&#39;s SHA-256 yet") {
+		t.Fatalf("a SHA-256 for an old agent: %d %.1500s", code, owner.last)
+	}
+	if settings().ChocolateyInstallSHA256 != "" {
+		t.Fatal("a SHA-256 saved for an old agent")
+	}
+	exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.InstallHashLevel, acme)
+	if code, _ := owner.post(base, mirror()); code != http.StatusOK || settings().ChocolateyInstallSHA256 != strings.Repeat("cd", 32) {
+		t.Fatalf("a SHA-256 once every agent takes it: %d", code)
+	}
+	exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.NetworksLevel, acme)
+	owner.get("/c/" + acme + "/state")
+	if !strings.Contains(owner.last, "1 of 1 computers have an agent that doesn&#39;t take the install script&#39;s SHA-256 yet") {
+		t.Fatalf("the state's page: %.3000s", owner.last)
+	}
+	owner.get(base)
+	if code, _ := owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings")); code != http.StatusOK ||
+		settings().ChocolateyInstallSHA256 != strings.Repeat("cd", 32) {
+		t.Fatalf("the SHA-256 the draft has, sent again: %d", code)
 	}
 	// A person sees nothing, and saves nothing
 	person := e.person(owner, "person@example.com", acme, "person")
@@ -3634,6 +3717,42 @@ func testCertificate(t *testing.T, name string) []byte {
 	return cert
 }
 
+// The server's release is the SHA-256 of its certificate's DER, given as DER or PEM; a file that is no certificate (cut
+// short, an error page saved under its name, a PEM with more after its block) is no release.
+func TestServerRelease(t *testing.T) {
+	cert := testCertificate(t, "wmanager test release")
+	sum := sha256.Sum256(cert)
+	want := hex.EncodeToString(sum[:])
+	block := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert})
+	s := &Server{AgentDir: t.TempDir()}
+	if got := s.serverRelease(); got.Release != "" || s.CheckAgentDir() != nil {
+		t.Fatalf("no file: %+v %v", got, s.CheckAgentDir())
+	}
+	for name, c := range map[string]struct {
+		content []byte
+		ok      bool
+	}{
+		"empty":            {nil, false},
+		"text":             {[]byte("<html>Not found</html>"), false},
+		"cut short":        {cert[:len(cert)/2], false},
+		"another PEM":      {pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: cert}), false},
+		"two PEM blocks":   {append(slices.Clone(block), block...), false},
+		"text after":       {append(slices.Clone(block), "and more"...), false},
+		"DER":              {cert, true},
+		"PEM":              {block, true},
+		"PEM, text before": {append([]byte("Certificate:\n    Subject: CN=wmanager test release\n"), block...), true},
+	} {
+		os.WriteFile(filepath.Join(s.AgentDir, "release-certificate.cer"), c.content, 0o644)
+		got, err := s.serverRelease(), s.CheckAgentDir()
+		switch {
+		case c.ok && (got.Release != want || got.Subject != "CN=wmanager test release" || err != nil):
+			t.Errorf("%s: %+v %v", name, got, err)
+		case !c.ok && (got.Release != "" || got.Subject != "" || err == nil):
+			t.Errorf("%s: taken as a release: %+v %v", name, got, err)
+		}
+	}
+}
+
 func TestVersionEditor(t *testing.T) {
 	e := setup(t)
 	serverCert := testCertificate(t, "wmanager test release")
@@ -3733,6 +3852,19 @@ func TestVersionEditor(t *testing.T) {
 			t.Fatalf("%s: %d", name, code)
 		}
 	}
+	// A file of some MB given slowly, for longer than the server's read timeout: read whole, and said not to be one
+	owner.get(base)
+	var slowForm bytes.Buffer
+	mw := multipart.NewWriter(&slowForm)
+	mw.WriteField("csrf", csrfRe.FindStringSubmatch(owner.last)[1])
+	mw.WriteField("seen", seenRe.FindStringSubmatch(owner.last)[1])
+	fw, _ := mw.CreateFormFile("certificate", "wmanager-agent.exe")
+	fw.Write(bytes.Repeat([]byte("MZ"), 3<<20/2))
+	mw.Close()
+	if code, page, err := newSlowPanel(owner).do(http.MethodPost, base+"/release", mw.FormDataContentType(), slowForm.Bytes()); err != nil ||
+		code != http.StatusBadRequest || !strings.Contains(string(page), "Not a certificate") {
+		t.Fatalf("a file given slowly: %d %v", code, err)
+	}
 	owner.get(base)
 	owner.post(base+"/release", formOfPage(t, owner.last, base+"/release"))
 	// The groups' own versions
@@ -3772,6 +3904,22 @@ func TestVersionEditor(t *testing.T) {
 	if d := draft(); d.Version.Name != "v2.0.0" {
 		t.Fatalf("%+v", d.Version)
 	}
+	// The agent folder's certificate file not a certificate: no release of the server's, nothing set by its button
+	owner.get(base)
+	useServer = formOfPage(t, owner.last, base+"/release")
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("<html>Not found</html>"), 0o644)
+	if err := e.panel.CheckAgentDir(); err == nil {
+		t.Fatal("a file that is no certificate isn't said")
+	}
+	before := draft()
+	if code, _ := owner.post(base+"/release", useServer); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "The server has no agent of a release") || strings.Contains(owner.last, `name="use"`) {
+		t.Fatalf("the server's release, no certificate: %d\n%.3000s", code, owner.last)
+	}
+	if d := draft(); d.Release != before.Release || d.Version.Name != before.Version.Name {
+		t.Fatalf("set though no certificate: %s %+v", d.Release, d.Version)
+	}
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), serverCert, 0o644)
 	// An agent whose VERSION isn't a release's tag: said, not taken as the state's
 	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("latest\n"), 0o644)
 	owner.get(base)
@@ -4090,6 +4238,22 @@ func TestActionRuns(t *testing.T) {
 	if code, _ := owner.get(fileURL); code != http.StatusOK || owner.last != string(bundle) {
 		t.Fatalf("the download: %d %q", code, owner.last)
 	}
+	// One of some MB, in two parts, read slowly, for longer than the server's read and write timeouts: it arrives whole
+	// (its second part read from the database after the read timeout)
+	large := bytes.Repeat([]byte("PK a diagnostics bundle "), 3<<20/24)
+	if err := statements.PutActionFilePart(ctx, e.panel.Store, acme, pcs[0].id, run, 0, large[:2<<20], e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := statements.PutActionFilePart(ctx, e.panel.Store, acme, pcs[0].id, run, 1, large[2<<20:], e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	largeSum := sha256.Sum256(large)
+	if err := statements.EndActionFile(ctx, e.panel.Store, acme, pcs[0].id, run, int64(len(large)), hex.EncodeToString(largeSum[:])); err != nil {
+		t.Fatal(err)
+	}
+	if code, got, err := newSlowPanel(owner).do(http.MethodGet, fileURL, "", nil); err != nil || code != http.StatusOK || !bytes.Equal(got, large) {
+		t.Fatalf("a large file read slowly: %d, %d bytes of %d, %v", code, len(got), len(large), err)
+	}
 	// Past MaxActionFile, in parts of MaxActionFilePart: refused
 	big := make([]byte, statements.MaxActionFilePart)
 	var err2 error
@@ -4257,6 +4421,42 @@ func TestServerReleases(t *testing.T) {
 	if d := draft(); len(d.Version.Groups["pilot"].Files) != 2 {
 		t.Fatalf("the group's version's files: %v", d.Version.Groups)
 	}
+	// The files are read before the edit, which holds its own transaction: with one connection to the database the
+	// edit still answers (rather than holding it and waiting for a second)
+	cfg := e.panel.Store.Pool.Config()
+	cfg.MaxConns = 1
+	one, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(one.Close)
+	all := e.panel.Store
+	e.panel.Store, owner.c.Timeout = &store.Store{Pool: one}, 30*time.Second
+	v = seen()
+	v.Set("group", "office")
+	v.Set("name", "v1.2.0")
+	code, _ := owner.post(base+"/group", v)
+	e.panel.Store, owner.c.Timeout = all, 0
+	if d := draft(); code != http.StatusOK || len(d.Version.Groups["office"].Files) != 2 {
+		t.Fatalf("one connection: %d %v", code, d.Version.Groups)
+	}
+	// A read that fails is the server's error, not "no files": nothing is changed
+	db := storetest.Superuser(t, e.panel.Store)
+	v = seen()
+	v.Set("group", "lab")
+	v.Set("name", "v1.2.0")
+	if _, err := db.Exec(ctx, `ALTER TABLE release_files RENAME TO release_files_away`); err != nil {
+		t.Fatal(err)
+	}
+	code, _ = owner.post(base+"/group", v)
+	if _, err := db.Exec(ctx, `ALTER TABLE release_files_away RENAME TO release_files`); err != nil {
+		t.Fatal(err)
+	}
+	if d := draft(); code != http.StatusInternalServerError || len(d.Version.Files) != 2 || len(d.Version.Groups["pilot"].Files) != 2 ||
+		len(d.Version.Groups["office"].Files) != 2 || d.Version.Groups["lab"].Name != "" {
+		t.Fatalf("a failed read: %d %+v", code, d.Version)
+	}
+	owner.get(base)
 	v = seen()
 	v.Set("fingerprint", strings.Repeat("ab", 32))
 	owner.post(base+"/release", v)

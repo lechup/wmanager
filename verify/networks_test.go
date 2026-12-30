@@ -34,7 +34,7 @@ func TestStateNetworks(t *testing.T) {
 	if !got.NeedsNetworksLevel() || got.Network(s.Networks[0].ID) == nil || got.Computers[0].MAC != "00:16:3e:77:01:02" {
 		t.Fatalf("%+v", got)
 	}
-	if verify.StateLevel != verify.NetworksLevel || verify.NetworksLevel != 5 {
+	if verify.StateLevel < verify.NetworksLevel || verify.NetworksLevel != 5 {
 		t.Fatal("the level")
 	}
 	// None of it: none written out

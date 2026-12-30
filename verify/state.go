@@ -12,8 +12,8 @@ import (
 )
 
 // Settings are the company's part of the serverless version's provision.config.psd1, by its names (docs/state.md):
-// what the payload does on every computer besides the groups' content. Every member is written out; a new company's
-// draft starts with DefaultSettings.
+// what the payload does on every computer besides the groups' content. Every member is written out (but
+// ChocolateyInstallSHA256 when empty); a new company's draft starts with DefaultSettings.
 type Settings struct {
 	UpdateDays           []string            `json:"update_days"` // Monday to Sunday, as today's UpdateDays
 	UpdateTime           string              `json:"update_time"` // HH:mm, the computer's local time
@@ -34,6 +34,11 @@ type Settings struct {
 	// or "": what an isolated computer lets through besides the wmanager server (lib\Isolation.ps1), signed here so a
 	// server can't widen an isolation.
 	RustDeskServer string `json:"rustdesk_server"`
+	// ChocolateyInstallSHA256 is the SHA-256 (hex, either case) of the install script at ChocolateyInstallURL when
+	// that isn't Chocolatey's own (ChocolateyOwnInstallURL): a computer runs a mirror's script only with it, and
+	// Chocolatey's own only validly signed by Chocolatey Software, Inc (decided 2026-12-29). Left out when empty; a
+	// state with it is level 6's (InstallHashLevel).
+	ChocolateyInstallSHA256 string `json:"chocolatey_install_sha256,omitzero"`
 }
 
 // ChocolateySource is a package source. Its password is never in the state: PasswordSecret names the secret that
@@ -62,6 +67,16 @@ type DefaultBrowser struct {
 	ProgID  string `json:"prog_id"`
 }
 
+// ChocolateyOwnInstallURL is Chocolatey's own install script, whose signature the computers check.
+const ChocolateyOwnInstallURL = "https://community.chocolatey.org/install.ps1"
+
+// InstallHashLevel is the level a computer must take for a state with a Chocolatey install script's SHA-256
+// (Settings.ChocolateyInstallSHA256): an agent before it parses the state strictly and refuses it.
+const InstallHashLevel = 6
+
+// NeedsInstallHashLevel says whether the settings have anything of level 6 (InstallHashLevel).
+func (st Settings) NeedsInstallHashLevel() bool { return st.ChocolateyInstallSHA256 != "" }
+
 // Days are the days of the week as the settings name them.
 var Days = []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
 
@@ -70,7 +85,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		UpdateDays:           slices.Clone(Days),
 		UpdateTime:           "12:00",
-		ChocolateyInstallURL: "https://community.chocolatey.org/install.ps1",
+		ChocolateyInstallURL: ChocolateyOwnInstallURL,
 		ChocolateySources:    []ChocolateySource{{Name: "chocolatey", URL: "https://community.chocolatey.org/api/v2/", Enabled: true}},
 		SkipRunningPackages:  true,
 		RunningProcessMap: map[string][]string{
@@ -115,6 +130,7 @@ var (
 	sourceURL   = regexp.MustCompile(`^(https?://[^\s"<>]+|[A-Za-z]:\\[^\r\n"<>]+|\\\\[^\\\s"<>]+\\[^\r\n"<>]+)$`)
 	appxPattern = regexp.MustCompile(`^[A-Za-z0-9.*?_-]{1,200}$`)
 	progID      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	sha256Hex   = regexp.MustCompile(`^[0-9A-Fa-f]{64}$`)
 )
 
 // SettingsError is a setting that isn't one today's payload takes: Field names it (one of SettingFields), Value is
@@ -133,10 +149,10 @@ func (e *SettingsError) Error() string {
 func (e *SettingsError) Unwrap() error { return e.err }
 
 // SettingFields are the fields a SettingsError names.
-var SettingFields = []string{"update_days", "update_time", "chocolatey_install_url", "chocolatey_sources",
-	"source_name", "source_url", "source_priority", "source_user", "source_password_secret", "running_process_map",
-	"remove_appx", "default_browser", "admin_account", "log_retention_days", "script_timeout_minutes",
-	"job_timeout_minutes"}
+var SettingFields = []string{"update_days", "update_time", "chocolatey_install_url", "chocolatey_install_sha256",
+	"chocolatey_sources", "source_name", "source_url", "source_priority", "source_user", "source_password_secret",
+	"running_process_map", "remove_appx", "default_browser", "admin_account", "log_retention_days",
+	"script_timeout_minutes", "job_timeout_minutes"}
 
 func badSetting(field, value, format string, args ...any) error {
 	return &SettingsError{Field: field, Value: clip(value), err: bad(format, args...)}
@@ -172,6 +188,9 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 	if u, err := url.Parse(st.ChocolateyInstallURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
 		len(st.ChocolateyInstallURL) > 500 || !printable(st.ChocolateyInstallURL) {
 		return badSetting("chocolatey_install_url", "", "settings: chocolatey_install_url is not an https address")
+	}
+	if h := st.ChocolateyInstallSHA256; h != "" && !sha256Hex.MatchString(h) {
+		return badSetting("chocolatey_install_sha256", "", "settings: chocolatey_install_sha256 is not a SHA-256 in hex")
 	}
 	if len(st.ChocolateySources) > 20 {
 		return badSetting("chocolatey_sources", "", "settings: chocolatey_sources: more than 20")
@@ -402,9 +421,10 @@ type Window struct {
 // StateLevel is the level of the state's format this code takes, which an agent tells in its poll: an agent of v1.0
 // tells none (level 1); 2 took the maintenance without Windows' updates; 3 took them (MaintenanceLevel); 4 takes the
 // audit log's period (AuditKeepLevel), and jobs of a library item with values (JobValuesLevel); 5 the networks, the
-// computers' MAC addresses and the wake action (NetworksLevel). An agent parses a state strictly, so a state is given
-// only what every computer of the company takes.
-const StateLevel = NetworksLevel
+// computers' MAC addresses and the wake action (NetworksLevel); 6 a Chocolatey install script's SHA-256
+// (InstallHashLevel). An agent parses a state strictly, so a state is given only what every computer of the company
+// takes.
+const StateLevel = InstallHashLevel
 
 // MaintenanceLevel is the level a computer must take for a state with Maintenance (v1.1).
 const MaintenanceLevel = 3

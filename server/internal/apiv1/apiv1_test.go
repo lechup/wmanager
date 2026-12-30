@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -375,6 +377,163 @@ func TestRateAndCount(t *testing.T) {
 
 }
 
+// The windows of minutes past are dropped once a minute, not at each request past a thousand of them.
+func TestSweepOnce(t *testing.T) {
+	a := &API{}
+	now := time.Date(2026, 12, 11, 12, 0, 30, 0, time.UTC)
+	for i := range 5000 {
+		a.take(strconv.Itoa(i), now)
+	}
+	if len(a.windows) != 5000 || a.swept != now.Unix()/60 {
+		t.Fatalf("%d windows, swept at minute %d", len(a.windows), a.swept)
+	}
+	a.take("next", now.Add(time.Minute))
+	if len(a.windows) != 1 {
+		t.Fatalf("%d windows the next minute, want its own only", len(a.windows))
+	}
+}
+
+// A token the server knows but doesn't take (ended, from an address it may not come from, of a closed company) counts
+// as the token's, not as the address's: past FailsPerMinute of them a minute, 429 before the database is asked, from
+// any address (from an address it may not come from: that one only); another token from the same address is taken,
+// and the token's own requests (its client's, at the right address) aren't used up.
+func TestTokensNotTaken(t *testing.T) {
+	e := setup(t)
+	spec := func(name string) apitokens.Spec {
+		return apitokens.Spec{Name: name, Rights: []string{"data"}, AllUnits: true}
+	}
+	ending := spec("ending")
+	ending.Expires = time.Now().Add(time.Hour)
+	fenced := spec("fenced")
+	fenced.Addresses = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	ended, elsewhere, closed := e.token(ending), e.token(fenced), e.token(spec("closed"))
+	good := e.token(spec("good"))
+	minute := time.Now().Truncate(time.Minute).Add(30 * time.Second) // (all of a case's requests in one window)
+	for _, c := range []struct {
+		name, secret string
+		clock        time.Time
+		code         int
+		before       func()
+		// another address: past the limit there too (429), or not (the token's own answer there)
+		other     string
+		otherCode int
+	}{
+		{"ended", ended, minute.Add(2 * time.Hour), http.StatusUnauthorized, nil, "203.0.113.9", http.StatusTooManyRequests},
+		{"from an address it may not come from", elsewhere, minute, http.StatusForbidden, nil, "192.0.2.5", http.StatusOK},
+		{"of a closed company", closed, minute, http.StatusForbidden, func() {
+			e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, e.acme)
+			e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
+		}, "203.0.113.9", http.StatusTooManyRequests},
+	} {
+		if c.before != nil {
+			c.before()
+		}
+		addr := "198.51.100.7"
+		a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return addr },
+			Now: func() time.Time { return c.clock }}
+		h := a.Handler()
+		get := func(secret string) int {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, Prefix+"token", nil)
+			req.Header.Set("Authorization", "Bearer "+secret)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec.Code
+		}
+		for i := range FailsPerMinute {
+			if code := get(c.secret); code != c.code {
+				t.Fatalf("%s, request %d: %d, want %d", c.name, i+1, code, c.code)
+			}
+		}
+		if len(a.windows) != 0 || len(a.fails) != 0 || len(a.refused) != 1 {
+			t.Fatalf("%s: %d tokens' windows, %d addresses', %d refused", c.name, len(a.windows), len(a.fails), len(a.refused))
+		}
+		db := a.Store
+		a.Store = nil // past the limit: refused without the database (none to ask)
+		if code := get(c.secret); code != http.StatusTooManyRequests {
+			t.Fatalf("%s, past the limit: %d, want 429", c.name, code)
+		}
+		if c.otherCode == http.StatusTooManyRequests {
+			addr = c.other
+			if code := get(c.secret); code != http.StatusTooManyRequests {
+				t.Fatalf("%s, past the limit, from another address: %d, want 429", c.name, code)
+			}
+			addr = "198.51.100.7"
+		}
+		a.Store = db
+		if c.otherCode == http.StatusOK {
+			addr = c.other
+			if code := get(c.secret); code != http.StatusOK {
+				t.Fatalf("%s, from its own address: %d", c.name, code)
+			}
+			addr = "198.51.100.7"
+		}
+		// Another token from the same address: taken (the company closed, none of its tokens is)
+		if c.before == nil {
+			if code := get(good); code != http.StatusOK {
+				t.Fatalf("%s, another token from the same address: %d", c.name, code)
+			}
+		}
+	}
+}
+
+// Strings that are no token, or tokens the server doesn't know: no window of theirs kept; an address past
+// FailsPerMinute unknown ones is refused before the database is asked; a known token from elsewhere isn't held back.
+func TestUnknownTokens(t *testing.T) {
+	e := setup(t)
+	known := e.token(apitokens.Spec{Name: "known", Rights: []string{"data"}, AllUnits: true})
+	addr := "198.51.100.7"
+	// A clock standing still in the middle of this minute (so all requests count in one window), near the real time
+	// (so the known token, made for a day from now, hasn't ended by it)
+	clock := time.Now().Truncate(time.Minute).Add(30 * time.Second)
+	a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return addr }, Now: func() time.Time { return clock }}
+	h := a.Handler()
+	get := func(secret string) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, Prefix+"token", nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, bad := range []string{"x", "wmapi_short", strings.Repeat("y", apitokens.Length)} {
+		if code := get(bad); code != http.StatusUnauthorized {
+			t.Errorf("%q: %d", bad, code)
+		}
+	}
+	if len(a.windows) != 0 || len(a.fails) != 0 {
+		t.Fatalf("strings that are no token counted: %d windows, %d addresses", len(a.windows), len(a.fails))
+	}
+	for i := range FailsPerMinute {
+		if code := get(fmt.Sprintf("wmapi_%043d", i)); code != http.StatusUnauthorized {
+			t.Fatalf("unknown token %d: %d", i+1, code)
+		}
+	}
+	if len(a.windows) != 0 {
+		t.Fatalf("unknown tokens kept %d windows", len(a.windows))
+	}
+	// Past the limit: refused without the database (none to ask)
+	a.Store = nil
+	for i := range 70 {
+		if code := get(fmt.Sprintf("wmapi_%043d", 1000+i)); code != http.StatusTooManyRequests {
+			t.Fatalf("unknown token %d past the limit: %d", FailsPerMinute+i+1, code)
+		}
+	}
+	a.Store = e.s
+	addr = "203.0.113.9" // another address
+	if code := get(known); code != http.StatusOK {
+		t.Fatalf("a known token from another address: %d", code)
+	}
+	if len(a.windows) != 1 {
+		t.Fatalf("%d windows, want the known token's", len(a.windows))
+	}
+	// An IPv6 address counts by its /64
+	if addressKey(netip.MustParseAddr("2001:db8:1:2:aaaa::1")) != addressKey(netip.MustParseAddr("2001:db8:1:2:bbbb::2")) ||
+		addressKey(netip.MustParseAddr("::ffff:198.51.100.7")) != "198.51.100.7" {
+		t.Error("the addresses' keys")
+	}
+}
+
 func (e *env) send(secret, method, path string, body any, v any) int {
 	e.t.Helper()
 	var rdr io.Reader
@@ -541,5 +700,24 @@ func TestWrites(t *testing.T) {
 		ids["SN-SPARE"], e.acme, strings.Repeat("ab", 16))
 	if code := e.send(all, "DELETE", "records/"+ids["SN-SPARE"], nil, nil); code != http.StatusConflict {
 		t.Errorf("a record holding a BIOS password removed: %d", code)
+	}
+}
+
+// An action started on a computer the newest state lists but the server no longer has (removed since): 403, no run.
+func TestStartRemoved(t *testing.T) {
+	e := setup(t)
+	office := e.token(apitokens.Spec{Name: "office", Rights: []string{"actions"}, Groups: []string{"office"}, Actions: []string{"restart"}})
+	e.exec(`DELETE FROM computers WHERE id = $1`, e.pc1)
+	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil); code != http.StatusForbidden {
+		t.Fatalf("a removed computer: %d, want 403", code)
+	}
+	var runs int
+	if err := e.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `SELECT count(*) FROM action_runs WHERE computer_id = $1`, e.pc1).Scan(&runs)
+	}); err != nil || runs != 0 {
+		t.Fatalf("%d runs of the removed computer: %v", runs, err)
+	}
+	if en := e.lastEntry(); en.Action == "action.started" {
+		t.Fatalf("an action started on a removed computer in the audit log: %+v", en)
 	}
 }

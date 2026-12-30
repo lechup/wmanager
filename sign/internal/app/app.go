@@ -209,7 +209,10 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		}
 	case "update": // its own program, the newest release's (docs/sign.md "Updating wmanager-sign")
 		if len(args) == 0 {
-			return a.update(ctx)
+			return a.update(ctx, false)
+		}
+		if len(args) == 1 && args[0] == "-older" { // a release older than the newest installed here, on purpose
+			return a.update(ctx, true)
 		}
 	case "help", "-h", "-help", "--help":
 		a.say("usage")

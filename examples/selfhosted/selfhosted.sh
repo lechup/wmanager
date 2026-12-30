@@ -15,15 +15,16 @@
 #   ./selfhosted.sh create-owner <e-mail>  the owner of wmanager-server, once it runs; asks for the password (or reads
 #                                          one line from a pipe)
 #   ./selfhosted.sh backup                 a dump of wmanager-server's database, and a tar of the files added with
-#                                          wmanager-sign add-file, into backups/ (only you can read them)
+#                                          wmanager-sign add-file, into backups/ (only you can read them); then those
+#                                          older than WMANAGER_BACKUP_KEEP_DAYS (30; 0 keeps all) deleted
 #   ./selfhosted.sh restore <file>         put a dump back: stops wmanager-server, replaces its database, starts it
 #   ./selfhosted.sh agent [vX.Y.Z]         the signed wmanager-agent.exe of this kit's release (../../VERSION) or the
 #                                          one given, from the release, checked against its SHA256SUMS (and again
 #                                          each time): what the server tags for a company's installer (init does
 #                                          it too, and goes on without it when it can't)
 #
-# A company's name is Grafana's (letters, digits, . _ -; the panel's is a good one); file names and identifiers use it
-# in lower case with . and _ as -.
+# A company's name is Grafana's (2 to 35 letters, digits, . _ -; the panel's is a good one); file names and identifiers
+# use it in lower case with . and _ as -.
 # Then docker compose up -d (after add-company: docker compose restart grafana). init takes its answers from
 # GRAFANA_DOMAIN, PANEL_DOMAIN and ACME_EMAIL when they are set. Needs docker, openssl and python3, and curl for the
 # agent.
@@ -41,7 +42,24 @@ tenants=companies
 
 # The company's name in addresses, file names and Grafana identifiers
 slug() { printf '%s' "$1" | tr 'A-Z._' 'a-z--'; }
-valid_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$ && $1 =~ [A-Za-z] && $1 != *. ]]; }
+# 35 at most: its Grafana data source's uid, loki-<name>, has 40 at most (Grafana 12 refuses a longer one)
+valid_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,34}$ && $1 =~ [A-Za-z] && $1 != *. ]]; }
+# A kit before 2026-12-29 took names of up to 40 characters: Grafana 12 and later refuse the data source of one over
+# 35 and don't start. Each such company named, with how to rename it (its tenant, so its logs, kept)
+long_names() {
+    local name tenant id found=0
+    [[ -f $tenants ]] || return 0
+    while read -r name tenant; do
+        (( ${#name} > 35 )) || continue
+        id=$(slug "$name")
+        echo "ERROR: company $name (${#name} characters, 35 at most): Grafana refuses its data source's uid loki-$id" \
+            "(over 40 characters) and won't start. Rename it, keeping its tenant and so its logs: remove its line from" \
+            "$tenants, grafana/provisioning/datasources/$id.yaml and grafana/provisioning/alerting/$id.yaml, then" \
+            "./selfhosted.sh add-company <a name of 35 characters at most> $tenant" >&2
+        found=1
+    done < "$tenants"
+    return "$found"
+}
 
 # The database's passwords and connection strings, as Docker secrets: a folder only you can open, with files the
 # containers' own users can read. Kept when they are there.
@@ -146,6 +164,7 @@ cmd_init() {
     for f in wmanager-dashboard.json wmanager-server-dashboard.json wmanager-server-alerts.yaml wmanager-alerts.yaml; do
         [[ -f ../grafana/$f ]] || die "../grafana/$f not found: keep this folder next to examples/grafana"
     done
+    long_names || die "a company name too long for Grafana (above): rename it, then run ./selfhosted.sh init again"
     mkdir -p grafana/provisioning/datasources grafana/provisioning/alerting grafana/dashboards
     touch "$tenants"
     cp ../grafana/wmanager-dashboard.json grafana/dashboards/
@@ -231,6 +250,9 @@ EOF
         echo "# How long Loki keeps the computers' logs (its retention_period: e.g. 90d, 365d); each company chooses its"
         echo "# own period up to it in the panel"
         echo "WMANAGER_LOKI_KEEP=90d"
+        echo "# How long ./selfhosted.sh backup keeps the backups in backups/, in days (0 keeps all): what the server"
+        echo "# deleted stays in them until then"
+        echo "WMANAGER_BACKUP_KEEP_DAYS=30"
     } > .env)
     echo "Written .env (readable by you only). Grafana: https://$grafana, user admin, the password in .env."
     echo "Next: docker compose up -d, then ./selfhosted.sh create-owner <e-mail> (the panel: https://$panel); for each"
@@ -240,7 +262,7 @@ EOF
 # A company of wmanager-server: the server passes its computers' logs to the tenant of its id
 cmd_add_company() {
     local name=$1 server_id=$2
-    valid_name "$name" || die "a company name: 2 to 40 letters, digits, . _ -, with a letter ('$name')"
+    valid_name "$name" || die "a company name: 2 to 35 letters, digits, . _ -, with a letter ('$name')"
     [[ -f .env && -f $tenants ]] || die "run ./selfhosted.sh init first"
     local id
     id=$(slug "$name")
@@ -318,9 +340,18 @@ cmd_create_owner() {
     docker compose exec "${tty[@]}" wmanager /usr/local/bin/wmanager-server create-owner "$email"
 }
 
+# backups/.lock, held by a backup and by a restore: a restore never swaps the database under a backup's pg_dump, and
+# a backup started meanwhile (cron's) waits for the restore to end, up to an hour
+lock() {
+    command -v flock >/dev/null || die "flock not found (util-linux)"
+    (umask 077; mkdir -p backups)
+    exec 9> backups/.lock
+    flock "$@" 9
+}
+
 # A dump of wmanager-server's database (custom format, with its roles' ownership), readable by you only
 cmd_backup() {
-    (umask 077; mkdir -p backups)
+    lock -w 3600 || die "a restore has held backups/.lock for an hour: no backup made"
     local file
     file=backups/wmanager-$(date -u +%Y%m%dT%H%M%SZ).dump
     # Written aside first: a dump that fails half-way never looks like a backup
@@ -340,15 +371,39 @@ cmd_backup() {
     mv "$file.partial" "$file"
     echo "Written $file. Keep a copy off this server (it holds the secrets' values the server keeps)."
     echo "Written $files: the files added with wmanager-sign add-file. Keep it with the dump."
+    prune_backups "$file" "$files"
+}
+
+# The backups older than WMANAGER_BACKUP_KEEP_DAYS (the environment's, else .env's; 30 by default, 0 keeps all) are
+# deleted, never the two just written: what the server deleted stays in a backup until then (docs/server.md). A
+# .partial of a backup cut short goes after a day (a running backup holds backups/.lock: none is running).
+prune_backups() {
+    local keep=${WMANAGER_BACKUP_KEEP_DAYS:-} old n=0
+    if [[ -z $keep && -f .env ]]; then keep=$(sed -n 's/^WMANAGER_BACKUP_KEEP_DAYS=//p' .env | tail -1); fi
+    keep=${keep:-30}
+    [[ $keep =~ ^[0-9]{1,5}$ ]] || die "WMANAGER_BACKUP_KEEP_DAYS: a number of days, 0 to keep all ('$keep'); nothing deleted"
+    keep=$((10#$keep))
+    if (( keep > 0 )); then
+        while IFS= read -r -d '' old; do
+            [[ $old == "$1" || $old == "$2" ]] && continue
+            rm -f -- "$old" && n=$((n + 1))
+        done < <(find backups -maxdepth 1 -type f \( -name 'wmanager-*.dump' -o -name 'wmanager-*.files.tar' \) \
+            -mmin "+$((keep * 1440))" -print0)
+        echo "Backups are kept $keep days (WMANAGER_BACKUP_KEEP_DAYS): $n older files deleted. Copies kept elsewhere need the same limit."
+    fi
+    find backups -maxdepth 1 -type f -name '*.partial' -mmin +1440 -delete
 }
 
 sql() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres -q "$@"; }
 
 # Into a database of its own first, as the owner of the tables and in one transaction: a dump that doesn't restore
-# leaves the database in use as it was. Then the two change places; the one before stays as wmanager_old.
+# leaves the database in use as it was. Then the two change places, in one transaction: there is always a database
+# wmanager, the one before or the dump's. The one before stays as wmanager_old; the older wmanager_old is dropped
+# only once the swap worked. Whatever ends the restore once the server and Grafana are stopped starts them again.
 cmd_restore() {
     local file=$1
     [[ -s $file ]] || die "no dump $file"
+    lock -n || die "a backup is running (backups/.lock): restore once it has ended"
     sql -c "DROP DATABASE IF EXISTS wmanager_new WITH (FORCE)" -c "CREATE DATABASE wmanager_new OWNER wmanager_owner" \
         -c "REVOKE ALL ON DATABASE wmanager_new FROM PUBLIC" -c "GRANT CONNECT ON DATABASE wmanager_new TO wmanager" \
         -c "GRANT CONNECT ON DATABASE wmanager_new TO wmanager_grafana"
@@ -357,10 +412,30 @@ cmd_restore() {
         sql -c "DROP DATABASE IF EXISTS wmanager_new WITH (FORCE)"
         die "$file didn't restore; the database in use is as it was"
     fi
-    # Grafana too: it reads the computers' last contact, and a database in use can't be renamed
+    # Grafana too: it reads the computers' last contact, and a database in use can't be renamed. The start again set
+    # before the stop: a stop cut short (Ctrl-C, one of the two not stopping) leaves nothing stopped behind
+    trap 'docker compose up -d wmanager grafana' EXIT
     docker compose stop wmanager grafana
-    sql -c "DROP DATABASE IF EXISTS wmanager_old WITH (FORCE)" -c "ALTER DATABASE wmanager RENAME TO wmanager_old" \
-        -c "ALTER DATABASE wmanager_new RENAME TO wmanager"
+    # Sessions still on the two (a psql of yours, a backend of a client just stopped) are ended right before the
+    # renames, which would otherwise wait 5 seconds for them and fail
+    if ! sql <<'SQL'
+DROP DATABASE IF EXISTS wmanager_old_gone WITH (FORCE);
+BEGIN;
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity
+    WHERE datname IN ('wmanager', 'wmanager_old', 'wmanager_new') AND pid <> pg_backend_pid() \gset
+SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'wmanager_old') AS have_old \gset
+\if :have_old
+ALTER DATABASE wmanager_old RENAME TO wmanager_old_gone;
+\endif
+ALTER DATABASE wmanager RENAME TO wmanager_old;
+ALTER DATABASE wmanager_new RENAME TO wmanager;
+COMMIT;
+SQL
+    then
+        die "the databases didn't change places (above): the database in use is as it was, the dump's stays as wmanager_new; wmanager-server and Grafana are started again"
+    fi
+    sql -c "DROP DATABASE IF EXISTS wmanager_old_gone WITH (FORCE)" ||
+        echo "Warning: the restore before this one's database (wmanager_old_gone) wasn't dropped; drop it by hand." >&2
     # The files added with add-file, kept by their hash: those of the backup are put back next to any added since
     # (into the volume itself: the container's own files are read-only)
     local files=${file%.dump}.files.tar
@@ -371,6 +446,7 @@ cmd_restore() {
         echo "Warning: no $files next to the dump; the files added with add-file are as they were." >&2
     fi
     docker compose up -d wmanager grafana
+    trap - EXIT
     echo "Restored $file; wmanager-server and Grafana started again. The database before it is kept as wmanager_old until the next restore."
     echo "The audit heads in Loki newer than the dump no longer match: an older dump ends before them."
 }
@@ -381,6 +457,7 @@ cmd_list() {
     while read -r name tenant; do
         printf '%-20s Loki tenant %s\n' "$name" "$tenant"
     done < "$tenants"
+    long_names || true
 }
 
 [[ $# -ge 1 ]] || { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 1; }

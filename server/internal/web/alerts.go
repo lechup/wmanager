@@ -222,6 +222,18 @@ func (s *Server) saveAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	if !slices.Contains(languages, set.Lang) {
 		set.Lang = "en"
 	}
+	// Other addresses to send the alerts to would outlast a provider taken over, as a webhook would: in a session from
+	// SSO they want a passkey checked; the other settings don't (decided 2026-12-29)
+	if ses.SSO != "" {
+		changed, err := s.alertEmailsChange(r, ses, c.ID, set)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if changed && !s.steppedUp(w, r, ses) {
+			return
+		}
+	}
 	switch err := alerts.SetSettings(r.Context(), s.Store, ses.AccountID, c.ID, set, s.Auth.Now()); {
 	case errors.Is(err, alerts.ErrNotAdmin), errors.Is(err, alerts.ErrNotMember):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
@@ -234,6 +246,22 @@ func (s *Server) saveAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"/alerts?saved=1#settings", http.StatusSeeOther)
 	}
+}
+
+// alertEmailsChange says whether settings given would change the company's e-mail addresses for its alerts: some
+// added or taken away, as the settings are kept (their case aside); settings that won't be kept change none.
+func (s *Server) alertEmailsChange(r *http.Request, ses auth.Session, company string, set alerts.Settings) (bool, error) {
+	if set.Check() != nil { // (a copy: what it corrects is SetSettings' own to do again)
+		return false, nil
+	}
+	kept, err := alerts.SettingsOf(r.Context(), s.Store, ses.AccountID, company)
+	if errors.Is(err, alerts.ErrNotAdmin) || errors.Is(err, alerts.ErrNotMember) {
+		return false, nil // refused by SetSettings
+	}
+	if err != nil {
+		return false, err
+	}
+	return !alerts.SameEmails(kept.Emails, set.Emails), nil
 }
 
 // addWebhook adds a webhook to the company's alerts, as one of its administrators asks: its secret shown only now.

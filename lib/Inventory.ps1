@@ -239,6 +239,24 @@ function Get-WmChassis {
     'other'
 }
 
+# What Windows Update's history says (its entries, newest or not): the last installation that succeeded (in UTC, and
+# its title) and the installations that failed in the 30 days before $UtcNow. Installations only (Operation 1), without
+# the daily Defender definition and platform updates. An entry's Date is UTC but says nothing of it (its kind is
+# Unspecified): ToUniversalTime would shift it by the computer's offset once more, and Get-Date is the local time.
+function ConvertFrom-WmUpdateHistory {
+    param([AllowEmptyCollection()][object[]]$History, [Parameter(Mandatory = $true)][datetime]$UtcNow)
+    $utc = { param($d) [datetime]::SpecifyKind([datetime]$d, [DateTimeKind]::Utc) }
+    $installs = @($History | Where-Object { $_.Operation -eq 1 -and $_.Title -notmatch 'KB2267602|KB4052623|KB915597' } |
+                  Sort-Object Date -Descending)
+    $ok = $installs | Where-Object { $_.ResultCode -eq 2 -or $_.ResultCode -eq 3 } | Select-Object -First 1
+    $limit = [datetime]::SpecifyKind($UtcNow.AddDays(-30), [DateTimeKind]::Utc)
+    return [pscustomobject]@{
+        LastInstall      = $(if ($ok) { (& $utc $ok.Date).ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) } else { $null })
+        LastInstallTitle = $(if ($ok) { [string]$ok.Title } else { $null })
+        Failed30d        = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and (& $utc $_.Date) -gt $limit }).Count
+    }
+}
+
 # The report, read from this computer
 function Get-WmInventory {
     # An error a command only writes (a WMI hiccup) stops its section, as one it throws: the section is in errors and
@@ -306,19 +324,16 @@ function Get-WmInventory {
         $count = $searcher.GetTotalHistoryCount()
         $history = @()
         if ($count -gt 0) { $history = @($searcher.QueryHistory(0, [Math]::Min($count, 300))) }
-        # Installations only (Operation 1), without the daily Defender definition and platform updates
-        $installs = @($history | Where-Object { $_.Operation -eq 1 -and $_.Title -notmatch 'KB2267602|KB4052623|KB915597' } |
-                      Sort-Object Date -Descending)
-        $ok = $installs | Where-Object { $_.ResultCode -eq 2 -or $_.ResultCode -eq 3 } | Select-Object -First 1
+        $read = ConvertFrom-WmUpdateHistory -History $history -UtcNow ([datetime]::UtcNow)
         $pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
                    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
         $inv.updates = [ordered]@{
-            last_install       = $(if ($ok) { $ok.Date.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) } else { $null })
-            last_install_title = $(if ($ok) { [string]$ok.Title } else { $null })
+            last_install       = $read.LastInstall
+            last_install_title = $read.LastInstallTitle
             reboot_pending     = [bool]$pending
         }
         $now.updates = [ordered]@{
-            failed_30d = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt (Get-Date).AddDays(-30) }).Count
+            failed_30d = $read.Failed30d
         }
         # The updates waiting, as Windows' last search left them (none of ours: at once, no network), by Windows
         # Update's id, each with its kind and whether wmanager installs it (v1.1, requirement 15;

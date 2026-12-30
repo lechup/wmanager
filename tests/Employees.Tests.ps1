@@ -445,8 +445,16 @@ Describe 'Invoke-WmEmployeeLeave' {
         }
         Mock Start-Sleep { }
         Mock Get-WmProfileScan { $script:scan }
+        # robocopy's log's folder where New-WmPrivateDir makes it, without the ACL that keeps out the person running the tests
+        $script:workDirs = New-Object System.Collections.Generic.List[string]
+        Mock New-WmPrivateDir {
+            $d = Join-Path $TestDrive ('{0}-{1}' -f $Prefix, [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $d | Out-Null
+            $script:workDirs.Add($d)
+            $d
+        }
         Mock Invoke-WmRobocopy {
-            $script:robo = @{ Source = $Source; Destination = $Destination; Skip = $Skip; SkipFiles = $SkipFiles; ShareUser = $ShareUser; SharePassword = $SharePassword }
+            $script:robo = @{ Source = $Source; Destination = $Destination; Skip = $Skip; SkipFiles = $SkipFiles; ShareUser = $ShareUser; SharePassword = $SharePassword; Log = $Log }
             $script:order.Add('copied')
             Set-Content -LiteralPath $Log -Value (@($script:log) + @($script:summary)) -Encoding Unicode
             $script:code
@@ -470,6 +478,16 @@ Describe 'Invoke-WmEmployeeLeave' {
         Should -Invoke Disable-WmAutoLogon -Times 1 -Exactly -ParameterFilter { $Name -eq 'jkowalski' }
         Should -Invoke Get-WmProfileScan -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Users\jkowalski' -and $Skip.Count -eq 3 }
         Should -Invoke Get-WmStateAdminAccount -Times 1 -Exactly -ParameterFilter { $Strict }
+    }
+
+    It 'keeps robocopy''s log in a private folder of the state, never in TEMP, and removes it after' {
+        $temp = @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'wmanager-leave-*').Count
+        $null = Invoke-WmEmployeeLeave @script:leave
+        Should -Invoke New-WmPrivateDir -Times 1 -Exactly -ParameterFilter { $Prefix -eq 'employee-leave' }
+        $script:workDirs.Count | Should -Be 1
+        $script:robo.Log | Should -Be (Join-Path $script:workDirs[0] 'robocopy.log')
+        Test-Path -LiteralPath $script:workDirs[0] | Should -BeFalse
+        @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'wmanager-leave-*').Count | Should -Be $temp
     }
 
     It 'takes a copy whose retries worked as complete (robocopy below 8), the error lines of the retries notwithstanding' {

@@ -179,6 +179,20 @@ func TestWatchedSNMP(t *testing.T) {
 	if code, _ := person.post(dpage+"/snmp", url.Values{"snmp": {"SnmpPrinters"}}); code != http.StatusForbidden {
 		t.Fatalf("a person: %d", code)
 	}
+	// The CSRF token in the header, not in the form: the form is read all the same (the check didn't parse it)
+	m := csrfRe.FindStringSubmatch(owner.last)
+	if m == nil {
+		t.Fatal("no CSRF token on the page")
+	}
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+dpage+"/snmp", strings.NewReader(url.Values{"snmp": {"SnmpPrinters"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-CSRF-Token", m[1])
+	if code, _ := owner.do(req); code != http.StatusOK {
+		t.Fatalf("the token in the header: %d %.6000s", code, owner.last)
+	}
+	if got, err := nets.ListWatched(ctx, e.panel.Store, me, acme, office, nil); err != nil || len(got) != 1 || got[0].SNMP != "SnmpPrinters" {
+		t.Fatalf("the token in the header: %+v %v", got, err)
+	}
 	if code, _ := owner.post(dpage+"/snmp", url.Values{"snmp": {"SnmpPrinters"}}); code != http.StatusOK ||
 		!strings.Contains(owner.last, "<code>SnmpPrinters</code>") || !strings.Contains(owner.last, "Read once its MAC address is known.") ||
 		!strings.Contains(owner.last, `<option value="SnmpPrinters" selected>`) {

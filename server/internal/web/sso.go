@@ -49,6 +49,9 @@ type SSOPage struct {
 	// OwnerName and OwnerRules are the owner's connection's rules for this company (a company's page)
 	OwnerName  string
 	OwnerRules []sso.Rule
+	// InState are the groups of the company's newest state (a company's page): a rule's units it doesn't have are
+	// shown as given ahead
+	InState []string
 	// Required is the company's SSO required (a company's page)
 	Required *sso.Required
 }
@@ -82,6 +85,7 @@ type SSORow struct {
 	Group, Company, Role string
 	Units                string
 	Rights               []string
+	NotInState           string // its units the company's newest state doesn't have (a company's page)
 }
 
 // ssoRows are the rules as rows, and a few empty ones to add rules.
@@ -150,6 +154,12 @@ func (s *Server) showSSO(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 			return
 		}
 		p.Required = &req
+		st, err := s.newestState(r, ses, p.Company.ID)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		p.InState = append([]string{}, statements.GroupNames(st)...)
 	}
 	if p.Owner {
 		if p.All, err = sso.AllDomains(r.Context(), s.Store, ses.AccountID); err != nil {
@@ -193,6 +203,17 @@ func (s *Server) showSSO(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	}
 	if p.Form.Kind == "" {
 		p.Form.Kind = sso.KindOIDC
+	}
+	if !p.Owner { // (the owner sees no company's state)
+		for i, row := range p.Rows {
+			var out []string
+			for u := range strings.SplitSeq(row.Units, ",") {
+				if u = strings.TrimSpace(u); u != "" && !slices.ContainsFunc(p.InState, func(g string) bool { return strings.EqualFold(g, u) }) {
+					out = append(out, u)
+				}
+			}
+			p.Rows[i].NotInState = strings.Join(out, ", ")
+		}
 	}
 	if c != nil && c.Kind == sso.KindSAML {
 		p.Form.MetadataReadAt, p.Form.MetadataSHA256 = c.MetadataReadAt, c.MetadataSHA256

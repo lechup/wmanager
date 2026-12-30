@@ -12,7 +12,7 @@
   <tbody>{{range .Tokens}}<tr>
     <td>{{.Name}}<br><span class="muted">{{t "tokens.madeby" .CreatedBy (time .CreatedAt)}}</span></td>
     <td>{{range $i, $r := .Rights}}{{if $i}}, {{end}}{{t (print "tokens.r." $r)}}{{end}}{{if .Actions}}<br><span class="muted">{{t "tokens.actions"}}: {{range $i, $a := .Actions}}{{if $i}}, {{end}}<code>{{$a}}</code>{{end}}</span>{{end}}</td>
-    <td>{{if .AllUnits}}{{t "tokens.allunits"}}{{else}}{{range $i, $g := .Groups}}{{if $i}}, {{end}}<code>{{$g}}</code>{{end}}{{if .Computers}}{{if .Groups}}; {{end}}{{t "tokens.ncomputers" (len .Computers)}}{{end}}{{end}}{{if .Addresses}}<br><span class="muted">{{t "tokens.from"}} {{range $i, $a := .Addresses}}{{if $i}}, {{end}}{{$a}}{{end}}</span>{{end}}</td>
+    <td>{{if .AllUnits}}{{t "tokens.allunits"}}{{else}}{{range $i, $g := .Groups}}{{if $i}}, {{end}}<code>{{$g}}</code>{{if not (hasFold $p.Groups $g)}} <span class="muted">({{t "rights.notinstate"}})</span>{{end}}{{end}}{{if .Computers}}{{if .Groups}}; {{end}}{{t "tokens.ncomputers" (len .Computers)}}{{end}}{{end}}{{if .Addresses}}<br><span class="muted">{{t "tokens.from"}} {{range $i, $a := .Addresses}}{{if $i}}, {{end}}{{$a}}{{end}}</span>{{end}}</td>
     <td>{{time .Expires}}{{if .Expires.Before $p.Now}} <span class="error">{{t "tokens.ended"}}</span>{{end}}</td>
     <td>{{if .LastUsed}}{{timep .LastUsed}} ({{.Uses}}){{else}}<span class="muted">{{t "tokens.never"}}</span>{{end}}</td>
     <td><form method="post" action="/c/{{$id}}/tokens/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "tokens.remove"}}</button></form></td>

@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Antworten Sie mit j oder n.'
     'common.unknown_language'     = 'Unbekannte Sprache ''{0}''; verwendet wird {1}. Verfügbar: {2}.'
     'common.timed_out'            = 'kein Ergebnis nach {0} s; Warten abgebrochen'
+    'common.lock_no_folder'       = 'Der Ordner von wmanager-agent {0} fehlt oder ist nicht so, wie der Agent ihn anlegt (nur SYSTEM und Administratoren): ohne ihn läuft nichts von wmanager. Vorgang wird beendet.'
+    'common.lock_failed'          = 'Die Sperre im Ordner von wmanager-agent konnte nicht gesetzt werden: {0}. Vorgang wird beendet.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

@@ -862,8 +862,9 @@ function Invoke-WmEmployeeLeave {
     $destination = '{0}\{1}-{2}\{3}' -f $Share.TrimEnd('\'), $name, $LeaveDate, $env:COMPUTERNAME
     $skip = @(Get-WmProfileSkipped -Path $source)
     $scan = Get-WmProfileScan -Path $source -Skip $skip
-    $work = Join-Path ([IO.Path]::GetTempPath()) ('wmanager-leave-' + [guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Path $work -Force
+    # robocopy's log, which says what failed, in a new folder only SYSTEM and the administrators may open, not in
+    # SYSTEM's TEMP, whose folders any user may make files in (a log of theirs there first, kept open, would be read)
+    $work = New-WmPrivateDir -Prefix 'employee-leave'
     $failed = @()
     $other = @()
     try {

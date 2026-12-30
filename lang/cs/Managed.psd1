@@ -43,6 +43,7 @@
     'managed.retry_next_update'          = 'další pokus při příští aktualizaci'
     'managed.retry_after_hours'          = 'další pokus za {0} h nebo po změně skriptu'
     'managed.script_timeout'             = '{0}: vypršel časový limit ({1} min), zastaveno; {2}.'
+    'managed.output_reader_failed'       = 'Čtečku výstupu skriptů se nepodařilo zkompilovat ({0}): jejich výstup se čte do konce jako dříve, takže skript, který nechá spuštěný program, nevrátí žádný.'
     'managed.script_exit_code'           = '{0}: skončil s ukončovacím kódem {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: hotovo, je potřeba restart.'
     'managed.script_done'                = '{0}: hotovo.'

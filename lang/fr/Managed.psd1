@@ -43,6 +43,7 @@
     'managed.retry_next_update'          = 'nouvelle tentative à la prochaine mise à jour'
     'managed.retry_after_hours'          = 'nouvelle tentative dans {0} h ou après modification du script'
     'managed.script_timeout'             = '{0} : délai dépassé ({1} min), arrêté ; {2}.'
+    'managed.output_reader_failed'       = 'Le lecteur de la sortie des scripts n''a pas pu être compilé ({0}) : leur sortie est lue jusqu''à la fin, comme avant, donc un script qui laisse un programme en marche n''en donne aucune.'
     'managed.script_exit_code'           = '{0} : terminé avec le code de sortie {1} ; {2}.'
     'managed.script_done_reboot'         = '{0} : terminé, un redémarrage est nécessaire.'
     'managed.script_done'                = '{0} : terminé.'

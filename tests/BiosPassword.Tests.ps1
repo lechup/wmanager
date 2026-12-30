@@ -7,11 +7,54 @@ BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
     . (Join-Path $root 'lib\WakeOnLan.ps1')
     . (Join-Path $root 'lib\BiosPassword.ps1')
+    # The agent's folder as the agent makes it (the administrators', SYSTEM's and theirs only): the items' lock is a
+    # file in it
+    $script:WmStateDir = Join-Path $TestDrive 'state'
+    New-Item -ItemType Directory -Force -Path $script:WmStateDir | Out-Null
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    [IO.Directory]::CreateDirectory((Join-Path $script:WmStateDir 'agent'), $acl) | Out-Null
     # A password with its id, by a letter (the password told from its id in an output)
     function Get-TestPw { param([string]$Letter) 'pw-' + $Letter * 9 }
     function New-TestPassword {
         param([string]$Letter)
         [pscustomobject]@{ id = $Letter * 32; password = (Get-TestPw $Letter) }
+    }
+}
+
+Describe 'Read-WmBiosState' {
+    BeforeEach { $file = Join-Path $TestDrive ('bios-state-' + [guid]::NewGuid().ToString('N') + '.json') }
+
+    It 'reads back the times it wrote as the same text, so the same start keeps its wrong tries' {
+        $s = Read-WmBiosState -Path $file
+        $s.boot = '2026-12-29T07:15:02.1234567Z'
+        $s.told = '2026-12-29T08:00:00.0000000Z'
+        $s.wrong = 2
+        Write-WmBiosState -State $s -Path $file
+        $r = Read-WmBiosState -Path $file
+        $r.boot | Should -BeExactly '2026-12-29T07:15:02.1234567Z'
+        $r.told | Should -BeExactly '2026-12-29T08:00:00.0000000Z'
+        $r.wrong | Should -Be 2
+    }
+
+    It 'gives a time that came back as a DateTime (PowerShell 7''s ConvertFrom-Json) its text again' {
+        Set-Content -LiteralPath $file -Value '{}'
+        $script:boot = [datetime]::new(2026, 12, 29, 7, 15, 2, [DateTimeKind]::Utc).AddTicks(1234567)
+        Mock ConvertFrom-Json {
+            [pscustomobject]@{ pending = 'p1'; boot = $script:boot; wrong = 2; refused = @(); trying = ''; set = $false
+                               rest = $script:boot; problem = ''; told = $script:boot.AddHours(1).ToLocalTime(); said = 'x'
+                               removed = ''; settingboot = $script:boot; settingmaybe = '' }
+        }
+        $r = Read-WmBiosState -Path $file
+        $r.boot | Should -BeExactly '2026-12-29T07:15:02.1234567Z'
+        $r.told | Should -BeExactly '2026-12-29T08:15:02.1234567Z'
+        $r.rest | Should -BeExactly $r.boot
+        $r.settingboot | Should -BeExactly $r.boot
+        $r.pending | Should -BeExactly 'p1'
+        $r.said | Should -BeExactly 'x'
+        $r.wrong | Should -Be 2
+        # As the items compare it with this start's (Get-WmBiosBoot's text): the same start
+        $r.boot -ne $script:boot.ToString('o') | Should -BeFalse
     }
 }
 
@@ -967,17 +1010,52 @@ Describe 'Invoke-WmBiosPasswordItem' {
 }
 
 Describe 'Enter-WmBiosLock' {
-    It 'lets one process at a time hold it' {
+    It 'lets one process at a time hold it, its file in the agent''s folder (lib\Common.ps1 loaded for it)' {
         $lib = Join-Path $root 'lib\BiosPassword.ps1'
-        $try = ". '$lib'; [bool](Enter-WmBiosLock -WaitSeconds 0)"
+        # (as the library's items load it: lib\WakeOnLan.ps1 and it only)
+        $try = ". '$(Join-Path $root 'lib\WakeOnLan.ps1')'; . '$lib'; `$script:WmStateDir = '$($script:WmStateDir)'; " +
+               "[bool](Enter-WmBiosLock -WaitSeconds 0)"
         $lock = Enter-WmBiosLock -WaitSeconds 0
         $lock | Should -Not -BeNullOrEmpty
         try {
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $try | Should -Be 'False'
+            Enter-WmBiosLock -WaitSeconds 0 | Should -BeNullOrEmpty   # nor another of the same process
         } finally {
             Exit-WmBiosLock $lock
         }
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $try | Should -Be 'True'
+        $file = Join-Path $script:WmStateDir 'agent\bios-password-item.lock'
+        $acl = Get-Acl -LiteralPath $file
+        $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+        $acl.AreAccessRulesProtected | Should -BeTrue
+        @(Get-WmUnexpectedAclSids -Path $file).Count | Should -Be 0
+    }
+
+    It 'is not kept out by a named mutex of the old name somebody holds, nor by the runs'' lock' {
+        $m = New-Object System.Threading.Mutex($true, 'Global\wmanager-bios-password-item')
+        $run = Enter-WmLock
+        try {
+            $lock = Enter-WmBiosLock -WaitSeconds 0
+            $lock | Should -Not -BeNullOrEmpty
+            Exit-WmBiosLock $lock
+        } finally {
+            Exit-WmLock $run
+            $m.ReleaseMutex()
+            $m.Dispose()
+        }
+    }
+
+    It 'takes no lock without the agent''s folder as the agent makes it' {
+        $saved = $script:WmStateDir
+        $script:WmStateDir = Join-Path $TestDrive 'state-none'
+        try {
+            # (its security inherited: not the agent's folder)
+            New-Item -ItemType Directory -Force -Path (Join-Path $script:WmStateDir 'agent') | Out-Null
+            Enter-WmBiosLock -WaitSeconds 0 | Should -BeNullOrEmpty
+            Test-Path -LiteralPath (Join-Path $script:WmStateDir 'agent\bios-password-item.lock') | Should -BeFalse
+        } finally {
+            $script:WmStateDir = $saved
+        }
     }
 }
 

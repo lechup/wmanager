@@ -36,14 +36,21 @@ type foundDraft struct {
 
 // heldMark is a computer's mark, checked here: standing (by the newest admin list), or ended (it checks under the
 // lists up to one that dropped its signer's key), with who signed it (their name in the list it names); withheld: kept
-// here, and not among those the server gives.
+// here, and not among those the server gives. unproven: a found that ended and was first seen here after its signer's
+// key was dropped (not the mark kept here for its computer): the holder of a dropped key can sign one with any time
+// before the list that dropped it, so it ends no lost. A lost seen so is taken as it is: it can only keep a computer
+// lost (no peer in wireguard), the safe side.
 type heldMark struct {
 	signed   verify.Signed
 	mark     *verify.Mark
 	ended    bool
 	withheld bool
+	unproven bool
 	signer   string
 }
+
+// counts is whether a mark takes part when a computer's newest mark is picked: every mark but an unproven found.
+func (hm heldMark) counts() bool { return !hm.unproven }
 
 // errNotTaken is a mark the server refused.
 var errNotTaken = errors.New("the server didn't take the mark")
@@ -82,7 +89,8 @@ func signerIn(l *verify.Admins, key string) string {
 
 // checkedMarks are the company's marks the server has, each checked here (one that checks under no list, forged or of
 // another company, is left out), and the newest of each computer kept here when the server doesn't give it (withheld).
-// By computer, the newest by its signing time first. The newest of each is kept here from now.
+// By computer, the newest by its signing time first, the unproven ones after the others: the first is the newest that
+// counts (unless none does). The newest of each that counts is kept here from now.
 func (a *App) checkedMarks(ctx context.Context, s *session, c api.Company, h *home.Company, ch *verify.Chain) (map[string][]heldMark, error) {
 	signed, err := s.client.Marks(ctx, c.ID)
 	if err != nil {
@@ -92,6 +100,8 @@ func (a *App) checkedMarks(ctx context.Context, s *session, c api.Company, h *ho
 	given := map[[32]byte]bool{}
 	for _, sg := range signed {
 		if hm, ok := classifyMark(ch, sg); ok {
+			kept, held := h.Marks[hm.mark.Computer]
+			hm.unproven = hm.ended && hm.mark.Type == verify.TypeFound && (!held || kept.Hash() != sg.Hash())
 			out[hm.mark.Computer] = append(out[hm.mark.Computer], hm)
 			given[sg.Hash()] = true
 		}
@@ -106,8 +116,18 @@ func (a *App) checkedMarks(ctx context.Context, s *session, c api.Company, h *ho
 		h.Marks = map[string]verify.Signed{}
 	}
 	for id := range out {
-		slices.SortFunc(out[id], func(x, y heldMark) int { return y.mark.SignedAt.Compare(x.mark.SignedAt) })
-		h.Marks[id] = out[id][0].signed
+		slices.SortFunc(out[id], func(x, y heldMark) int {
+			if x.counts() != y.counts() {
+				if x.counts() {
+					return -1
+				}
+				return 1
+			}
+			return y.mark.SignedAt.Compare(x.mark.SignedAt)
+		})
+		if out[id][0].counts() {
+			h.Marks[id] = out[id][0].signed
+		}
 	}
 	if len(out) > 0 {
 		if err := a.Home.SetCompany(h, ch); err != nil {
@@ -242,6 +262,8 @@ func (a *App) showMarks(have []heldMark) {
 		switch {
 		case hm.withheld:
 			key = "mark.hadwithheld"
+		case hm.unproven:
+			key = "mark.hadunproven"
 		case hm.ended:
 			key = "mark.hadended"
 		}
@@ -259,9 +281,10 @@ func (a *App) markWhat(m *verify.Mark) string {
 
 // remark offers to sign again, under the newest admin list, each computer's mark that stood until a list dropped its
 // signer's key: a lost (a found ended changes nothing, as no mark stands). Each is shown and asked for on its own: a
-// key dropped may have been stolen, and its mark the thief's. Nothing is offered with a state of a removed key (its
-// names aren't taken), for a computer the state doesn't list, or for one whose newest mark seen here the server no
-// longer gives (a later found withheld would otherwise be overridden). b is the state as loaded (nil: loaded here).
+// key dropped may have been stolen, and its mark the thief's; a found after it not counted here (unproven) is shown
+// too, as it may be genuine (seen first after its key was dropped). Nothing is offered with a state of a removed key
+// (its names aren't taken), for a computer the state doesn't list, or for one whose newest mark seen here the server
+// no longer gives (a later found withheld would otherwise be overridden). b is the state as loaded (nil: loaded here).
 func (a *App) remark(ctx context.Context, s *session, c api.Company, h *home.Company, ch *verify.Chain, b *base) error {
 	if b == nil {
 		var err error
@@ -278,9 +301,9 @@ func (a *App) remark(ctx context.Context, s *session, c api.Company, h *home.Com
 	}
 	checked := false
 	for _, id := range slices.Sorted(maps.Keys(marks)) {
-		newest := marks[id][0]
+		newest := marks[id][0] // the newest that counts: an unproven found doesn't hide a lost it would end
 		i := slices.IndexFunc(b.st.Computers, func(x verify.Computer) bool { return x.ID == id })
-		if i < 0 {
+		if i < 0 || !newest.counts() {
 			continue
 		}
 		name := b.st.Computers[i].Name
@@ -298,6 +321,10 @@ func (a *App) remark(ctx context.Context, s *session, c api.Company, h *home.Com
 		a.say("remark.head", show.Visible(name), a.markWhat(newest.mark), a.when(newest.mark.SignedAt), show.Visible(newest.signer))
 		if newest.mark.Message != "" {
 			a.say("mark.message", show.Visible(newest.mark.Message))
+		}
+		// A found after it that isn't counted (first seen after its key was dropped) may be genuine: said before asking
+		if f := unprovenFound(marks[id]); f != nil {
+			a.say("remark.unproven", show.Visible(name), a.when(f.mark.SignedAt), show.Visible(f.signer))
 		}
 		ok, err := a.confirm("remark.ask", show.Visible(name))
 		if err != nil {
@@ -331,14 +358,24 @@ func (a *App) remark(ctx context.Context, s *session, c api.Company, h *home.Com
 	return nil
 }
 
-// lostComputers are the computers whose newest mark checked here is a lost, an ended one too (only a found ends it,
-// as the server's cut-off goes), for wmanager-sign wireguard.
+// lostComputers are the computers whose newest mark checked here that counts is a lost, an ended one too (only a found
+// ends it, as the server's cut-off goes; an unproven found doesn't), for wmanager-sign wireguard.
 func lostComputers(marks map[string][]heldMark) map[string]bool {
 	out := map[string]bool{}
 	for id, ms := range marks {
-		if ms[0].mark.Type == verify.TypeLost {
+		if ms[0].counts() && ms[0].mark.Type == verify.TypeLost {
 			out[id] = true
 		}
 	}
 	return out
+}
+
+// unprovenFound is a lost computer's unproven found newer than its lost, which would have ended it; nil for none.
+func unprovenFound(ms []heldMark) *heldMark {
+	for i := range ms {
+		if ms[i].unproven && ms[i].mark.SignedAt.After(ms[0].mark.SignedAt) {
+			return &ms[i]
+		}
+	}
+	return nil
 }

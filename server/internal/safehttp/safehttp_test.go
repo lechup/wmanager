@@ -1,10 +1,12 @@
 package safehttp_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/lechup/wmanager/server/internal/safehttp"
@@ -48,4 +50,32 @@ func TestGuard(t *testing.T) {
 		t.Fatalf("a redirect followed: %v %v", resp, err)
 	}
 	resp.Body.Close()
+}
+
+// failing is a transport whose every request fails with err.
+type failing struct{ err error }
+
+func (f failing) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// A request's error says its host, not its address (whose path is a webhook's secret); what it wraps stays.
+func TestNoAddress(t *testing.T) {
+	for _, cause := range []error{errors.New("connection refused"), context.DeadlineExceeded} {
+		_, err := (&http.Client{Transport: failing{cause}}).Post("https://hooks.example.com/services/T0/B0/MARKER-SECRET?token=MARKER-SECRET",
+			"application/json", nil)
+		if !strings.Contains(err.Error(), "MARKER-SECRET") {
+			t.Fatalf("the client's own error has no address: %v", err)
+		}
+		err = safehttp.NoAddress(err)
+		if strings.Contains(err.Error(), "MARKER-SECRET") || !strings.Contains(err.Error(), "hooks.example.com") || !errors.Is(err, cause) {
+			t.Errorf("%v: %v", cause, err)
+		}
+	}
+	if _, err := http.NewRequest(http.MethodPost, "https://hooks.example.com/MARKER-SECRET\x7f", nil); err == nil ||
+		strings.Contains(safehttp.NoAddress(err).Error(), "MARKER-SECRET") {
+		t.Errorf("a bad address: %v", safehttp.NoAddress(err))
+	}
+	plain := errors.New("x")
+	if safehttp.NoAddress(plain) != plain || safehttp.NoAddress(nil) != nil {
+		t.Error("an error without an address changed")
+	}
 }

@@ -15,9 +15,9 @@
       body: JSON.stringify(body ?? {}),
     });
     if (r.status === 401) { location.assign("/signin"); throw new Error("signin"); } // the session has ended
-    const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(body.error ?? String(r.status));
-    return body;
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(answer.error ?? String(r.status));
+    return answer;
   }
 
   function asJSON(cred) {

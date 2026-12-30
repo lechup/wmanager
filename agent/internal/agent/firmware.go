@@ -39,10 +39,12 @@ const (
 	// firmwareRetry is the wait after a reading failed, doubled after each failure up to firmwareRetryMost
 	firmwareRetry     = 15 * time.Minute
 	firmwareRetryMost = 12 * time.Hour
-	// firmwareTimeout is the longest a catalog's download takes
-	firmwareTimeout = 10 * time.Minute
-	firmwareDir     = "firmware"
+	firmwareDir       = "firmware"
 )
+
+// firmwareTimeout is the longest a catalog's or a descriptor's download takes (a BIOS file has bounds of its own:
+// fetchFile).
+var firmwareTimeout = 10 * time.Minute
 
 // errOffHost is a redirect from a maker's host to another, or not over HTTPS.
 var errOffHost = errors.New("a redirect off the maker's host")

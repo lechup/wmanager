@@ -112,6 +112,87 @@ Describe 'Format-WmChocoArgs' {
     }
 }
 
+Describe 'ConvertTo-WmCommandLineArgument' {
+    It 'quotes a value with a space or a double quote, escapes each quote and the backslashes before it and at its end' {
+        ConvertTo-WmCommandLineArgument 'ab"cd' | Should -BeExactly '"ab\"cd"'
+        ConvertTo-WmCommandLineArgument 'p\"q' | Should -BeExactly '"p\\\"q"'
+        ConvertTo-WmCommandLineArgument 'a"b c\' | Should -BeExactly '"a\"b c\\"'
+        ConvertTo-WmCommandLineArgument 'a b"c' | Should -BeExactly '"a b\"c"'
+        ConvertTo-WmCommandLineArgument '\\files\choco share\' | Should -BeExactly '"\\files\choco share\\"'
+        ConvertTo-WmCommandLineArgument '' | Should -BeExactly '""'
+        ConvertTo-WmCommandLineArgument 'dom\user' | Should -BeExactly 'dom\user'   # a backslash before no quote stays
+        ConvertTo-WmCommandLineArgument 'plain' | Should -BeExactly 'plain'
+    }
+}
+
+Describe 'Set-WmChocoSources' {
+    BeforeAll {
+        # A program in choco's place that writes each argument it got (as a .NET program reads its command line, as
+        # choco does) to args.txt next to it, a call's arguments ending with --
+        $dir = Join-Path $TestDrive 'echo'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $exe = Join-Path $dir 'echo-args.exe'
+        # (its name put in with -creplace: -replace ignores case, and would rename the keyword class too)
+        $class = 'EchoArgs' + [guid]::NewGuid().ToString('N')
+        Add-Type -OutputType ConsoleApplication -OutputAssembly $exe -TypeDefinition (@'
+using System;
+using System.IO;
+using System.Text;
+public static class CLASS
+{
+    public static int Main(string[] args)
+    {
+        StringBuilder text = new StringBuilder();
+        foreach (string a in args) text.Append('<').Append(a).Append(">\n");
+        text.Append("--\n");
+        File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "args.txt"), text.ToString(), new UTF8Encoding(false));
+        return 0;
+    }
+}
+'@ -creplace 'CLASS', $class)
+        $script:savedChocoExe = $script:WmChocoExe
+        $script:WmChocoExe = $exe
+        $script:argsFile = Join-Path $dir 'args.txt'
+        Mock Write-WmLog { }
+    }
+    AfterAll { $script:WmChocoExe = $script:savedChocoExe }
+
+    BeforeEach { Remove-Item -LiteralPath $script:argsFile -ErrorAction SilentlyContinue }
+
+    It 'gives choco a source''s login and password as they are, double quotes, spaces and backslashes too' {
+        $cfg = @{ ChocolateySources = @(@{ Name = 'company'; Url = 'https://nuget.example.test/v2'; Priority = 1
+                                           User = 'dom\user'; Password = 'a"b c\' }) }
+        Set-WmChocoSources -Config $cfg
+        $calls = @(([IO.File]::ReadAllText($script:argsFile) -split "--`n") | Where-Object { $_ })
+        $calls.Count | Should -Be 2   # source add, source enable
+        $add = @($calls[0].TrimEnd("`n") -split "`n")
+        $add[0..1] | Should -Be @('<source>', '<add>')
+        $add[$add.IndexOf('<-u>') + 1] | Should -BeExactly '<dom\user>'
+        $add[$add.IndexOf('<-p>') + 1] | Should -BeExactly '<a"b c\>'
+        $add[-1] | Should -BeExactly '<a"b c\>'   # nothing of it read as more arguments
+    }
+
+    It 'adds, enables and disables a source under its whole name, a space and a double quote in it too' {
+        $cfg = @{ ChocolateySources = @(
+            @{ Name = 'my "src" one'; Url = 'https://nuget.example.test/v2'; Priority = 3 }
+            @{ Name = 'old "src" two\'; Url = 'https://old.example.test/v2'; Enabled = $false }) }
+        Set-WmChocoSources -Config $cfg
+        $calls = @(([IO.File]::ReadAllText($script:argsFile) -split "--`n") | Where-Object { $_ } |
+            ForEach-Object { $_.TrimEnd("`n") -replace "`n", ' ' })
+        $calls | Should -Be @('<source> <add> <-n> <my "src" one> <-s> <https://nuget.example.test/v2> <--priority> <3>',
+                              '<source> <enable> <-n> <my "src" one>', '<source> <disable> <-n> <old "src" two\>')
+    }
+
+    It 'gives choco a share''s path with a space and a backslash at its end, a login with a space before a quote, as they are' {
+        $cfg = @{ ChocolateySources = @(@{ Name = 'share'; Url = '\\files\choco share\'; Priority = 2
+                                           User = 'two words'; Password = 'x y"z\"\' }) }
+        Set-WmChocoSources -Config $cfg
+        $add = @(@(([IO.File]::ReadAllText($script:argsFile) -split "--`n") | Where-Object { $_ })[0].TrimEnd("`n") -split "`n")
+        $add | Should -Be @('<source>', '<add>', '<-n>', '<share>', '<-s>', '<\\files\choco share\>', '<--priority>', '<2>',
+                            '<-u>', '<two words>', '<-p>', '<x y"z\"\>')
+    }
+}
+
 Describe 'Get-WmChecksumMismatch' {
     It 'finds the download choco refused, and the https address it came from' {
         # As choco 2.x wrote it on a Windows 11 test machine
@@ -372,6 +453,123 @@ Copy-Item -LiteralPath `$file -Destination '$($script:installed)' -Force
         @($script:WmChocoOutput -match 'File appears to be downloaded already').Count | Should -Be 1
         @($script:WmChocoOutput -match '^Downloading wmci-signed').Count | Should -Be 0
         (Get-FileHash -LiteralPath $script:installed).Hash | Should -Be (Get-FileHash -LiteralPath 'C:\wm-ci\choco-signed\signed.psd1').Hash
+    }
+}
+
+Describe 'Install-WmChocolatey' {
+    BeforeEach {
+        $script:WmStateDir = Join-Path $TestDrive 'state'
+        $script:WmChocoExe = Join-Path $TestDrive ('choco-' + [guid]::NewGuid().ToString('N') + '\choco.exe')
+        $script:ran = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.txt')
+        $script:saved = @{ Temp = $env:TEMP; Tmp = $env:TMP; Path = $env:Path }
+        $script:dirs = New-Object System.Collections.Generic.List[string]
+        # Its folder where New-WmPrivateDir makes it, without the ACL that keeps out the person running the tests
+        Mock New-WmPrivateDir {
+            $d = Join-Path (Join-Path $script:WmStateDir 'private-new') ('{0}-{1}' -f $Prefix, [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $d | Out-Null
+            [void]$script:dirs.Add($d)
+            $d
+        }
+        # The installer fetched: it says where it runs and with which TEMP, and "installs" Chocolatey
+        $script:installer = (@(
+            "@(`"from=`$PSScriptRoot`", `"temp=`$env:TEMP`", `"tmp=`$env:TMP`") | Set-Content -LiteralPath '$($script:ran)'"
+            "New-Item -ItemType File -Force -Path '$($script:WmChocoExe)' | Out-Null") -join "`r`n") + "`r`n"
+        Mock Invoke-WebRequest { [IO.File]::WriteAllText($OutFile, $script:installer, [Text.Encoding]::ASCII) }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $script:installerSha = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($script:installer))) -replace '-', '') }
+        finally { $sha.Dispose() }
+        # Chocolatey's own is signed by Chocolatey Software, Inc (its certificate's CN; Get-AuthenticodeSignature stands in)
+        Mock Get-WmFileSigner { [pscustomobject]@{ Valid = $true; Name = 'Chocolatey Software, Inc'; Why = 'Valid' } }
+        Mock Get-WmChocoVersion { [version]'2.4' }
+        Mock Invoke-WmChoco { 0 }
+        Mock Set-WmChocoSources { }
+        Mock Write-WmLog { }
+        # A company's mirror, with the SHA-256 of its installer
+        $script:cfg = @{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1'; ChocolateyInstallSha256 = $script:installerSha.ToLowerInvariant() }
+    }
+    AfterEach { $env:TEMP = $script:saved.Temp; $env:TMP = $script:saved.Tmp; $env:Path = $script:saved.Path }
+
+    It 'fetches the installer into a new folder of the state''s private one, not TEMP, and runs it there with its TEMP' {
+        Install-WmChocolatey -Config $script:cfg
+        Should -Invoke New-WmPrivateDir -Times 1 -Exactly -ParameterFilter { $Prefix -eq 'choco-install' }
+        $dir = $script:dirs[0]
+        Split-Path $dir -Parent | Should -Be (Join-Path $script:WmStateDir 'private-new')
+        Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+            "$Uri" -eq 'https://choco.example.test/install.ps1' -and $OutFile -eq (Join-Path $dir 'install.ps1') }
+        # The installer's own temporary files (Chocolatey's package unpacked, its script) in that folder too
+        Get-Content -LiteralPath $script:ran | Should -Be @("from=$dir", "temp=$dir", "tmp=$dir")
+        Test-Path -LiteralPath $dir | Should -BeFalse   # removed after the run
+        $env:TEMP | Should -Be $script:saved.Temp
+        $env:TMP | Should -Be $script:saved.Tmp
+        # Another time: another folder, no name known before
+        Remove-Item -LiteralPath $script:WmChocoExe
+        Install-WmChocolatey -Config $script:cfg
+        $script:dirs.Count | Should -Be 2
+        $script:dirs[1] | Should -Not -Be $dir
+    }
+
+    It 'removes its folder, puts TEMP back and runs nothing when the download fails' {
+        Mock Invoke-WebRequest { throw 'The remote name could not be resolved' }
+        { Install-WmChocolatey -Config $script:cfg } | Should -Throw '*could not be resolved*'
+        Test-Path -LiteralPath $script:dirs[0] | Should -BeFalse
+        Test-Path -LiteralPath $script:ran | Should -BeFalse
+        $env:TEMP | Should -Be $script:saved.Temp
+        $env:TMP | Should -Be $script:saved.Tmp
+    }
+
+    It 'leaves an installed Chocolatey alone' {
+        New-Item -ItemType File -Force -Path $script:WmChocoExe | Out-Null
+        Install-WmChocolatey -Config $script:cfg
+        Should -Invoke Invoke-WebRequest -Times 0
+        Should -Invoke New-WmPrivateDir -Times 0
+    }
+
+    It 'runs Chocolatey''s own installer validly signed by Chocolatey Software, Inc' {
+        # The CN of Chocolatey's certificate exactly, without a period after Inc (the signature on its install.ps1,
+        # 2026-12-30): with the period, Chocolatey's own installer was refused on a real Windows
+        $script:WmChocoInstallSigner | Should -BeExactly 'Chocolatey Software, Inc'
+        Install-WmChocolatey -Config @{}
+        Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { "$Uri" -eq 'https://community.chocolatey.org/install.ps1' }
+        Should -Invoke Get-WmFileSigner -Times 1 -Exactly
+        Test-Path -LiteralPath $script:ran | Should -BeTrue
+    }
+
+    It 'runs nothing from Chocolatey''s own address signed by someone else, unsigned or not validly' {
+        Mock Get-WmFileSigner { $script:by }
+        foreach ($by in @(
+                [pscustomobject]@{ Valid = $true; Name = 'Someone Else Ltd'; Why = 'Valid' },
+                [pscustomobject]@{ Valid = $false; Name = $null; Why = 'NotSigned' },
+                [pscustomobject]@{ Valid = $false; Name = 'Chocolatey Software, Inc'; Why = 'HashMismatch' })) {
+            $script:by = $by
+            { Install-WmChocolatey -Config @{ ChocolateyInstallUrl = 'https://community.chocolatey.org/install.ps1' } } |
+                Should -Throw "*not validly signed by Chocolatey Software, Inc (*$($by.Why)*" -Because $by.Why
+            Test-Path -LiteralPath $script:ran | Should -BeFalse -Because $by.Why
+            Test-Path -LiteralPath $script:dirs[$script:dirs.Count - 1] | Should -BeFalse -Because $by.Why
+        }
+        $env:TEMP | Should -Be $script:saved.Temp
+    }
+
+    It 'runs a mirror''s installer whose SHA-256 is the settings'', in either case, without asking for a signature' {
+        $script:cfg.ChocolateyInstallSha256 = $script:installerSha.ToUpperInvariant()
+        Install-WmChocolatey -Config $script:cfg
+        Test-Path -LiteralPath $script:ran | Should -BeTrue
+        Should -Invoke Get-WmFileSigner -Times 0
+    }
+
+    It 'runs nothing from a mirror whose installer has another SHA-256' {
+        $script:cfg.ChocolateyInstallSha256 = 'ab' * 32
+        { Install-WmChocolatey -Config $script:cfg } | Should -Throw "*doesn't match the SHA-256*$($script:installerSha.ToLowerInvariant())*"
+        Test-Path -LiteralPath $script:ran | Should -BeFalse
+        Test-Path -LiteralPath $script:dirs[0] | Should -BeFalse
+    }
+
+    It 'fetches nothing from a mirror without a SHA-256 in the settings' {
+        foreach ($cfg in @(@{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1' },
+                           @{ ChocolateyInstallUrl = 'https://choco.example.test/install.ps1'; ChocolateyInstallSha256 = '  ' })) {
+            { Install-WmChocolatey -Config $cfg } | Should -Throw '*chocolatey_install_sha256*'
+        }
+        Should -Invoke Invoke-WebRequest -Times 0
+        Should -Invoke New-WmPrivateDir -Times 0
     }
 }
 

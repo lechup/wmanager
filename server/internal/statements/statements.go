@@ -440,8 +440,10 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			return err
 		}
 		h := signed.Hash()
-		if _, err := tx.Exec(ctx, `INSERT INTO statements (company_id, hash, type, admins, serial, signed, signed_by, created_by)
-		                           VALUES ($1, $2, 'state', $3, $4, $5, $6, $7)`,
+		// Taken when kept, under the company's row (not when the transaction began, which may be before an audit cut
+		// that held the row): an audit cut is judged by the newest state taken before it (retention.CutKeep)
+		if _, err := tx.Exec(ctx, `INSERT INTO statements (company_id, hash, type, admins, serial, signed, signed_by, created_by, created_at)
+		                           VALUES ($1, $2, 'state', $3, $4, $5, $6, $7, clock_timestamp())`,
 			companyID, h[:], st.Admins, st.Serial, raw, signed.Key, accountID); err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {
@@ -450,25 +452,49 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			return err
 		}
 		fromNext := false
+		var sent []GroupEdit // the groups renamed and removed in the next state it was signed from, when it was
 		if draftID != "" {
-			err := tx.QueryRow(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state' RETURNING from_next`,
-				draftID, companyID).Scan(&fromNext)
+			var raw []byte
+			err := tx.QueryRow(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state' RETURNING from_next, group_edits`,
+				draftID, companyID).Scan(&fromNext, &raw)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoDraft
 			}
 			if err != nil {
 				return err
 			}
+			if err := json.Unmarshal(raw, &sent); err != nil {
+				return err
+			}
 		}
-		if err := settleNext(ctx, tx, companyID, st, fromNext); err != nil {
+		edits, err := settleNext(ctx, tx, companyID, st, fromNext, sent)
+		if err != nil {
+			return err
+		}
+		// The rights given by the groups' names, before the audit log's head is taken (as an administrator's change of
+		// them takes their rows first)
+		followed, err := followGroups(ctx, tx, companyID, edits)
+		if err != nil {
 			return err
 		}
 		serial = st.Serial
 		signer := ch.AdminKeys()[signed.Key].Name
-		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.signed",
+		if _, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.signed",
 			map[string]any{"serial": st.Serial, "admins": st.Admins, "hash": hex.EncodeToString(h[:]), "signed_by": signed.Key,
-				"administrator": signer, "computers": len(st.Computers), "files": len(st.Files)})
-		return err
+				"administrator": signer, "computers": len(st.Computers), "files": len(st.Files)}); err != nil {
+			return err
+		}
+		for _, c := range followed {
+			action := "rights.group_renamed"
+			if c.To == "" {
+				action = "rights.group_removed"
+			}
+			if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, action,
+				c.details()); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return serial, err
 }

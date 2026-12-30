@@ -1,0 +1,62 @@
+# Updates proposed as pull requests (decided 2026-12-29), each checked by CI: the workflows' actions (named by their
+# commit, the version as a comment), the Go modules, and the images (named by version and digest) of the Dockerfiles
+# and of the self-hosting kit's compose file. Not read by Dependabot, kept in step by hand: tools/release-image (the
+# same golang line as server/Dockerfile, which tests/ci/check-pins.sh checks, and its Debian snapshot, moved with it:
+# docs/releases.md), the images the tests name in their scripts (tests/ci/check-release.sh, agent/internal/e2e), and
+# CI's PostgreSQL service (.github/workflows/tests.yml), moved with the kit's.
+# tests/ci/check-pins.sh checks every pin.
+#
+# Grouped (decided 2026-12-30): one pull request a week for each kind, holding its minor and patch updates, which the
+# maintainer's agent merges once CI passes. What a group doesn't take comes in a pull request of its own: a new major
+# version, for the owner to decide, or an image's new digest under the same tag, merged as the group's. golang is
+# left out of the images' group: its pull request fails check-pins.sh until tools/release-image follows by hand, and
+# would hold the other images back. PostgreSQL's major versions aren't proposed at all: moving the kit to one needs
+# its data upgraded (pg_upgrade, or a dump and a restore), planned before 2.0 as work of its own (decided 2026-12-30).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: docker
+    directories:
+      - /server
+      - /tests/snmp
+      - /tests/trials/v14-lan
+      - /tests/trials/identity/dc
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        update-types:
+          - minor
+          - patch
+        exclude-patterns:
+          - golang
+  - package-ecosystem: docker-compose
+    directory: /examples/selfhosted
+    schedule:
+      interval: weekly
+    groups:
+      kit-images:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: postgres
+        update-types:
+          - version-update:semver-major

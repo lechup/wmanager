@@ -191,6 +191,11 @@ func (s *Server) editNext(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	}
 	_, err := statements.EditNext(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults(),
 		edit, files...)
+	s.edited(w, r, c.ID, back, show, err)
+}
+
+// edited answers an edit of the next state: its error's flash, or the page back.
+func (s *Server) edited(w http.ResponseWriter, r *http.Request, company, back string, show func(*Flash), err error) {
 	if f := flashOf(err); f != nil {
 		show(f)
 		return
@@ -203,7 +208,7 @@ func (s *Server) editNext(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		s.internal(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/c/"+c.ID+back, http.StatusSeeOther)
+	http.Redirect(w, r, "/c/"+company+back, http.StatusSeeOther)
 }
 
 // flashOf is what an edit's error says on its page, or nil for one that isn't the administrator's to correct.
@@ -230,6 +235,8 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "editor.notenrolled"}
 	case errors.Is(err, statements.ErrTooLarge):
 		return &Flash{Key: "editor.toolarge"}
+	case errors.Is(err, statements.ErrTooManyGroupEdits):
+		return &Flash{Key: "editor.toomanygroupedits", Status: http.StatusConflict}
 	case errors.Is(err, statements.ErrFileThere):
 		return &Flash{Key: "editor.filethere"}
 	case errors.Is(err, statements.ErrNotInState):
@@ -285,9 +292,14 @@ func (s *Server) renameGroup(w http.ResponseWriter, r *http.Request, ses auth.Se
 		show(&Flash{Key: "editor.badgroupname"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/groups", show, func(d *verify.StateDraft) error {
-		return statements.RenameGroup(d, r.PostFormValue("group"), name)
-	})
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	// Kept with the next state: the rights given by the group's name follow it once the state is signed
+	_, err := statements.RenameNextGroup(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults(),
+		r.PostFormValue("group"), name)
+	s.edited(w, r, c.ID, "/state/groups", show, err)
 }
 
 func (s *Server) removeGroup(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -296,9 +308,14 @@ func (s *Server) removeGroup(w http.ResponseWriter, r *http.Request, ses auth.Se
 		show(&Flash{Key: "editor.confirmremove"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/groups", show, func(d *verify.StateDraft) error {
-		return statements.RemoveGroup(d, r.PostFormValue("group"))
-	})
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	// Kept with the next state: the rights given by the group's name go once the state is signed
+	_, err := statements.RemoveNextGroup(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults(),
+		r.PostFormValue("group"))
+	s.edited(w, r, c.ID, "/state/groups", show, err)
 }
 
 func (s *Server) setDefaults(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -312,8 +329,9 @@ func (s *Server) setComputer(w http.ResponseWriter, r *http.Request, ses auth.Se
 	if !ok {
 		return
 	}
-	// A computer is added as it enrolled, by its id and name (the start of its id is typed in wmanager-sign); read
-	// before the edit, which holds its own transaction
+	// A computer is added as it enrolled, by its id and name (wmanager-sign asks for its fingerprint, the first 128
+	// bits of its id that the installer showed, before it signs it in); read before the edit, which holds its own
+	// transaction
 	enrolled, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
 	if err != nil {
 		s.internal(w, r, err)

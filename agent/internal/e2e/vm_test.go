@@ -152,7 +152,7 @@ func TestOnWindowsVM(t *testing.T) {
 	out := ssh(`Get-Content C:\wmtest\answers.txt | & C:\wmtest\wmanager-agent.exe enroll -lang en -server ` + srv.URL + `; Remove-Item C:\wmtest\answers.txt; "exit $LASTEXITCODE"`)
 	t.Log(out)
 	for _, want := range []string{"says the token is for the company Acme", "The fingerprint matches", "made in its TPM",
-		"Its id begins with", "The service wmanager is installed and running", "Provisioning with wmanager v0.9.0", "exit 0"} {
+		"The computer's fingerprint is", "The service wmanager is installed and running", "Provisioning with wmanager v0.9.0", "exit 0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("enrolling: no %q", want)
 		}
@@ -719,7 +719,7 @@ func signWithTestCert(t *testing.T, work, exe string) ([]byte, *x509.Certificate
 	os.WriteFile(filepath.Join(work, "release.key"), pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o644)
 	plain, _ := os.ReadFile(exe)
 	os.WriteFile(filepath.Join(work, "plain.exe"), plain, 0o644)
-	sign := exec.Command("docker", "run", "--rm", "-e", "DEBIAN_FRONTEND=noninteractive", "-v", work+":/w", "debian:13", "sh", "-c",
+	sign := exec.Command("docker", "run", "--rm", "-e", "DEBIAN_FRONTEND=noninteractive", "-v", work+":/w", "debian:13.8@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c", "sh", "-c",
 		"apt-get -qq update >/dev/null && apt-get -qq install -y --no-install-recommends osslsigncode >/dev/null && "+
 			"osslsigncode sign -certs /w/release.pem -key /w/release.key -h sha256 -in /w/plain.exe -out /w/signed.exe >/dev/null && chmod 644 /w/signed.exe")
 	if out, err := sign.CombinedOutput(); err != nil {

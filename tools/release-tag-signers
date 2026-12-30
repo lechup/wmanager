@@ -1,0 +1,6 @@
+# The keys whose signature makes a tag a release: tools/sign-release.sh <tag> builds and signs only a tag signed by
+# one of them (git verify-tag, docs/releases.md "Signed tags"; decided 2026-12-29). SSH keys, one a line, in
+# ssh-keygen's allowed signers form:
+#   <name> namespaces="git" <key type> <public key>
+# e.g. release-tags namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... (the first two fields of the key's .pub
+# file). Added or removed in a pull request, as any change. With no key here no release can be signed.

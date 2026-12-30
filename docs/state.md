@@ -119,6 +119,15 @@ network, a computer's MAC address and the wake action's groups and targets befor
 v1.4's later parts, an agent of level 5 takes such a state and does only the network work built so far; it sends
 `wake` (part 17a, [agent](agent.md#actions-approved-in-advance)).
 
+**Level 6** (`verify.InstallHashLevel`, and `verify.StateLevel` is 6 since) adds `settings.chocolatey_install_sha256`:
+the SHA-256 of the install script at `chocolatey_install_url` (64 hexadecimal digits, either case), written only when
+set, so a state without it is written as before. The payload runs Chocolatey's own install script
+(`https://community.chocolatey.org/install.ps1`) only when it is validly signed (Authenticode) by "Chocolatey
+Software, Inc.", and a mirror's (any other address) only with this SHA-256, checked; a mirror without it is refused
+before anything is fetched. An agent of level 5 and before refuses a state with it, so the panel takes a new value
+once every computer of the company tells level 6, and the state's page warns of a computer that doesn't while the
+next state has one. `wmanager-sign` shows it added, changed and taken out as any other setting.
+
 ## Editing in the panel
 
 Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator
@@ -127,9 +136,12 @@ with `default`, `default_new`, `settings` and `people` added). Text files are ke
 are saved, in the same transaction as the edit naming them (`statements.EditNext`); files that aren't text come only
 from `wmanager-sign add-file`. The editors:
 
-- **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance.
+- **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance. A rename
+  or a removal is kept with the next state: once a state signed from it is kept, the rights the panel gives by the
+  group's name follow it, or go ([People's rights in the panel](server.md#peoples-rights-in-the-panel)).
 - **Computers:** the enrolled ones, with their last contact; each one's groups. One added to the state is shown with
-  the first 8 characters of its id, which `wmanager-sign` asks for again.
+  the first 8 characters of its id; `wmanager-sign` asks for its whole fingerprint (the first 128 bits of the id),
+  read from what its installer showed, not from the panel.
 - **Package lists:** the common list and each group's, in a text box, checked as the payload parses them
   (`name[@version|@latest] [!noupdate] [!signer="CN"] [| choco arguments]`), with the merge's result shown per
   computer (a group's line replaces the common one; two groups differing: the first wins, with a warning). A

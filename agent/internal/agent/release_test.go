@@ -4,12 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -43,14 +47,14 @@ func TestPrepareRelease(t *testing.T) {
 		if _, err := a.Apply(ctx); err != nil {
 			t.Fatal(err)
 		}
-		a.releaseFor, a.releaseAt = "", time.Time{}
+		a.zipRetry = retry{}
 	}
 	kept := releasePath(a.Dir, "v1.3.0")
 
 	// Another release certificate than the one that signs it: not kept, tried again in an hour
 	state(strings.Repeat("ab", 32), files["wmanager-v1.3.0.zip"])
 	a.prepareRelease(ctx)
-	if _, err := os.Stat(kept); err == nil || a.releaseFor != "v1.3.0" {
+	if _, err := os.Stat(kept); err == nil || a.zipRetry.version != "v1.3.0" {
 		t.Fatal("another certificate's release kept")
 	}
 	// A ZIP the state doesn't name
@@ -73,5 +77,28 @@ func TestPrepareRelease(t *testing.T) {
 	os.WriteFile(kept, []byte("changed"), 0o600)
 	if c, err := Verify(a.Dir, a.Managed); err != nil || c.ReleaseZip != "" {
 		t.Fatalf("a changed ZIP named: %+v %v", c, err)
+	}
+}
+
+// A release the server was too busy to send (429, as in a rollout) is asked for again within minutes, spread; one
+// that failed otherwise, in an hour.
+func TestReleaseWait(t *testing.T) {
+	busy := fmt.Errorf("SHA256SUMS: %w", &client.Error{Status: http.StatusTooManyRequests, Message: "busy"})
+	seen := map[time.Duration]bool{}
+	for range 50 {
+		d := releaseWait(busy)
+		if d < releaseBusy/2 || d > releaseBusy*3/2 {
+			t.Fatalf("busy: %v", d)
+		}
+		seen[d] = true
+	}
+	if len(seen) < 2 {
+		t.Fatal("busy: the same wait each time")
+	}
+	for _, err := range []error{&client.Error{Status: http.StatusNotFound, Message: "no such file of a release"},
+		errors.New("the release's certificate isn't the one the state names")} {
+		if d := releaseWait(err); d != releaseRetry {
+			t.Fatalf("%v: %v", err, d)
+		}
 	}
 }

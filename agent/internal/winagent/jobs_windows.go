@@ -23,10 +23,12 @@ import (
 )
 
 // JobRunner runs the signed jobs on Windows (stage 5a): as SYSTEM, Windows PowerShell on the job's script, written to
-// the agent's own folder (SYSTEM's and the administrators' only) for the run; its secrets as WMANAGER_SECRET_<NAME>
-// in its environment, as a group job's, never on its command line. Its output (standard and error, as they come) is
-// read by lines in the OEM code page the console writes in. At its time limit the script and what it started are
-// ended (taskkill /T).
+// the agent's own folder (SYSTEM's and the administrators' only) for the run, and started in a working folder there
+// too (jobs\work): the working folder is on Windows' search paths (a DLL loaded by name, a program a script starts
+// by name through cmd.exe, a relative path), so not the system's temp folder, which users may write to on older
+// Windows. Its secrets as WMANAGER_SECRET_<NAME> in its environment, as a group job's, never on its command line. Its
+// output (standard and error, as they come) is read by lines in the OEM code page the console writes in. At its time
+// limit the script and what it started are ended (taskkill /T, by its full path).
 type JobRunner struct {
 	Dir string // the agent's folder: the scripts go to its jobs folder for their runs
 }
@@ -61,13 +63,18 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	}
 	defer os.Remove(script)
 
+	work := filepath.Join(dir, "work") // inheriting the agent's folder's security
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, j.Limit)
 	defer cancel()
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
-	cmd.Dir = os.TempDir()
+	cmd.Dir = work
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
-	env := os.Environ()
+	env := powerShellEnv(os.Environ())
 	env = append(env, "WMANAGER_JOB="+j.ID, "WMANAGER_COMPUTER="+os.Getenv("COMPUTERNAME"))
 	for name, v := range j.Secrets {
 		env = append(env, "WMANAGER_SECRET_"+strings.ToUpper(name)+"="+v)
@@ -88,7 +95,7 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 		if cmd.Process == nil {
 			return nil
 		}
-		return exec.Command("taskkill.exe", "/PID", strconv.Itoa(cmd.Process.Pid), "/T", "/F").Run()
+		return exec.Command(taskkill(), "/PID", strconv.Itoa(cmd.Process.Pid), "/T", "/F").Run()
 	}
 	cmd.WaitDelay = 30 * time.Second
 	if err := cmd.Start(); err != nil {
@@ -112,6 +119,15 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	}
 	code := int(int32(uint32(cmd.ProcessState.ExitCode()))) // Windows' exit codes are 32 bits: exit -1 is -1
 	return &code, nil
+}
+
+// taskkill is Windows' taskkill.exe by its full path, not looked for in the working folder and on PATH.
+func taskkill() string {
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		sys = `C:\Windows\System32`
+	}
+	return filepath.Join(sys, "taskkill.exe")
 }
 
 // readOutput reads a script's output from pr by lines (or parts of a long one), in the console's OEM code page, and

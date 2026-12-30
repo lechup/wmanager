@@ -33,6 +33,7 @@ func RunProvision(folder, name, lang string) (int, error) {
 		args = append(args, "-Lang", lang)
 	}
 	cmd := exec.Command(filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`), args...)
+	cmd.Env = powerShellEnv(os.Environ()) // the installer started from a PowerShell 7 window too
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err = cmd.Run()
 	var exit *exec.ExitError

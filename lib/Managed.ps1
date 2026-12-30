@@ -226,9 +226,12 @@ function Save-WmTabState {
 }
 
 # Runs one script in its own Windows PowerShell process (so it can't change wmanager's state).
-# The working folder is the system TEMP, not the group folder: state\managed is replaced with every new
-# version, and a program left running from it would block that. Returns ExitCode ($null after the timeout,
-# when the process tree is killed), Output and Errors.
+# The working folder is wmanager's own, state\script-work, which only SYSTEM and the administrators may write
+# (Initialize-WmWorkDir): not the group folder (state\managed is replaced with every new version, and a program left
+# running from it would block that), nor the system TEMP (any user may put a program there that cmd, or a program
+# started by a bare name, would run first). Returns ExitCode ($null after the timeout, when the process tree is
+# killed), Output and Errors (what it wrote, also when a program it left running keeps its pipes open); throws when its
+# working folder can't be made (nothing runs then).
 function Invoke-WmScriptProcess {
     param(
         [Parameter(Mandatory = $true)][string]$File,
@@ -238,7 +241,7 @@ function Invoke-WmScriptProcess {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $psi.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$File`""
-    $psi.WorkingDirectory = [IO.Path]::GetTempPath()
+    $psi.WorkingDirectory = Initialize-WmWorkDir -Path $script:WmWorkDir
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -248,12 +251,20 @@ function Invoke-WmScriptProcess {
     $psi.StandardOutputEncoding = $oem
     $psi.StandardErrorEncoding = $oem
     foreach ($k in $Environment.Keys) { $psi.EnvironmentVariables[$k] = [string]$Environment[$k] }
+    $reader = Initialize-WmOutputReader   # OutputReader alone (lib\UserSession.ps1); $null: it couldn't be compiled
 
     $p = [System.Diagnostics.Process]::Start($psi)
     try {
-        # Read both streams at the same time, otherwise a full buffer would block the script
-        $out = $p.StandardOutput.ReadToEndAsync()
-        $err = $p.StandardError.ReadToEndAsync()
+        # Both streams read at the same time (a full buffer would block the script), as they come: a program the script
+        # started and left running (an installer's tray program, an updater) holds them open after the script has ended.
+        # Without the reader, to their end, as before it
+        if ($reader) {
+            $out = $reader::new($p.StandardOutput)
+            $err = $reader::new($p.StandardError)
+        } else {
+            $out = $p.StandardOutput.ReadToEndAsync()
+            $err = $p.StandardError.ReadToEndAsync()
+        }
         $code = $null
         if ($p.WaitForExit($TimeoutMinutes * 60000)) {
             $p.WaitForExit()
@@ -261,6 +272,11 @@ function Invoke-WmScriptProcess {
         } else {
             & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null
             $null = $p.WaitForExit(30000)
+        }
+        if ($reader) {
+            # What it wrote is in the pipes by now: their end is waited for a short while only
+            $null = $reader::WaitAll(@($out, $err), 3000)
+            return [pscustomobject]@{ ExitCode = $code; Output = $out.Take(); Errors = $err.Take() }
         }
         $stdout = ''; $stderr = ''
         try { if ($out.Wait(10000)) { $stdout = $out.Result } } catch { }
@@ -441,8 +457,10 @@ function Invoke-WmGroupRun {
         try { $null = Read-WmContentFile -Path $Item.Path -Hash $Item.Hash } catch { return (& $notRun (Get-WmErrorText $_)) }
     }
     try { Add-WmScriptSecrets -Environment $Vars -Secrets $Secrets -File $path } catch { return (& $notRun (Get-WmErrorText $_)) }
-    if (-not $Run.Session) { $r = Invoke-WmScriptProcess -File $path -Environment $Vars -TimeoutMinutes $TimeoutMinutes }
-    else {
+    if (-not $Run.Session) {
+        try { $r = Invoke-WmScriptProcess -File $path -Environment $Vars -TimeoutMinutes $TimeoutMinutes }
+        catch { return (& $notRun (Get-WmErrorText $_)) }   # e.g. its working folder couldn't be made
+    } else {
         try { $r = Invoke-WmUserScript -SessionId $Run.Session.SessionId -File $path -Environment $Vars -TimeoutMinutes $TimeoutMinutes }
         catch { return (& $notRun (Get-WmErrorText $_)) }   # e.g. the person signed out in the meantime
     }
@@ -730,9 +748,18 @@ function Get-WmLogonContent {
     return [pscustomobject]@{ Scripts = @($logon); UserRuns = $userRuns }
 }
 
+# The name of a script's copy: its path in the state without groups/, its / as + (a character no group's or file's
+# name may hold, as in the event tasks' names: with - two scripts could get one name, office/logon/logon-drive.ps1 and
+# office-logon/logon/drive.ps1)
+function Get-WmCopyName {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    return (($Path -replace '^groups/', '') -replace '/', '+')
+}
+
 # Copies of the scripts in $Dir, each checked against the hash the state gives it (from the bytes written, so
 # nothing changes between the check and the copy): Copies (path in the state -> copy) and Errors (path -> why not).
-# Without -Keep, copies of other scripts there are removed.
+# Without -Keep, copies of other scripts there are removed; with it, only copies named as before 2026-12-29 (with - for
+# /, no +), which nothing reads any more.
 function Copy-WmCheckedScripts {
     param([AllowEmptyCollection()][object[]]$Scripts, [Parameter(Mandatory = $true)][string]$Dir, [switch]$Keep)
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -742,7 +769,7 @@ function Copy-WmCheckedScripts {
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
         foreach ($s in $Scripts) {
-            $name = ($s.Path -replace '^groups/', '') -replace '/', '-'
+            $name = Get-WmCopyName $s.Path
             try {
                 $bytes = [IO.File]::ReadAllBytes((Get-WmContentPath $s.Path))
                 $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes))) -replace '-', ''
@@ -758,10 +785,9 @@ function Copy-WmCheckedScripts {
     } finally {
         $sha.Dispose()
     }
-    if (-not $Keep) {
-        foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue)) {
-            if (-not $names.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
-        }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue)) {
+        if ($names.ContainsKey($f.Name) -or ($Keep -and $f.Name.Contains('+'))) { continue }
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
     }
     return [pscustomobject]@{ Copies = $copies; Errors = $errors }
 }
@@ -903,7 +929,8 @@ function Invoke-WmStartupScripts {
 # Each event a script names (Get-WmEventSpecs) has its own task (lib\Task.ps1), which the hourly run keeps as the
 # state says (Get-WmEventTaskList, Sync-WmEventTasks). The task runs Invoke-Event.ps1 with the script and which of its
 # events it is. Like startup scripts they read the verified copy without the lock and run from checked copies (in
-# state\events). One event script runs at a time, on the whole computer (a second one waits, up to 30 minutes), and a
+# state\events). One event script runs at a time, on the whole computer (a second one waits, up to 30 minutes; the
+# lock file events.lock in the agent's folder, Enter-WmFileLock, which no user can hold to keep them out), and a
 # script doesn't run again within its gap (5 minutes by default) after its last run, whichever of its events comes:
 # a burst of events (a network that comes and goes) runs it once, and a run within the gap of the copy it ran from
 # last time ends before it verifies or waits for anything. Exit code 0 = done, 3010 = done (no restart is made for an
@@ -912,7 +939,7 @@ function Invoke-WmStartupScripts {
 $script:WmEventsDir = Join-Path $script:WmStateDir 'events'
 $script:WmEventsState = Join-Path $script:WmStateDir 'events-state.txt'   # script path -> its last run (UTC)
 
-$script:WmEventsMutex = 'Global\wmanager-events'
+$script:WmEventsLock = 'events.lock'   # in the agent's folder (Enter-WmFileLock)
 
 # A short key of an event's text (8 hex digits of its SHA256). The task passes it rather than the event's place in
 # the script, so a run finds its event also when the lines were reordered since the task was made.
@@ -980,18 +1007,16 @@ function Invoke-WmEventScript {
     if ($parts.Count -eq 2) {
         try {
             $last = Get-WmEventLastRun (Read-WmTabState $script:WmEventsState) "groups/$($parts[0])/events/$($parts[1]).ps1"
-            $old = Join-Path $script:WmEventsDir ('{0}-events-{1}.ps1' -f $parts[0], $parts[1])
+            $old = Join-Path $script:WmEventsDir (Get-WmCopyName "groups/$($parts[0])/events/$($parts[1]).ps1")
             if ($last -and [IO.File]::Exists($old) -and
                     (Test-WmEventInGap $last (Get-WmEventSpecs ([IO.File]::ReadAllText($old))).Gap ([DateTime]::UtcNow))) { return }
         } catch { }   # a state or a copy it can't read: the full run decides
     }
 
-    $mutex = New-Object System.Threading.Mutex($false, $script:WmEventsMutex)
-    $held = $false
+    # (a run that was killed lets it go with its process)
+    $lock = Enter-WmFileLock -Name $script:WmEventsLock -WaitSeconds ($WaitMinutes * 60)
     try {
-        try { $held = $mutex.WaitOne([TimeSpan]::FromMinutes($WaitMinutes)) }
-        catch [System.Threading.AbandonedMutexException] { $held = $true }   # a run that was killed: free now
-        if (-not $held) { Write-WmLog -Key 'events.busy' -Arguments @($Name, $WaitMinutes) -Level warn -Task $Name; return }
+        if (-not $lock) { Write-WmLog -Key 'events.busy' -Arguments @($Name, $WaitMinutes) -Level warn -Task $Name; return }
 
         $verified = Wait-WmVerifiedGroups -Config $Config -Seconds $CopyWaitSeconds
         if (-not $verified) { Write-WmLog -Key 'events.no_copy' -Arguments @($Name) -Level warn -Task $Name; return }
@@ -1050,7 +1075,6 @@ function Invoke-WmEventScript {
         }
         Write-WmScriptResult -Prefix 'events' -Name $s.Name -Result $r -TimeoutMinutes $timeout -Mask $mask -RestartIsDone
     } finally {
-        if ($held) { $mutex.ReleaseMutex() }
-        $mutex.Dispose()
+        Exit-WmLock $lock
     }
 }

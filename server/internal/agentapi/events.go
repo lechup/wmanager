@@ -41,18 +41,7 @@ const (
 )
 
 func (a *API) securityEvents(w http.ResponseWriter, r *http.Request, c computers.Computer) {
-	a.mu.Lock()
-	if a.eventsOf[c.ID] { // one send of a computer at a time: the others don't wait in the server's places
-		a.mu.Unlock()
-		fail(w, http.StatusTooManyRequests, "the server is taking another send of this computer: ask again later")
-		return
-	}
-	if a.eventsOf == nil {
-		a.eventsOf = map[string]bool{}
-	}
-	a.eventsOf[c.ID] = true
-	a.mu.Unlock()
-	defer func() { a.mu.Lock(); delete(a.eventsOf, c.ID); a.mu.Unlock() }()
+	// (one send of a computer at a time: upload)
 	raw, err := io.ReadAll(r.Body) // read whole by signed, at most MaxEventsBody (Handler)
 	if err != nil {
 		a.failErr(w, r, err)

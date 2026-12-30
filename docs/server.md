@@ -30,8 +30,13 @@ makes installers with it ([The agent's protocol](agent.md#enrolling)).
 
 After updating the kit (`git pull`), run `./selfhosted.sh init` again before `docker compose up -d --build`: it adds
 what a newer kit needs to `.env` and `secrets/` and keeps the rest. Without the panel's name in `.env`, compose stops
-before changing anything. With Caddy on other ports than 443 (`CADDY_HTTPS_PORT`), set `PANEL_PORT_SUFFIX` (e.g.
-`:8443`) so the links the panel gives out carry the port.
+before changing anything. The kit names its images (Caddy, Loki, Grafana, PostgreSQL) by version and digest, so an
+update of the kit is also how they get their security fixes: `docker compose up -d --build` pulls the ones it names
+anew. The repository's Dependabot proposes their new versions as pull requests (`.github/dependabot.yml`), checked by
+CI with the kit: keep the kit up to date, as the server. PostgreSQL stays at its major version (17) until a kit
+update moves its data to a newer one (planned before 2.0); its minor versions come as the others. With Caddy on
+other ports than 443 (`CADDY_HTTPS_PORT`), set `PANEL_PORT_SUFFIX` (e.g. `:8443`) so the links the panel gives out
+carry the port.
 
 Then open `https://<the panel's name>`, sign in, and set up the second factor: scan the QR code with an
 authenticator app and keep the ten recovery codes it shows once. Later, on the page "Account", add a passkey (a
@@ -42,9 +47,14 @@ party id no web page can claim.
 - **The owner** makes companies, invites accounts and puts them into companies. An invited person gets a one-time
   link (valid 7 days) from the owner and sets their own password and second factor; the owner never knows them. A
   lost or expired link is replaced with "New link".
-- **A company's page** shows its people and its audit log, checked link by link (from its anchor once it was cut,
-  [Retention](#retention)), with an export as JSON lines (to check the hashes; a log cut starts with a line of its
-  anchor) or CSV, and its administrators who sign, with the company's fingerprint.
+- **A company's page** shows its people and its audit log (its newest 100 entries), checked link by link (from its
+  anchor once it was cut, [Retention](#retention)): whole at the first view and then at most every 10 minutes, and
+  at each view the entries added since, linked to where the check before ended, so a changed entry added since shows
+  at once and an older one from the next whole check on (the page says when that was; `wmanager-server audit verify`
+  checks whole at once). It has an export as JSON lines (to check the hashes; a log cut starts with a line of its
+  anchor) or CSV, read 1000 entries at a time, each page in a transaction of its own and written after it (entries
+  gone while it is read, by a cut, break the download off), and its administrators who sign, with the company's
+  fingerprint.
 - **[wmanager-sign](sign.md)** connects with a code from the page "Account", made within 10 minutes of the second factor. It
   works once, for 5 minutes, and nobody else should ever see it. Wrong codes are limited per address and, together,
   to 1000 a minute for the whole server. The token lasts 12 hours and reaches only the sign API. "Disconnect
@@ -107,14 +117,19 @@ party id no web page can claim.
   its first and last time), seen by the company's administrators only, for the company's period after its `found` or
   its removal (90 days by default, [Retention](#retention)). The panel's computer page shows its marks (who signed them, an ended one
   said), and to the company's administrators the forms that prepare a `lost` (lock or wipe, with the recovery
-  screen's message) or a `found` as a draft for `wmanager-sign`, its addresses, and what it held, to change (the
+  screen's message) or a `found` as a draft for `wmanager-sign` (a `found` also over a `found` that ended, to confirm
+  it again: a `wmanager-sign` that first saw that found after its signer's key was dropped doesn't count it,
+  [A lost computer](sign.md#a-lost-computer)), its addresses, and what it held, to change (the
   secrets its groups' scripts declare, its package sources' passwords, its groups' `.pfx` files, by the state it
   applied and the newest that names it; the secrets of the signed jobs that named it, which stay when their runs go; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
   agent doesn't ask for marks yet (older than v1.2: the server notes the poll's `mark_after`), when it is Windows
   Home or its system drive has no BitLocker protection (a shutdown at each start instead of the lock), and that a
-  locked computer's wipe is complete only once the server's older backups are gone. The company's list marks it,
+  locked computer's wipe is complete only once the server's older backups are gone (the kit's after
+  `WMANAGER_BACKUP_KEEP_DAYS`, [Backup and restore](#backup-and-restore)). The company's list marks it,
   and the page shows the last step the computer told (`POST /api/agent/v1/mark-step`: locking, locked, shutdown,
-  found, failed...; each in the audit log as `lost.step`).
+  found, failed...; each in the audit log as `lost.step`, but the same step again within the hour; at most 16 such
+  entries of a computer's an hour, each server counting its own: a report past them is still shown as the last step,
+  with no entry and no event).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
   1000 computers, shown once and ended there), and from then on sign every request with their own key
   ([The agent's protocol](agent.md)). The page lists them with their last contact; Grafana shows the computers
@@ -137,8 +152,16 @@ party id no web page can claim.
 Networks keep them apart: only Caddy reaches the server (`front`), only the server and the migrations reach
 PostgreSQL (`data`), Grafana reaches PostgreSQL alone (`monitor`), the server reaches Loki for the logs and the
 heads (`heads`), and Caddy reaches Grafana, and Grafana Loki, on `logs`. `data`, `monitor` and `heads` have no way out. Caddy replaces any `X-Forwarded-For` a browser sends, and the server believes it from
-Caddy's address only. Clients that reach Docker over IPv6 come in through Docker's proxy, all from one address, and
-share the limits per address: use an A record only, or give Docker's networks IPv6.
+Caddy's address only. Docker keeps each container's output (the server's has a line for each request) in files of
+20 MB, 5 at most (`x-logging` of the compose file), so it can't fill the disk PostgreSQL and Loki write to: it is
+for a look at what happened lately (`docker compose logs`), not a record, which the audit log is. Clients that
+reach Docker over IPv6 come in through Docker's proxy, all from one address, and share the limits per address: use
+an A record only, or give Docker's networks IPv6.
+
+The server gives a request 30 seconds to arrive and 90 to be answered. The panel's large downloads (an installer, the
+file a run left, the company's export, a company's audit log as JSON lines or CSV) and a file given in its forms by
+someone signed in (a CSV file, a release certificate) take as long as they need over a slow link instead, at least
+1 MB a minute: both times are extended as they go.
 
 The database has these roles, the first two made at PostgreSQL's first start (`postgres/init.sh`):
 
@@ -184,7 +207,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_PRIVATE_TARGETS` | `allow` lets the addresses a company's administrators give (its alerts' webhooks, its own Loki) be private ones, on the server's own network; without it the server connects only to public addresses for them, each checked as it connects, and follows no redirect, so that a company's administrator can't make it reach into its network |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
 | `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, a folder of releases (`file:///path`: a folder each, named by its tag, with its files as `tools/sign-release.sh` writes them, for a server that can't reach GitHub; the stage 8 test gives its releases this way), or `off` |
-| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click |
+| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click; a `release-certificate.cer` that isn't a certificate (DER, or one PEM block) is no release, which the server's log says at its start |
 
 ## Releases
 
@@ -198,7 +221,11 @@ fills in from the release kept with that certificate, and `wmanager-sign` checks
 An administrator's company page says when a release newer than the newest state's version is out, signed with its
 release certificate (decided 2026-11-30: no version reaches the computers without an administrator's signature).
 An enrolled computer gets a kept release's files with a signed request (`GET /api/agent/v1/releases/<tag>/<name>`:
-the ZIP, the agent, `SHA256SUMS`, its signature, the certificate).
+the ZIP, the agent, `SHA256SUMS`, its signature, the certificate), as a file of the state, for as long as it keeps
+coming (at least 1 MB a minute), in places of its own so that a rollout doesn't hold up the state's files: 2 a
+computer at once and 128 on the whole server (429 past them; the agent asks again within minutes, spread). The three
+small files take none. A file of either kind cut short is a warning in the server's log saying why: the computer
+took no part within a minute, the file took longer than one of its size may, or the computer went away.
 
 ## People's rights in the panel
 
@@ -216,6 +243,29 @@ kept on the server (`member_rights`), not signed: a hacked server shows its data
 company's audit log (`member.rights`). The company's audit log itself is every member's to read. The rights the
 computers check, single jobs signed with the person's own key, are the signed state's ([The company's
 state](state.md#editing-in-the-panel), People), with units of their own.
+
+The rights given by a group's name follow the group (decided 2026-12-29, and the same day: they go only with a
+removal made in the editor). They are a person's units here, an API token's and an SSO rule's (the company's
+connection's, and the owner's rules for the company). "Rename" and "Remove" on the page "Groups" are kept with the
+next state, in their order, and with each draft sent from it (at most 100 waiting: past them the page asks to sign
+the state with them first). When a state signed from such a draft is kept, those of its renames and removals not
+done yet are done to the rights' names, one after another:
+
+- a group renamed takes its rights to its new name (`rights.group_renamed` in the audit log, with the people, tokens
+  and connections whose rights moved), merged with those a name given ahead already had there;
+- a group removed takes its rights with it (`rights.group_removed`, the same); an SSO rule for a person left with no
+  units goes too (a person's rule needs one), named in the entry (`sso_rules_dropped`: its connection and group);
+- so a name used again after its group was renamed or removed gets none of that group's rights;
+- nothing else changes them: a name no state has (a group planned) or no longer has (its computers moved to other
+  groups in the editor, or a state signed outside the panel) keeps its rights, given ahead, and they count once a
+  state has the group. The page of a person's rights shows such a name checked and marked "not in the state" (saving
+  the form again keeps it), and the company's SSO page says which of a rule's units the state doesn't have.
+
+Each draft sent has the renames and removals waiting then; a draft kept does only those still waiting, so another
+draft sent from the next state and kept after it doesn't do them again. So an older draft kept after a newer one (its
+state undoing the newer one's changes) leaves the rights on the newer names, which its state may not have: like
+names given ahead, they count once a state has them again, and the page of a person's rights, the company's SSO
+page and the page "API tokens" mark them "not in the state".
 
 ## API tokens
 
@@ -257,7 +307,9 @@ newest inventory; UTF-8 with its byte order mark; a value a computer reported st
 and as a PDF the server makes (A4, landscape, in the panel's language: each check's counts, each computer's marks,
 the words of those not ok), of the same computers.
 
-**The monthly report** (14b), turned on per company in the same settings: each month's made once, in its first hour
+**The monthly report** (14b), turned on per company in the same settings (in a session from SSO, with a passkey
+checked: [SSO for the panel](#sso-for-the-panel); turning it on e-mailed to all its administrators): each month's
+made once, in its first hour
 (the server looks every hour; or when it is turned on), of all the company's computers, in the language of its
 alerts' e-mail; its PDF and CSV kept the company's period (two years by default, [Retention](#retention)) as a history for audits
 (`compliance_reports`), listed with their
@@ -313,11 +365,11 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   name alone for a computer whose inventory gives none; still two: a row that changes neither is the same): the record
   known by it, else a new one, of the enrolled computer whose inventory gives that serial when it has no record.
   Employees match by e-mail address, else Windows account, else name (of an entry with neither), among those who left on
-  the row's date, or those who haven't left. A match that isn't one entry, or an entry two rows match, is the row's
-  error. The columns a file has are set (an empty cell empties the field), the others left; a record's employee by their
-  Windows account, else their name; a site the company hasn't is added. A whole file is taken, or nothing when a row
-  can't be, each such row said; a file downloaded is taken back as it is. One audit entry per file (`records.import`,
-  `employees.import`: the counts and the file's SHA-256).
+  the row's date, or those who haven't left. A match that isn't one entry, or an entry two rows match (one an earlier
+  row of the file makes too), is the row's error. The columns a file has are set (an empty cell empties the field), the
+  others left; a record's employee by their Windows account, else their name; a site the company hasn't is added. A
+  whole file is taken, or nothing when a row can't be, each such row said; a file downloaded is taken back as it is. One
+  audit entry per file (`records.import`, `employees.import`: the counts and the file's SHA-256).
 - **A computer enrolled again** (a reset, a new installation: a new id) is offered, among the computers without a record
   or whose record is as its enrollment made it (nothing an administrator gave it nor a holder), the record without a
   computer known by the serial number its inventory gives (a record two such computers give the serial of is offered to
@@ -638,7 +690,8 @@ deletes what is older; the company's page says when it last did, and what Loki a
 the owner's years (5 by default; a setting of the owner's page), the computers' names in them with the company's runs.
 Hardware records, sites, the employees still there, the company's files and its statements aren't logs or output:
 they stay until removed (a record's "Who had it" loses the lines of a leaver deleted). A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
-in the server's (`retention.limits`). The backups keep what was deleted until they are themselves replaced
+in the server's (`retention.limits`). The backups keep what was deleted until they are themselves deleted: the kit's
+after `WMANAGER_BACKUP_KEEP_DAYS`, 30 days by default, and copies kept elsewhere by their own limit
 ([Backup and restore](#backup-and-restore)). Each hour the same run first deletes the companies closed 168 hours ago,
 whole ([Removing a company](#removing-a-company)).
 
@@ -720,10 +773,12 @@ stateDiagram-v2
       a line each, a network after another (the same way); `link-outages.jsonl`: the outages their computers told,
       with their verdicts (the same way).
 
-    What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
-    the computers and their changes are read and sent a page at a time, the time to write extended as it goes (the
-    server's own 90 seconds are for its pages); a failure after the answer began breaks the connection off, so the
-    browser doesn't keep a ZIP cut short as whole.
+    What fits in memory (the records, the networks) is read before the answer begins, so its failure is still a page;
+    the audit log, which grows without bound, is read and sent a page at a time, each page read in a transaction of
+    its own (none of it held, nor a transaction while it is sent), up to its newest entry when the answer began; the
+    computers and their changes are read and sent a page at a time too, the times to read and write extended as it
+    goes (the server's own 30 and 90 seconds are for its pages); a failure after the answer began breaks the
+    connection off, so the browser doesn't keep a ZIP cut short as whole.
   - **The recovery keys**, a separate file after a passkey checked (a session from SSO; one with a password and its
     second factor goes on, as for showing one key): a CSV (the computer, its id, the drive, the key's id, the recovery
     password, since when the server holds it) in a ZIP encrypted with AES-256 (WinZip's AE-2, which 7-Zip, WinRAR and
@@ -808,7 +863,8 @@ stateDiagram-v2
      database restored from an older dump, or a new one, lacks the companies made after it, whose folders stay).
 
   The billing's counts stay, kept by month without the company ([Billing](#billing)); the server's backups keep the
-  company until they are themselves replaced ([Backup and restore](#backup-and-restore)); the audit heads the server
+  company until they are themselves deleted (the kit's after `WMANAGER_BACKUP_KEEP_DAYS`, 30 days by default:
+  [Backup and restore](#backup-and-restore)); the audit heads the server
   sent to its own Loki tenant (a chain's number and hash, no content) stay, kept for good. The company's own
   receivers got its events up to `closed`; their copies are theirs. The kit's Grafana keeps the company's data source
   and alert rules (`selfhosted.sh add-company`, its line in `companies`) until they are removed by hand: with no
@@ -957,7 +1013,10 @@ the company's events are kept for the [event receivers](#event-receivers), which
 doesn't stop the e-mail to the others. The page shows the last error as a message (the e-mail server's own words,
 and the addresses names resolve to, only in the server's log); the timestamp of a webhook's signature is when it is
 sent.
-E-mail addresses given where there were none, and a webhook added, get the events from then on. The page sends a test
+E-mail addresses given where there were none, and a webhook added, get the events from then on. In a session from SSO,
+other addresses (one added or taken away), as a webhook, want a passkey checked ([SSO for the
+panel](#sso-for-the-panel)); either is e-mailed to all the company's administrators ([the administrators'
+e-mails](#sso-for-the-panel)). The page sends a test
 to either (no event; one a minute per company, whether it went through or not), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
 database, as the company's own Loki token is: a hacked server could sign with them.
@@ -1010,7 +1069,8 @@ over; it starts with the events numbered after its adding. One that fails is tri
 on the page (the detail in the server's log); one further behind than the events kept (7 days) first gets a `gap`
 naming the numbers it missed. An event goes at least once: one sent again (a POST timed out after the receiver took
 it, two servers side by side) has the same `seq`, by which a receiver tells it. A test sends one event of the type
-`test` (a webhook's body with `"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
+`test` (a webhook's body with `"test": true`), once a minute (and 10 of a company's a minute, receivers removed and
+added again counted). Adding and removing one is in the audit log (`receiver.add`,
 `receiver.remove`; a new client certificate `receiver.cert`; an OpenTelemetry receiver's new headers
 `receiver.headers`), by its host and its address's SHA-256, not the address, and an OpenTelemetry receiver's headers
 by their names. A company has 10 at most, the alerts'
@@ -1060,7 +1120,9 @@ Keycloak, Authentik) or a SAML 2.0 identity provider (20b: Keycloak, Authentik, 
   an optional claim (the app's "Token configuration", "Add optional claim", ID, `auth_time`).
 - **The mapping:** each group to a role, an administrator or a person with rights (`data`, `actions`) in units (the
   state's groups, at least one, with at least one right), 50 rules at most; the owner's each naming a company too,
-  each company seeing the owner's rules for it on its page and in its audit log (`sso.owner.mapping`).
+  each company seeing the owner's rules for it on its page and in its audit log (`sso.owner.mapping`). A rule's units
+  follow the state's groups as a person's do ([People's rights in the panel](#peoples-rights-in-the-panel)): a rule
+  whose units all went gives its people no unit until an administrator names others.
 - **The e-mail domains** it signs in: each domain one connection's only; a company's domain waits until the owner
   approves it (`sso.domain.approve`, in the server's audit log and the company's), the owner's own approved as asked;
   the owner refuses or removes any (`sso.domain.refuse`); another issuer sends a company's domains back to the owner's
@@ -1138,7 +1200,9 @@ the API's tokens; a company's administrators read their connection, the server w
 **A passkey checked in the session.** A provider taken over signs anyone in; what would outlast it (once it is fixed) or
 show a secret wants, in a session from SSO, a passkey of the panel checked in that very session within the last 5
 minutes, one the company vouched for: enrollment tokens and installers, the company's Loki, receivers, API tokens, alert
-webhooks, the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or changing a
+webhooks, the alerts' e-mail addresses when they change (one added or taken away; the alerts' other settings need
+none), the monthly compliance report turned on (its other settings, and turning it off, need none; decided
+2026-12-29), the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or changing a
 BitLocker recovery key, showing a BIOS password, and a diagnostics bundle's download. Without one the panel shows a page
 that checks it (the user's verification required) and goes back to the page of the form, or the download's address; a
 session with a password and the panel's second factor needs none.
@@ -1221,7 +1285,10 @@ made it): an enrollment token or an installer made (`enrollment-token.made`, `in
 `token.remove`), alert webhooks (`alerts.webhook.add`, `.remove`), the SSO connection, its domains and the owner's
 rules for the company (`sso.connection.set`, `.remove`, `sso.domain.ask`, `.approve`, `.refuse`, `.remove`,
 `sso.owner.mapping`), memberships and a person's rights (`member.set`, `member.rights`), vouching (`passkey.vouch`,
-`.withdraw`) and another's sessions ended (`account.sessions.end`).
+`.withdraw`) and another's sessions ended (`account.sessions.end`). So are, in words of their own, the alerts' e-mail
+addresses changed (`alerts.set` with one added or taken away, compared with those kept, their order and case aside)
+and the monthly compliance report turned on (`compliance.set` from off to on); their other settings, and the report
+turned off, aren't (decided 2026-12-29).
 
 ## Computers that are off
 
@@ -1248,8 +1315,9 @@ A chain cut ([Retention](#retention)) is checked from its anchor: a head seen af
 at it must be its anchor, and one before it is judged by its time in Loki (RFC 3339, e.g. `2026-12-10T08:00:00Z`): a
 cut that passes a head seen less than the chain's period before the cut (with a day's leeway for the clocks) took
 entries the period kept, and the chain is broken; so is a cut made while the chain was kept whole. The period is the
-one in force when the chain was cut: a company's, as the newest state the server had taken then signs it; the
-server's, as the anchor keeps it.
+one in force when the chain was cut: a company's, as the newest state the server had taken then signs it (a cut and
+a state's keeping take the company's row one after the other, so that a state kept meanwhile is either read by the
+cut or newer than it); the server's, as the anchor keeps it.
 
 A head in the kit's Loki is on the same host, so it counts against a database changed by mistake or by someone
 who reached only the database; against a hack of the whole host, only a copy elsewhere counts (a Loki of its own,
@@ -1266,9 +1334,23 @@ each company's log and checks that the history still leads to it).
 The `.files.tar` next to each dump holds the files added with `wmanager-sign add-file` (the volume `files-data`).
 They are kept by their hash, so a restore puts those of the backup back next to any added since.
 
+**How long backups are kept.** After writing its two files, `backup` deletes the dumps and `.files.tar` in `backups/`
+older than `WMANAGER_BACKUP_KEEP_DAYS` days (from the environment, else from `.env`; 30 by default, `0` keeps them
+all), never the two it just wrote, and a `.partial` left by a backup cut short after a day. A file's age is its
+modification time, not the time in its name: a dump copied back into `backups/` with its time kept (`cp -p`, `rsync
+-t`) and older than the limit goes at the next backup, so copy one you mean to restore elsewhere or restore it first.
+A kit's first backup with this rule (kits before 2026-12-29 kept every backup) deletes those already older than the
+limit; to keep them, set `WMANAGER_BACKUP_KEEP_DAYS=0` in `.env` before it, or move them away. What the server deletes
+stays in the backups until then: a company removed, logs and output past their periods, a wiped computer's recovery
+keys and the secrets' values. Copies taken off the server need the same limit; a longer one keeps all that longer.
+
 `restore` restores the dump into a database of its own, as the owner of the tables and in one transaction. Only when
-that works does it stop the server, swap the two databases, and start it again; the one before stays as
-`wmanager_old` until the next restore. A dump that doesn't restore leaves everything as it was.
+that works does it stop the server and Grafana, end the sessions still connected (a `psql` of yours, a backend of a
+client just stopped), swap the two databases in one transaction, and start the two again; the one before stays as
+`wmanager_old` until the next restore, whose swap must work before it is dropped. A dump that doesn't restore leaves
+everything as it was; so does a swap that fails, the server and Grafana started again either way. A restore and a
+backup never run at once (`backups/.lock`, with `flock`): a restore refuses while a backup runs, and a backup (cron's)
+waits up to an hour for a restore to end.
 
 The dump holds the values of the secrets the server keeps, BitLocker's recovery keys (v1.2) and the computers' BIOS
 passwords (v1.4): store a copy off the server, safely. An older dump ends before the newest audit heads in Loki, so a

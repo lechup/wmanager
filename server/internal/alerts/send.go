@@ -632,7 +632,7 @@ func (s *Sender) post(ctx context.Context, companyID, name, lang string, d desti
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return safehttp.NoAddress(err)
 	}
 	ts := time.Now().Unix() // when it is sent, not when the turn began: a receiver refuses an old one
 	req.Header.Set("Content-Type", "application/json")
@@ -645,7 +645,7 @@ func (s *Sender) post(ctx context.Context, companyID, name, lang string, d desti
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return err
+		return safehttp.NoAddress(err) // (a webhook's path is its secret: Slack's, Teams')
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	resp.Body.Close()

@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Odpowiedz t albo n.'
     'common.unknown_language'     = 'Nieznany język ''{0}''; używam {1}. Dostępne: {2}.'
     'common.timed_out'            = 'brak wyniku po {0} s; przerwano oczekiwanie'
+    'common.lock_no_folder'       = 'Folderu wmanager-agent {0} nie ma albo nie jest taki, jak go tworzy agent (tylko dla SYSTEM i administratorów): bez niego wmanager nic nie uruchamia. Przerywam.'
+    'common.lock_failed'          = 'Nie udało się założyć blokady w folderze wmanager-agent: {0}. Przerywam.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

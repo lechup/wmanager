@@ -31,7 +31,8 @@ func TestRetentionPages(t *testing.T) {
 	c := "/c/" + acme
 
 	if code, body := owner.get(c + "/retention"); code != http.StatusOK || !strings.Contains(body, `name="runs" min="30" max="1825" value="365"`) ||
-		!strings.Contains(body, `name="loki" min="7" max="90" value="90"`) || !strings.Contains(body, "Job and action runs, with their output") {
+		!strings.Contains(body, `name="loki" min="7" max="90" value="90"`) || !strings.Contains(body, "Job and action runs, with their output") ||
+		!strings.Contains(body, "once they are older than its limit (30 days by default)") {
 		t.Fatalf("the company's page: %d %.4000s", code, body)
 	}
 	if code, body := owner.post(c+"/retention", url.Values{"runs": {"30"}, "loki": {"7"}, "events": {"365"}}); code != http.StatusOK ||

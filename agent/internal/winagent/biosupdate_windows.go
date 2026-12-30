@@ -83,6 +83,7 @@ func BIOSInstaller(dir string) func(context.Context, agent.BIOSUpdate) (int, str
 		ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 		cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
 			"-Data", base64.StdEncoding.EncodeToString(data))
+		cmd.Env = powerShellEnv(os.Environ())
 		cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 		cmd.Dir = filepath.Dir(script)
 		var out limited

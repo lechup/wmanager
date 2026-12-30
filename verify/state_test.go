@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/lechup/wmanager/internal/serveraddr"
 	"github.com/lechup/wmanager/verify"
 )
 
@@ -100,6 +101,12 @@ func TestStateMembers(t *testing.T) {
 		"a window of a bad group": func(s *verify.State) {
 			s.Maintenance = verify.DefaultMaintenance()
 			s.Maintenance.Windows["../x"] = verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"}
+		},
+		"an install script's SHA-256 not hex": func(s *verify.State) {
+			s.Settings.ChocolateyInstallSHA256 = strings.Repeat("g", 64)
+		},
+		"an install script's SHA-256 short": func(s *verify.State) {
+			s.Settings.ChocolateyInstallSHA256 = strings.Repeat("a", 63)
 		},
 		"a day twice":                 func(s *verify.State) { s.Settings.UpdateDays = []string{"Monday", "Monday"} },
 		"a day in Polish":             func(s *verify.State) { s.Settings.UpdateDays = []string{"poniedziałek"} },
@@ -222,6 +229,49 @@ func TestStateMembers(t *testing.T) {
 	}
 }
 
+// A state's server is written as serveraddr.Normalize writes it, the one form the agents and wmanager-sign keep and
+// compare as text: another spelling of one address (the default port written out, a trailing dot, IPv6 not in its
+// short form) or a host that isn't a name is refused, and every address taken is Normalize's own.
+func TestStateServer(t *testing.T) {
+	c := newCompany(t)
+	parse := func(server string) error {
+		s := state(t, c, 1)
+		s.Server = server
+		_, err := verify.ParseState(marshal(t, s))
+		return err
+	}
+	for _, good := range []string{"https://wm.example.com", "https://wm.example.com:8443", "https://192.0.2.7",
+		"https://192.0.2.7:8443", "https://[::1]", "https://[2001:db8::7]:8443", "https://wm-1.example.com"} {
+		if err := parse(good); err != nil {
+			t.Errorf("%s refused: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"https://wm.example.com:443", "https://wm.example.com.", "https://[0:0:0:0:0:0:0:1]",
+		"https://[2001:DB8::7]", "https://[::ffff:192.0.2.7]", "https://[::ffff:c000:207]", "https://[fe80::1%25eth0]",
+		"https://wm_example.com",
+		"https://-wm.example.com", "https://wm..example.com", "https://0x7f.1", "https://10.1", "https://192.0.2.07",
+		"https://WM.example.com", "https://wm.example.com/", "https://user@wm.example.com", "https://wm.example.com:08443",
+		"https://wm.example.com:0", "http://wm.example.com", "wm.example.com", " https://wm.example.com", ""} {
+		if err := parse(bad); !errors.Is(err, verify.ErrStatement) {
+			t.Errorf("%q taken: %v", bad, err)
+		}
+	}
+	// Every address a state takes is Normalize's own, of hosts and ports spelled many ways
+	for _, host := range []string{"wm.example.com", "WM.Example.COM", "wm.example.com.", "192.0.2.7", "192.0.2.07", "[::1]",
+		"[0::1]", "[2001:DB8::7]", "[::ffff:192.0.2.7]", "[::ffff:c000:207]", "0x7f.1", "wm_x.com", "xn--bcher-kva.example"} {
+		for _, port := range []string{"", ":443", ":8443", ":08443", ":0", ":65536"} {
+			for _, end := range []string{"", "/", "?", "#"} {
+				a := "https://" + host + port + end
+				if parse(a) == nil {
+					if n, err := serveraddr.Normalize(a); err != nil || n != a {
+						t.Errorf("%s taken, Normalize gives %q, %v", a, n, err)
+					}
+				}
+			}
+		}
+	}
+}
+
 // A computer's groups and version (decided 2026-11-29): a listed one gets the default groups then its own, an
 // unlisted one default_new's only.
 func TestViewOf(t *testing.T) {
@@ -341,28 +391,63 @@ func TestFilesOf(t *testing.T) {
 	}
 }
 
+// The state's level 6: a Chocolatey mirror's install script's SHA-256 (decided 2026-12-29), in either case; left out
+// when there is none, so a state without it is one an agent of level 5 takes, and written out empty refused (one
+// spelling).
+func TestInstallHashLevel(t *testing.T) {
+	if verify.StateLevel != verify.InstallHashLevel || verify.InstallHashLevel != 6 {
+		t.Fatal("the level")
+	}
+	c := newCompany(t)
+	plain := state(t, c, 1)
+	raw := string(marshal(t, plain))
+	if strings.Contains(raw, "chocolatey_install_sha256") {
+		t.Fatalf("a state without the SHA-256: %s", raw)
+	}
+	if p, err := verify.ParseState([]byte(raw)); err != nil || p.Settings.NeedsInstallHashLevel() {
+		t.Fatalf("a state without the SHA-256: %v", err)
+	}
+	for _, h := range []string{strings.Repeat("ab", 32), strings.Repeat("AB", 32)} {
+		s := state(t, c, 1)
+		s.Settings.ChocolateyInstallURL = "https://mirror.example.com/install.ps1"
+		s.Settings.ChocolateyInstallSHA256 = h
+		p, err := verify.ParseState(marshal(t, s))
+		if err != nil || !p.Settings.NeedsInstallHashLevel() || p.Settings.ChocolateyInstallSHA256 != h {
+			t.Fatalf("%s: %v", h, err)
+		}
+	}
+	empty := strings.Replace(raw, `"rustdesk_server":""`, `"rustdesk_server":"","chocolatey_install_sha256":""`, 1)
+	if empty == raw {
+		t.Fatal("no rustdesk_server to write it after")
+	}
+	if _, err := verify.ParseState([]byte(empty)); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("an empty SHA-256 written out: %v", err)
+	}
+}
+
 // Each setting at fault is named, with the value at fault where there is one, for the panel to say which.
 func TestSettingsErrors(t *testing.T) {
 	cases := map[string]struct {
 		edit  func(s *verify.Settings)
 		value string
 	}{
-		"update_days":            {func(s *verify.Settings) { s.UpdateDays = []string{"Monday", "Monday"} }, "Monday"},
-		"update_time":            {func(s *verify.Settings) { s.UpdateTime = "24:00" }, ""},
-		"chocolatey_install_url": {func(s *verify.Settings) { s.ChocolateyInstallURL = "http://x" }, ""},
-		"chocolatey_sources":     {func(s *verify.Settings) { s.ChocolateySources = make([]verify.ChocolateySource, 21) }, ""},
-		"source_name":            {func(s *verify.Settings) { s.ChocolateySources[0].Name = "a b" }, "a b"},
-		"source_url":             {func(s *verify.Settings) { s.ChocolateySources[0].URL = "ftp://x" }, "chocolatey"},
-		"source_priority":        {func(s *verify.Settings) { s.ChocolateySources[0].Priority = 1001 }, "chocolatey"},
-		"source_user":            {func(s *verify.Settings) { s.ChocolateySources[0].User = " me" }, "chocolatey"},
-		"source_password_secret": {func(s *verify.Settings) { s.ChocolateySources[0].PasswordSecret = "Missing" }, "chocolatey"},
-		"running_process_map":    {func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"a/b"} }, "vlc"},
-		"remove_appx":            {func(s *verify.Settings) { s.RemoveAppx = append(s.RemoveAppx, "a b") }, "a b"},
-		"default_browser":        {func(s *verify.Settings) { s.DefaultBrowser.Name = "A & B" }, ""},
-		"admin_account":          {func(s *verify.Settings) { s.AdminAccount = "admin." }, ""},
-		"log_retention_days":     {func(s *verify.Settings) { s.LogRetentionDays = 0 }, ""},
-		"script_timeout_minutes": {func(s *verify.Settings) { s.ScriptTimeoutMinutes = 1441 }, ""},
-		"job_timeout_minutes":    {func(s *verify.Settings) { s.JobTimeoutMinutes = 0 }, ""},
+		"update_days":               {func(s *verify.Settings) { s.UpdateDays = []string{"Monday", "Monday"} }, "Monday"},
+		"update_time":               {func(s *verify.Settings) { s.UpdateTime = "24:00" }, ""},
+		"chocolatey_install_url":    {func(s *verify.Settings) { s.ChocolateyInstallURL = "http://x" }, ""},
+		"chocolatey_install_sha256": {func(s *verify.Settings) { s.ChocolateyInstallSHA256 = "abc" }, ""},
+		"chocolatey_sources":        {func(s *verify.Settings) { s.ChocolateySources = make([]verify.ChocolateySource, 21) }, ""},
+		"source_name":               {func(s *verify.Settings) { s.ChocolateySources[0].Name = "a b" }, "a b"},
+		"source_url":                {func(s *verify.Settings) { s.ChocolateySources[0].URL = "ftp://x" }, "chocolatey"},
+		"source_priority":           {func(s *verify.Settings) { s.ChocolateySources[0].Priority = 1001 }, "chocolatey"},
+		"source_user":               {func(s *verify.Settings) { s.ChocolateySources[0].User = " me" }, "chocolatey"},
+		"source_password_secret":    {func(s *verify.Settings) { s.ChocolateySources[0].PasswordSecret = "Missing" }, "chocolatey"},
+		"running_process_map":       {func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"a/b"} }, "vlc"},
+		"remove_appx":               {func(s *verify.Settings) { s.RemoveAppx = append(s.RemoveAppx, "a b") }, "a b"},
+		"default_browser":           {func(s *verify.Settings) { s.DefaultBrowser.Name = "A & B" }, ""},
+		"admin_account":             {func(s *verify.Settings) { s.AdminAccount = "admin." }, ""},
+		"log_retention_days":        {func(s *verify.Settings) { s.LogRetentionDays = 0 }, ""},
+		"script_timeout_minutes":    {func(s *verify.Settings) { s.ScriptTimeoutMinutes = 1441 }, ""},
+		"job_timeout_minutes":       {func(s *verify.Settings) { s.JobTimeoutMinutes = 0 }, ""},
 	}
 	if len(cases) != len(verify.SettingFields) {
 		t.Fatalf("%d cases for %d fields", len(cases), len(verify.SettingFields))

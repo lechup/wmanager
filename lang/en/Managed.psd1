@@ -43,6 +43,7 @@
     'managed.retry_next_update'          = 'will retry at the next update'
     'managed.retry_after_hours'          = 'will retry in {0} h or after the script changes'
     'managed.script_timeout'             = '{0}: timed out ({1} min), stopped; {2}.'
+    'managed.output_reader_failed'       = 'The reader of the scripts'' output couldn''t be compiled ({0}): their output is read to its end, as before, so a script that leaves a program running gives none.'
     'managed.script_exit_code'           = '{0}: ended with exit code {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: done, a restart is needed.'
     'managed.script_done'                = '{0}: done.'

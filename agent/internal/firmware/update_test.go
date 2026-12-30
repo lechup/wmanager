@@ -3,7 +3,9 @@ package firmware
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestFileSigners(t *testing.T) {
@@ -50,8 +52,8 @@ func TestUnpackArgs(t *testing.T) {
 	// Lenovo's: its extract command, the folder put in
 	for extract, want := range map[string]string{
 		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`:                        `/VERYSILENT /DIR=` + dir + ` /EXTRACT="YES"`,
-		`GLUJ44US.EXE /verysilent /dir=%packagepath% /extract="YES"`:                        `/verysilent /DIR=` + dir + ` /extract="YES"`,
-		`"gluj44us.exe" /VERYSILENT /DIR="%PACKAGEPATH%" /EXTRACT=YES`:                      `/VERYSILENT /DIR=` + dir + ` /EXTRACT=YES`,
+		`GLUJ44US.EXE /verysilent /dir=%packagepath% /extract="YES"`:                        `/VERYSILENT /DIR=` + dir + ` /EXTRACT="YES"`,
+		`"gluj44us.exe" /VERYSILENT /DIR="%PACKAGEPATH%" /EXTRACT=YES`:                      `/VERYSILENT /DIR=` + dir + ` /EXTRACT="YES"`,
 		`  gluj44us.exe  /EXTRACT="YES"   /DIR=%PACKAGEPATH% /SUPPRESSMSGBOXES /NORESTART `: `/EXTRACT="YES" /DIR=` + dir + ` /SUPPRESSMSGBOXES /NORESTART`,
 		`other.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`:                           "",
 		`gluj44us.exe /VERYSILENT /EXTRACT="YES"`:                                           "",
@@ -65,6 +67,12 @@ func TestUnpackArgs(t *testing.T) {
 		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /DIR="../../../Windows/System32" /EXTRACT="YES"`: "",
 		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /DIR=%PACKAGEPATH% /EXTRACT="YES"`:               "",
 		`gluj44us.exe /LOADINF="/Users/Public/x.inf" /DIR=%PACKAGEPATH% /EXTRACT="YES"`:               "",
+		// The review of 2026-12-29: letters that are others' in upper case (ſ an S, ı an I)
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YEſ"`: "",
+		`gluj44us.exe /VERYSıLENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`: "",
+		`gluj44us.exe /DıR=%PACKAGEPATH% /EXTRACT="YES"`:             "",
+		// Longer than MaxCommand, its switches as they should be
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"` + strings.Repeat(" ", 5000): "",
 		``: "",
 	} {
 		args, ok, err := UnpackArgs(Lenovo, Update{Extract: extract}, "gluj44us.exe", dir)
@@ -130,10 +138,34 @@ func TestInstall(t *testing.T) {
 		`winuptp.exe -f=\\host\x.bin`:                    {},
 		`winuptp.exe -f=x\y.bin`:                         {},
 		``:                                               {},
+		// The review of 2026-12-29: the folder's places in any case, each put in once; letters that are others' in
+		// upper case (ı an I, ſ an S, each shorter there) refused, also before a place, where they made it loop
+		`winuptp.exe -f=%PackagePath%\x.bin -g=%PACKAGEPATH%`: {"winuptp.exe", "-f=" + dir + `\x.bin -g=` + dir},
+		`winuptp.exe -s %PACKAGEPATH%%PACKAGEPATH%`:           {"winuptp.exe", "-s " + dir + dir},
+		`x.exe -ſ`:        {},
+		`winuptp.exe -sı`: {},
+		"winuptp.exe " + strings.Repeat("ı", 13) + " -s -abcdefghijklmn %PACKAGEPATH%":            {},
+		"winuptp.exe " + strings.Repeat("ſ", 40) + " %PACKAGEPATH% -abcdefghijklmn %PACKAGEPATH%": {},
+		// Longer than MaxCommand: a program's name, its arguments
+		strings.Repeat("a", 5000) + ".exe /s":       {},
+		"winuptp.exe" + strings.Repeat(" -s", 1700): {},
 	} {
-		program, args, err := Install(install, dir)
-		if program != want[0] || args != want[1] || (err == nil) != (want[0] != "") {
-			t.Errorf("%q: %q %q, %v", install, program, args, err)
+		type result struct {
+			program, args string
+			err           error
+		}
+		done := make(chan result, 1)
+		go func() {
+			program, args, err := Install(install, dir)
+			done <- result{program, args, err}
+		}()
+		select {
+		case r := <-done:
+			if r.program != want[0] || r.args != want[1] || (r.err == nil) != (want[0] != "") {
+				t.Errorf("%q: %q %q, %v", install, r.program, r.args, r.err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%q: no end", install)
 		}
 	}
 }

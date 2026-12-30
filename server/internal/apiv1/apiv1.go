@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -36,6 +37,12 @@ const Prefix = "/api/v1/"
 // RatePerMinute is how many requests a token makes in a minute at most (decided 2026-12-09), counted by each server.
 const RatePerMinute = 600
 
+// FailsPerMinute is how many requests with a token the server doesn't know an address makes in a minute at most (an
+// IPv6 address's /64), and how many a token it knows but doesn't take makes: one ended or of a closed company, and one
+// from an address it may not come from (counted by that address: its client at the right one isn't held back). The
+// rest are refused before the database is asked, as the panel's sign-ins are.
+const FailsPerMinute = 30
+
 // Page sizes of the lists: DefaultLimit unless ?limit= asks for another, at most MaxLimit.
 const (
 	DefaultLimit = 100
@@ -55,7 +62,12 @@ type API struct {
 	Now func() time.Time
 
 	mu      sync.Mutex
-	windows map[string]window // a token's hash -> its requests in the current minute
+	windows map[string]window // a known token's hash -> its requests in the current minute
+	fails   map[string]window // a client's address -> its requests with a token not known, in the current minute
+	// refused: a known token's hash (and, for one from an address it may not come from, that address) -> its requests
+	// not taken in the current minute
+	refused map[string]window
+	swept   int64 // the minute the windows past were last dropped
 }
 
 type window struct {
@@ -154,25 +166,73 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 			fail(w, http.StatusForbidden, "the client's address isn't one")
 			return
 		}
+		unknown := func() {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="wmanager", error="invalid_token"`)
+			fail(w, http.StatusUnauthorized, apitokens.ErrUnknown.Error())
+		}
+		if len(secret) != apitokens.Length || !strings.HasPrefix(secret, apitokens.Prefix) { // no token's form: not counted
+			unknown()
+			return
+		}
 		now := a.now()
-		// The limit first, by the token given, so requests past it cost the database nothing
-		key := apitokens.Hash(secret)
-		if wait, ok := a.take(string(key[:]), now); !ok {
+		// The limits first, so requests past them cost the database nothing: the address's tokens not known, the
+		// token's not taken (anywhere, or from this address), the token's own (once known: a string that is no token
+		// never enters its windows)
+		from := addressKey(addr)
+		hash := apitokens.Hash(secret)
+		key := string(hash[:])
+		here := key + from // (the hash's length is fixed)
+		if wait, ok := a.mayTry(&a.fails, from, now); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			fail(w, http.StatusTooManyRequests, "more than "+strconv.Itoa(FailsPerMinute)+" requests a minute with a token not known, from this address")
+			return
+		}
+		for _, k := range []string{key, here} {
+			if wait, ok := a.mayTry(&a.refused, k, now); !ok {
+				msg := "more than " + strconv.Itoa(FailsPerMinute) + " requests a minute with this token not taken"
+				if k == here {
+					msg += ", from this address"
+				}
+				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+				fail(w, http.StatusTooManyRequests, msg)
+				return
+			}
+		}
+		if wait, ok := a.within(key, now); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			fail(w, http.StatusTooManyRequests, "more than "+strconv.Itoa(RatePerMinute)+" requests a minute")
 			return
 		}
 		tok, err := apitokens.Authenticate(r.Context(), a.Store, secret, addr, now)
+		// A token not known counts as the address's; one known but not taken as the token's (not the address's: a
+		// stale client behind a NAT holds back no other token there), from that address if it may not come from it:
+		// an ended or leaked one asks the database no more than FailsPerMinute times a minute (and doesn't use up the
+		// token's own requests, which its client at the right address makes)
 		switch {
-		case errors.Is(err, apitokens.ErrUnknown), errors.Is(err, apitokens.ErrEnded):
+		case errors.Is(err, apitokens.ErrUnknown):
+			a.failed(&a.fails, from, now)
+			unknown()
+			return
+		case errors.Is(err, apitokens.ErrEnded):
+			a.failed(&a.refused, key, now)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="wmanager", error="invalid_token"`)
 			fail(w, http.StatusUnauthorized, err.Error())
 			return
-		case errors.Is(err, apitokens.ErrAddress), errors.Is(err, apitokens.ErrClosed):
+		case errors.Is(err, apitokens.ErrAddress):
+			a.failed(&a.refused, here, now)
+			fail(w, http.StatusForbidden, err.Error())
+			return
+		case errors.Is(err, apitokens.ErrClosed):
+			a.failed(&a.refused, key, now)
 			fail(w, http.StatusForbidden, err.Error())
 			return
 		case err != nil:
 			a.internal(w, r, err)
+			return
+		}
+		if wait, ok := a.take(key, now); !ok { // (side by side, past the check above)
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			fail(w, http.StatusTooManyRequests, "more than "+strconv.Itoa(RatePerMinute)+" requests a minute")
 			return
 		}
 		if right != "" && (!tok.Has(right) || all && !tok.AllUnits) {
@@ -192,15 +252,12 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 	}
 }
 
-// take takes one of a token's requests of this minute (key: its hash): false, and how long to wait, when it has none
-// left.
+// take takes one of a known token's requests of this minute (key: its hash): false, and how long to wait, when it has
+// none left.
 func (a *API) take(id string, now time.Time) (time.Duration, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.windows == nil {
-		a.windows = map[string]window{}
-	}
-	m := now.Unix() / 60
+	m := a.sweep(now)
 	wd := a.windows[id]
 	if wd.minute != m {
 		wd = window{minute: m}
@@ -210,15 +267,67 @@ func (a *API) take(id string, now time.Time) (time.Duration, bool) {
 	}
 	wd.n++
 	a.windows[id] = wd
-	// The other tokens' windows past are dropped now and then
-	if len(a.windows) > 1000 {
-		for k, v := range a.windows {
-			if v.minute != m {
-				delete(a.windows, k)
-			}
-		}
+	return 0, true
+}
+
+// within says whether a token (key: its hash) has requests of this minute left, taking none; false, and how long to
+// wait, when it hasn't.
+func (a *API) within(id string, now time.Time) (time.Duration, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.sweep(now)
+	if wd := a.windows[id]; wd.minute == m && wd.n >= RatePerMinute {
+		return time.Unix((m+1)*60, 0).Sub(now), false
 	}
 	return 0, true
+}
+
+// mayTry says whether a request may try a token this minute: fewer than FailsPerMinute failed of those counted with
+// it (ws: a.fails by the address, a.refused by the token).
+func (a *API) mayTry(ws *map[string]window, key string, now time.Time) (time.Duration, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.sweep(now)
+	if wd := (*ws)[key]; wd.minute == m && wd.n >= FailsPerMinute {
+		return time.Unix((m+1)*60, 0).Sub(now), false
+	}
+	return 0, true
+}
+
+// failed counts a request whose token wasn't taken this minute (ws: a.fails by the address, a.refused by the token).
+func (a *API) failed(ws *map[string]window, key string, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.sweep(now)
+	wd := (*ws)[key]
+	if wd.minute != m {
+		wd = window{minute: m}
+	}
+	wd.n++
+	(*ws)[key] = wd
+}
+
+// sweep drops the windows of minutes past, once a minute, and gives this minute; under a.mu.
+func (a *API) sweep(now time.Time) int64 {
+	m := now.Unix() / 60
+	if a.windows == nil {
+		a.windows, a.fails, a.refused = map[string]window{}, map[string]window{}, map[string]window{}
+	}
+	if a.swept != m {
+		for _, ws := range []map[string]window{a.windows, a.fails, a.refused} {
+			maps.DeleteFunc(ws, func(_ string, w window) bool { return w.minute != m })
+		}
+		a.swept = m
+	}
+	return m
+}
+
+// addressKey is what an address's tries count under: an IPv4 address, an IPv6 address's /64 (one host's, often).
+func addressKey(addr netip.Addr) string {
+	if addr = addr.Unmap(); addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
 }
 
 // page is a list's cursor (the last key given, "" for the start) and size.

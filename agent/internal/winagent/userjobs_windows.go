@@ -81,7 +81,7 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	if err != nil {
 		return nil, fmt.Errorf("the person's environment: %w", err)
 	}
-	env = slices.DeleteFunc(env, func(kv string) bool { // the person's own can't stand in for the job's
+	env = slices.DeleteFunc(powerShellEnv(env), func(kv string) bool { // the person's own can't stand in for the job's
 		return strings.HasPrefix(strings.ToUpper(kv), "WMANAGER_")
 	})
 	env = append(env, "WMANAGER_JOB="+j.ID, "WMANAGER_COMPUTER="+os.Getenv("COMPUTERNAME"))
@@ -159,7 +159,7 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	select {
 	case <-ended:
 	case <-ctx.Done(): // its time limit, a stop, or the agent stopping: the script and what it started
-		exec.Command("taskkill.exe", "/PID", strconv.Itoa(int(pi.ProcessId)), "/T", "/F").Run()
+		exec.Command(taskkill(), "/PID", strconv.Itoa(int(pi.ProcessId)), "/T", "/F").Run()
 		select {
 		case <-ended:
 		case <-time.After(30 * time.Second):

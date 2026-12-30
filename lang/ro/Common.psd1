@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Răspundeți cu d sau n.'
     'common.unknown_language'     = 'Limbă necunoscută ''{0}''; se folosește {1}. Disponibile: {2}.'
     'common.timed_out'            = 'niciun rezultat după {0} s; așteptarea a fost oprită'
+    'common.lock_no_folder'       = 'Folderul wmanager-agent {0} lipsește sau nu este așa cum îl creează agentul (doar SYSTEM și administratorii): fără el nu rulează nimic din wmanager. Oprire.'
+    'common.lock_failed'          = 'Blocarea din folderul wmanager-agent nu a putut fi luată: {0}. Oprire.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)

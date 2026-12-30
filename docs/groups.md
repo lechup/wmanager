@@ -75,7 +75,10 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
   repeat: do a thing only when it isn't done yet. Exit code `0` = done, anything else is an error in the log
   (`logs\logon-YYYY-MM-DD.log`, and Loki with `job="logon"`); the next sign-in runs them again anyway. They see the
   user's own environment plus `WMANAGER_GROUP` and `WMANAGER_COMPUTER`, but not the group's folder (the verified copy
-  is private). For network drives the library has a ready one, see [Network drives](#network-drives).
+  is private). They work in a folder of that person's own, `C:\ProgramData\wmanager\state\user-work\<their SID>`,
+  which only they (with SYSTEM and the administrators) may change: never the folder their `TEMP` names, which they
+  set themselves (a path to another computer would make this one sign in there with its own account). For network
+  drives the library has a ready one, see [Network drives](#network-drives).
 - **Startup scripts:** `groups/<group>/startup/*.ps1` run as SYSTEM at every start of the computer, before anyone signs
   in as a rule: for what has to be in place from the start (a service setting, a cleanup, a check). The
   `wmanager-Startup` task starts a minute after the computer does, also after a Fast Startup "Shut down" (the Windows
@@ -107,15 +110,17 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
   scripts they run hidden, each at most `script_timeout_minutes`, from checked copies, with `WMANAGER_GROUP`,
   `WMANAGER_COMPUTER` and the secrets they name; exit code `0` or `3010` = done (no restart is made for an event),
   anything else is an error in the log (`logs\events-YYYY-MM-DD.log`, and Loki with `job="events"`).
-- **For both scripts and jobs:** the working folder is the system TEMP. Use `$PSScriptRoot` or `WMANAGER_GROUP_DIR`
-  (the group's folder) for the group's files; other variables: `WMANAGER_GROUP`, `WMANAGER_COMPUTER`,
-  `WMANAGER_SCRIPT` (its path in the state, e.g. `groups/office/scripts/10-wifi-office.ps1`, v1.1),
-  `WMANAGER_COMPUTER_NAME` (the computer's name in the state, as the panel lists it: `WMANAGER_COMPUTER` is Windows'
-  own, cut to 15 characters; v1.1) and
-  `WMANAGER_JOB` for jobs. The group folders are replaced with every new state, so don't run programs or services
-  from them: copy what has to stay (e.g. an agent) elsewhere first. The panel saves scripts as UTF-8 with BOM (5.1
-  garbles letters outside ASCII otherwise). A file that isn't text (an installer, a driver) is added with
-  [`wmanager-sign add-file`](sign.md#files-from-your-own-disk).
+- **For both scripts and jobs:** run as SYSTEM (startup and event scripts too), they work in a folder of wmanager's
+  own, `C:\ProgramData\wmanager\state\script-work`, which only SYSTEM and the administrators may open: not the
+  system TEMP, where any user may put a program that `cmd`, or a program started by a bare name, would find there
+  first. It isn't emptied: a script that writes files there removes them itself. Use `$PSScriptRoot` or
+  `WMANAGER_GROUP_DIR` (the group's folder) for the group's files; other variables: `WMANAGER_GROUP`,
+  `WMANAGER_COMPUTER`, `WMANAGER_SCRIPT` (its path in the state, e.g. `groups/office/scripts/10-wifi-office.ps1`,
+  v1.1), `WMANAGER_COMPUTER_NAME` (the computer's name in the state, as the panel lists it: `WMANAGER_COMPUTER` is
+  Windows' own, cut to 15 characters; v1.1) and `WMANAGER_JOB` for jobs. The group folders are replaced with every
+  new state, so don't run programs or services from them: copy what has to stay (e.g. an agent) elsewhere first. The
+  panel saves scripts as UTF-8 with BOM (5.1 garbles letters outside ASCII otherwise). A file that isn't text (an
+  installer, a driver) is added with [`wmanager-sign add-file`](sign.md#files-from-your-own-disk).
 - **As the user:** a script or job runs as SYSTEM unless it says otherwise, see
   [Scripts and jobs as the user](#scripts-and-jobs-as-the-user).
 
@@ -137,9 +142,10 @@ runs in the session of each person signed in when its run comes, as that person 
 
 Nobody signed in: it waits. After a sign-in, `wmanager-Logon` starts `wmanager-Jobs`, so a person who signs in gets
 what is due for them within a minute. It runs from a copy checked against the state, without `WMANAGER_GROUP_DIR`
-(the verified copy is private); the log names the person (`groups/office/scripts/10-outlook.ps1 (anna): done.`). The
-line takes `user` or `system`; it doesn't belong in a sign-in script, which always runs as the user, nor in a startup
-script, which always runs as SYSTEM. The panel shows what runs as each person.
+(the verified copy is private), in the person's own working folder as a sign-in script does; the log names the person
+(`groups/office/scripts/10-outlook.ps1 (anna): done.`). The line takes `user` or `system`; it doesn't belong in a
+sign-in script, which always runs as the user, nor in a startup script, which always runs as SYSTEM. The panel shows
+what runs as each person.
 
 ### Secrets for scripts
 

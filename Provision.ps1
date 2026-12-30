@@ -148,11 +148,16 @@ try {
 }
 
 $lock = Enter-WmLock
-if (-not $lock) {
+if (-not $lock -and $script:WmLockProblem -eq 'held') {
     Write-Host (Get-WmText 'provision.lock_wait') -ForegroundColor Yellow
     $lock = Enter-WmLock -WaitSeconds 600
 }
-if (-not $lock) { Write-Host (Get-WmText 'provision.lock_busy') -ForegroundColor Red; exit 3 }
+if (-not $lock) {
+    # Another run still under way: busy (3); no agent's folder as the agent makes it, or the lock not opened: said so (2)
+    Write-Host (Get-WmLockText 'provision.lock_busy') -ForegroundColor Red
+    if ($script:WmLockProblem -eq 'held') { exit 3 }
+    exit 2
+}
 
 try {
     Initialize-WmRoot

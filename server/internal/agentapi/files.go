@@ -14,9 +14,9 @@ import (
 // MaxFileSends is how many parts of actions' files the server takes at once (each up to MaxActionFilePart in memory).
 const MaxFileSends = 2
 
-// fileSlot takes one of the server's MaxFileSends places for a part, before its body is read.
-func (a *API) fileSlot(h http.HandlerFunc) http.HandlerFunc {
-	return a.slot(&a.fileSends, MaxFileSends, "the server is taking other files: give it again later", h)
+// filePlace is the server's MaxFileSends places for a part, taken before its body is read.
+func (a *API) filePlace() place {
+	return place{"file parts", &a.fileSends, MaxFileSends, "the server is taking other files: give it again later"}
 }
 
 func (a *API) fileFail(w http.ResponseWriter, r *http.Request, err error) {

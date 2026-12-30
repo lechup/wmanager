@@ -33,7 +33,7 @@ type SettingsPage struct {
 // settingsForm is the settings as the form has them: text, so that what was typed is shown again as it was.
 type settingsForm struct {
 	Days                                         map[string]bool
-	Time, InstallURL                             string
+	Time, InstallURL, InstallSHA256              string
 	Sources                                      []sourceForm
 	SkipRunning                                  bool
 	Processes                                    string // a line per package: "package: process, process"
@@ -63,7 +63,7 @@ const maxSources = 40
 
 func formOf(st verify.Settings) settingsForm {
 	f := settingsForm{Days: map[string]bool{}, Time: st.UpdateTime, InstallURL: st.ChocolateyInstallURL,
-		SkipRunning: st.SkipRunningPackages, RerunDebloat: st.RerunDebloat, RemoveApps: st.Debloat.RemoveApps,
+		InstallSHA256: st.ChocolateyInstallSHA256, SkipRunning: st.SkipRunningPackages, RerunDebloat: st.RerunDebloat, RemoveApps: st.Debloat.RemoveApps,
 		OneDrive: st.Debloat.OneDrive, Policies: st.Debloat.Policies, Edge: st.Debloat.Edge, Privacy: st.Privacy,
 		RemoveAppx: strings.Join(st.RemoveAppx, "\n"), BrowserPackage: st.DefaultBrowser.Package,
 		BrowserName: st.DefaultBrowser.Name, BrowserProgID: st.DefaultBrowser.ProgID, AdminAccount: st.AdminAccount, RustDesk: st.RustDeskServer,
@@ -88,8 +88,8 @@ func formOf(st verify.Settings) settingsForm {
 func readSettingsForm(r *http.Request) settingsForm {
 	v := func(name string) string { return r.PostFormValue(name) }
 	on := func(name string) bool { return r.PostFormValue(name) == "1" }
-	f := settingsForm{Days: map[string]bool{}, Time: v("time"), InstallURL: v("install_url"), SkipRunning: on("skip_running"),
-		Processes: v("processes"), RerunDebloat: on("rerun_debloat"), RemoveApps: on("remove_apps"),
+	f := settingsForm{Days: map[string]bool{}, Time: v("time"), InstallURL: v("install_url"), InstallSHA256: v("install_sha256"),
+		SkipRunning: on("skip_running"), Processes: v("processes"), RerunDebloat: on("rerun_debloat"), RemoveApps: on("remove_apps"),
 		OneDrive: on("onedrive"), Policies: on("policies"), Edge: on("edge"), Privacy: on("privacy"),
 		RemoveAppx: v("remove_appx"), BrowserPackage: v("browser_package"), BrowserName: v("browser_name"),
 		BrowserProgID: v("browser_progid"), AdminAccount: v("admin_account"), RustDesk: v("rustdesk_server"), LogDays: v("log_days"),
@@ -119,8 +119,9 @@ func readSettingsForm(r *http.Request) settingsForm {
 // processes); the rest is verify.CheckSettings' to say.
 func (f settingsForm) settings() (verify.Settings, *verify.SettingsError) {
 	st := verify.Settings{UpdateDays: []string{}, UpdateTime: strings.TrimSpace(f.Time),
-		ChocolateyInstallURL: strings.TrimSpace(f.InstallURL), ChocolateySources: []verify.ChocolateySource{},
-		SkipRunningPackages: f.SkipRunning, RunningProcessMap: map[string][]string{}, RerunDebloat: f.RerunDebloat,
+		ChocolateyInstallURL: strings.TrimSpace(f.InstallURL), ChocolateyInstallSHA256: strings.TrimSpace(f.InstallSHA256),
+		ChocolateySources: []verify.ChocolateySource{}, SkipRunningPackages: f.SkipRunning,
+		RunningProcessMap: map[string][]string{}, RerunDebloat: f.RerunDebloat,
 		Debloat: verify.Debloat{RemoveApps: f.RemoveApps, OneDrive: f.OneDrive, Policies: f.Policies, Edge: f.Edge},
 		Privacy: f.Privacy, RemoveAppx: []string{}, AdminAccount: strings.TrimSpace(f.AdminAccount),
 		RustDeskServer: strings.TrimSpace(f.RustDesk),
@@ -254,6 +255,22 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, ses auth.S
 			return
 		} else if used {
 			show(settingsFlash(&verify.SettingsError{Field: "admin_account_employee", Value: st.AdminAccount}))
+			return
+		}
+	}
+	// A Chocolatey install script's SHA-256 only once every computer's agent takes a state with it (level 6): one
+	// before would refuse the state. One the draft has already is kept.
+	if st.NeedsInstallHashLevel() {
+		c, ok := s.adminCompany(w, r, ses)
+		if !ok {
+			return
+		}
+		n, ok := s.nextOf(w, r, ses, c)
+		if !ok {
+			return
+		}
+		if n.OldInstallHash > 0 && n.Draft.Settings.ChocolateyInstallSHA256 != st.ChocolateyInstallSHA256 {
+			show(&Flash{Key: "settings.installsha256.refused", Status: http.StatusConflict})
 			return
 		}
 	}
