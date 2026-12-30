@@ -1,6 +1,7 @@
 package winagent
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,6 +76,31 @@ func TestActivitySessions(t *testing.T) {
 	}
 	if employee != "" {
 		t.Fatalf("this account taken for an employee's: %s", employee)
+	}
+}
+
+// Closing the service's end of a helper's pipe ends a read waiting on it, though another process holds the other end
+// (an employee may hand it on): the service's stop doesn't wait on it
+func TestActivityPipeClosed(t *testing.T) {
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pw.Close() // held open all along
+	done := make(chan error, 1)
+	go func() {
+		_, err := bufio.NewReader(pr).ReadSlice('\n')
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	pr.Close()
+	select {
+	case err := <-done:
+		if !isPipeEnd(err) {
+			t.Fatalf("the read ended with %v, not as at the pipe's end", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read waits on")
 	}
 }
 

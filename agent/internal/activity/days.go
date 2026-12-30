@@ -296,6 +296,13 @@ func (g *Gatherer) Dirty() []string {
 	return dates
 }
 
+// MarkDirty marks a date to be kept again (its keeping failed).
+func (g *Gatherer) MarkDirty(date string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.dirty[date] = true
+}
+
 // Forget drops the sums of the dates before date (sent, or past the days kept).
 func (g *Gatherer) Forget(before string) {
 	g.mu.Lock()

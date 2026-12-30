@@ -38,8 +38,14 @@ type Activity struct {
 	today string
 	kick  chan struct{}
 	mu    sync.Mutex
-	procs map[uint64]windows.Handle // the helpers running, by their start's Gen
+	procs map[uint64]helperProc // the helpers running, by their start's Gen
 	wg    sync.WaitGroup
+}
+
+// helperProc is a helper running: its process, and its pipe's end the service reads.
+type helperProc struct {
+	proc windows.Handle
+	out  *os.File
 }
 
 // sessionCues are Windows' notices of the sessions (a sign-in or out, a lock, a connection): a cue to read the
@@ -68,7 +74,7 @@ func (a *Activity) Run(ctx context.Context) error {
 	a.g = activity.NewGatherer(time.Local)
 	a.ss = activity.NewSessions(a.g)
 	a.kick = make(chan struct{}, 1)
-	a.procs = map[uint64]windows.Handle{}
+	a.procs = map[uint64]helperProc{}
 	a.daily()
 	dates, err := a.store.Dates()
 	if err != nil {
@@ -124,6 +130,7 @@ func (a *Activity) save() {
 	for _, date := range a.g.Dirty() {
 		if err := a.store.Save(date, a.g.Days(date)); err != nil {
 			a.Log.Warn("the activity: a day not kept", "date", date, "err", err)
+			a.g.MarkDirty(date) // kept at the next minute
 		}
 	}
 }
@@ -134,8 +141,25 @@ func (a *Activity) look() {
 		a.Log.Warn("the activity: the sessions not read", "err", err)
 		return
 	}
-	for _, st := range a.ss.Look(time.Now(), list) {
+	now := time.Now()
+	starts := a.ss.Look(now, list)
+	for _, st := range a.ss.Stalled(now) {
+		a.Log.Warn("the activity: the helper gave no sample for a while: ended", "session", st.ID)
+		a.end(st.Gen, 1)
+	}
+	for _, st := range starts {
 		a.start(st)
+	}
+}
+
+// end ends a helper, and closes its pipe's end: a pipe whose other end the helper handed to another process of its
+// account would keep the reading on (closing it cancels the read).
+func (a *Activity) end(gen uint64, code uint32) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p, ok := a.procs[gen]; ok {
+		windows.TerminateProcess(p.proc, code)
+		p.out.Close()
 	}
 }
 
@@ -155,7 +179,8 @@ func (a *Activity) kickAfter(wait time.Duration) {
 func (a *Activity) endAll() {
 	a.mu.Lock()
 	for _, p := range a.procs {
-		windows.TerminateProcess(p, 0)
+		windows.TerminateProcess(p.proc, 0)
+		p.out.Close()
 	}
 	a.mu.Unlock()
 	a.wg.Wait()
@@ -233,7 +258,7 @@ func (a *Activity) start(st activity.Start) {
 	}
 	windows.CloseHandle(pi.Thread)
 	a.mu.Lock()
-	a.procs[st.Gen] = pi.Process
+	a.procs[st.Gen] = helperProc{pi.Process, pr}
 	a.mu.Unlock()
 	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pi.ProcessId)
 	a.wg.Add(1)
@@ -246,19 +271,20 @@ func (a *Activity) read(st activity.Start, pr *os.File, proc windows.Handle) {
 	r := bufio.NewReaderSize(pr, activity.MaxLine+2)
 	for {
 		line, err := r.ReadSlice('\n')
-		if errors.Is(err, bufio.ErrBufferFull) {
+		switch {
+		case errors.Is(err, bufio.ErrBufferFull):
 			err = fmt.Errorf("a line over %d bytes", activity.MaxLine)
-		}
-		if err == nil {
+		case err != nil: // the helper's end, or the service's (end, endAll)
+		default:
 			line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
 			err = a.ss.Line(st, line, time.Now(), sessionLocked(st.ID))
-			if err == nil {
-				continue
-			}
 		}
-		if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
+		if err == nil {
+			continue
+		}
+		if !isPipeEnd(err) { // a line it may not give
 			a.Log.Warn("the activity: the helper ended by the service", "session", st.ID, "err", err)
-			windows.TerminateProcess(proc, 1)
+			a.end(st.Gen, 1)
 		}
 		break
 	}
@@ -276,6 +302,12 @@ func (a *Activity) read(st activity.Start, pr *os.File, proc windows.Handle) {
 	a.Log.Info("the activity: a helper ended", "session", st.ID, "exit", fmt.Sprintf("%#x", code), "again in",
 		wait.String())
 	a.kickAfter(wait)
+}
+
+// isPipeEnd is a read's end at the pipe's: the helper ended, or the service closed its end.
+func isPipeEnd(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) || errors.Is(err, windows.ERROR_OPERATION_ABORTED) ||
+		errors.Is(err, windows.ERROR_BROKEN_PIPE)
 }
 
 var procWTSQuerySessionInformationW = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSQuerySessionInformationW")
@@ -339,7 +371,7 @@ func readSessions() ([]activity.Session, error) {
 			continue
 		}
 		list = append(list, activity.Session{ID: s.SessionID, Logon: si.logon, Active: s.State == windows.WTSActive,
-			Employee: employee, Profile: profile})
+			Locked: si.locked, Employee: employee, Profile: profile})
 	}
 	return list, nil
 }

@@ -310,6 +310,10 @@ func TestDirty(t *testing.T) {
 	if d := g.Dirty(); len(d) != 0 {
 		t.Fatalf("again: %v", d)
 	}
+	g.MarkDirty("2027-02-28") // its keeping failed
+	if d := fmt.Sprint(g.Dirty()); d != "[2027-02-28]" {
+		t.Fatalf("marked again: %s", d)
+	}
 }
 
 // The samples stop a while before a sign-out ends the helper: that stretch isn't counted; a helper that ends otherwise
@@ -334,5 +338,82 @@ func TestSessionsSignOutStretch(t *testing.T) {
 		if d := dayOf(t, g, "2027-03-01", emp); d.NotGathered != c.want || d.ActiveMs != 10000 {
 			t.Fatalf("%#x: %+v", c.code, d)
 		}
+	}
+}
+
+// A session still signed in long after its helper ended with the sign-out's code isn't being closed: an employee
+// ended the helper so, or a start failed in a session that goes on. Its helper starts again, and the time since its
+// end counts as not gathered.
+func TestSessionsNotClosingAfterAll(t *testing.T) {
+	for _, code := range []uint32{ExitSignedOut, ExitClosing} {
+		g := NewGatherer(time.UTC)
+		ss := NewSessions(g)
+		at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+		list := []Session{{ID: 1, Logon: 10, Active: true, Employee: emp}}
+		st := ss.Look(at, list)[0]
+		ss.Ended(st, code, at.Add(time.Second))
+		var again []Start
+		for i := 1; i <= 7 && len(again) == 0; i++ {
+			now := at.Add(time.Duration(i) * LookEvery)
+			if again = ss.Look(now, list); len(again) != 0 && now.Sub(at.Add(time.Second)) <= CloseGrace {
+				t.Fatalf("%#x: started again %s after its end", code, now.Sub(at))
+			}
+		}
+		if len(again) != 1 {
+			t.Fatalf("%#x: not started again in a session that goes on", code)
+		}
+		if d := dayOf(t, g, "2027-03-01", emp); d.NotGathered != 209000 {
+			t.Fatalf("%#x: %+v", code, d)
+		}
+	}
+}
+
+// A helper that gives no samples for QuietLong in a connected, unlocked session is to be ended (then started again);
+// in a locked or disconnected one it is left (a computer in Modern Standby suspends it)
+func TestSessionsStalled(t *testing.T) {
+	g := NewGatherer(time.UTC)
+	ss := NewSessions(g)
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	list := []Session{{ID: 1, Logon: 10, Active: true, Employee: emp}}
+	st := ss.Look(at, list)[0]
+	if err := ss.Line(st, line(t, notepad), at.Add(time.Second), false); err != nil {
+		t.Fatal(err)
+	}
+	if s := ss.Stalled(at.Add(time.Second + QuietLong)); len(s) != 0 {
+		t.Fatalf("stalled at QuietLong: %+v", s)
+	}
+	if s := ss.Stalled(at.Add(2*time.Second + QuietLong)); len(s) != 1 || s[0].Gen != st.Gen {
+		t.Fatalf("not stalled: %+v", s)
+	}
+	list[0].Locked = true
+	ss.Look(at.Add(2*QuietLong), list)
+	if s := ss.Stalled(at.Add(2 * QuietLong)); len(s) != 0 {
+		t.Fatalf("stalled while locked: %+v", s)
+	}
+}
+
+// A locked session's time, or one whose lock isn't known, doesn't count as not gathered: none of it could count
+// active
+func TestSessionsLockedNotGathered(t *testing.T) {
+	g := NewGatherer(time.UTC)
+	ss := NewSessions(g)
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	list := []Session{{ID: 1, Logon: 10, Active: true, Locked: true, Employee: emp}}
+	st := ss.Look(at, list)[0]
+	ss.Ended(st, 1, at)
+	for i := 1; i <= 10; i++ {
+		ss.Look(at.Add(time.Duration(i)*LookEvery), list) // its helper started again and ended at once, each time
+		for _, s := range ss.Running() {
+			ss.Ended(s, 1, at.Add(time.Duration(i)*LookEvery))
+		}
+	}
+	if d := dayOf(t, g, "2027-03-01", emp); d.NotGathered != 0 {
+		t.Fatalf("locked: %+v", d)
+	}
+	list[0].Locked = false
+	ss.Look(at.Add(11*LookEvery), list)
+	ss.Look(at.Add(12*LookEvery), list)
+	if d := dayOf(t, g, "2027-03-01", emp); d.NotGathered != 30000 {
+		t.Fatalf("unlocked: %+v", d)
 	}
 }

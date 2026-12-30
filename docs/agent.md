@@ -1655,17 +1655,21 @@ notice's own data ([trial 53](trials.md#trial-53-a-helper-in-each-session-v15-s1
   `CreateProcessAsUser` on `winsta0\default`, below normal priority), its output a pipe that only it gets (a handle
   list), from the agent's own program under Program Files, which the users may run and not change. It ends when its
   pipe is gone (the service stopped), at the next sample. One that ends with the sign-out's code (`0x40010004`), or
-  started into a session being closed (`0xC0000142`), isn't started into that session again; one that ends otherwise
-  is started again after 5 seconds, twice as long each time up to 5 minutes, from 5 seconds again after it ran 10
-  minutes. One whose line isn't a sample's shape, is longer than 4096 bytes, or comes more than 20 times a minute is
-  ended by the service, and started again so.
+  started into a session being closed (`0xC0000142`), isn't started into that session again while it is being closed:
+  one still signed in 3 minutes later wasn't (the employee may end the helper with that code), and its helper is
+  started again, the time since its end counted as not gathered. One that ends otherwise is started again after 5
+  seconds, twice as long each time up to 5 minutes, from 5 seconds again after it ran 10 minutes. The service ends
+  one whose line isn't a sample's shape, is longer than 4096 bytes, or comes more than 20 times a minute, and one
+  that gives no sample for a minute in a connected, unlocked session (hung, or its samples kept back), closing its
+  end of the pipe too (another process of the account may hold the other end); each is started again so.
 - **The samples:** each line is taken with the time it came and the session's lock read by the service, at most one
   per 5 seconds ([The helper is the employee's own](v1.5.md#the-helper-is-the-employees-own)); a program's path in the
   account's profile is written `%USERPROFILE%`.
 - **Not gathered:** the time of an employee's connected session without a helper, or whose helper gives no samples
   for more than a minute, counts as not gathered; a shorter stretch is counted when it ends, at the helper's next
   sample or at its end, unless the sign-out's (a sign-out stops the samples a while before Windows ends the helper).
-  A disconnected session's time isn't counted, nor a stretch over a sleep (two looks more than 90 seconds apart).
+  A disconnected or locked session's time isn't counted (none of it could count active; a computer in Modern Standby
+  suspends the helper, its service running on), nor a stretch over a sleep (two looks more than 90 seconds apart).
 - **Kept:** the dates changed each minute and at the service's stop, in `activity\` in the agent's folder
   (`activity-<date>.json`, written whole and renamed into place), 14 days; taken back when the service starts.
 
@@ -1675,14 +1679,15 @@ stateDiagram-v2
     Started --> Gathering: a sample
     Gathering --> Quiet: no sample for 10 s
     Quiet --> Gathering: a sample (the stretch counted not gathered)
-    Quiet --> Waiting: no sample for a minute (counted not gathered)
+    Quiet --> Stalled: no sample for a minute (counted not gathered)
     Gathering --> Ended: the helper ends
     Quiet --> Ended: the helper ends
-    Waiting --> Ended: the helper ends
+    Stalled --> Ended: the service ends it
     Ended --> Closing: the sign-out's code (nothing counted)
     Ended --> Backoff: another code (the quiet stretch counted)
     Backoff --> Started: after 5 s, twice as long each time, at most 5 min
     Closing --> [*]: the session is gone
+    Closing --> Started: still signed in 3 min later (counted not gathered)
 ```
 
 ## What the agent keeps

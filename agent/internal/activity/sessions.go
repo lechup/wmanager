@@ -36,6 +36,12 @@ const (
 // end when it isn't the sign-out's.
 const QuietLong = 2 * LookEvery
 
+// CloseGrace is how long a session whose helper ended as at a sign-out may stay signed in before the service takes
+// it for one that goes on (an employee's own end of the helper with the sign-out's code, a start that failed in a
+// session not being closed): its helper is started again, and the time since its end counted as not gathered. Trial
+// 66's sign-out took 23 seconds.
+const CloseGrace = 3 * time.Minute
+
 // MaxLines is the most lines a helper may write in a minute: 12 at its pace, a few more for its timer's drift. Past
 // them the service ends it (it starts again after its wait).
 const MaxLines = 20
@@ -48,6 +54,9 @@ type Session struct {
 	// Active is a session connected and signed in (WTSActive): a disconnected one gets no helper started, and its time
 	// isn't counted as not gathered
 	Active bool
+	// Locked is a session locked, or whose lock isn't known: none of its time counts as not gathered, as none could
+	// count active (a computer in Modern Standby keeps its services running, its programs suspended)
+	Locked bool
 	// Employee is the employee's id from the account's mark; a session of another account isn't kept
 	Employee string
 	// Profile is the account's profile folder, written %USERPROFILE% in the programs' paths
@@ -68,7 +77,8 @@ type tracked struct {
 	Session
 	gen       uint64
 	running   bool
-	closing   bool      // its helper ended with it: never started into it again
+	closing   bool // its helper ended as at a sign-out: not started into it again, unless it goes on
+	closingAt time.Time
 	started   time.Time // its helper's start
 	last      time.Time // the helper's last sample taken; zero: none since it started, or since a quiet stretch counted
 	accounted time.Time // the end of the time counted for it, gathered or not
@@ -115,7 +125,10 @@ func (ss *Sessions) Look(now time.Time, list []Session) []Start {
 			ss.s[s.ID] = &tracked{Session: s, accounted: now}
 			continue
 		}
-		t.Active, t.Profile = s.Active, s.Profile
+		if !t.Active && s.Active || t.Locked && !s.Locked { // connected or unlocked since the last look: counted from now
+			t.accounted = now
+		}
+		t.Active, t.Locked, t.Profile = s.Active, s.Locked, s.Profile
 	}
 	for id := range ss.s {
 		if !seen[id] {
@@ -125,9 +138,13 @@ func (ss *Sessions) Look(now time.Time, list []Session) []Start {
 	}
 	var starts []Start
 	for _, t := range ss.s {
+		if t.closing && t.Active && now.Sub(t.closingAt) > CloseGrace { // not a sign-out: its time since counted below
+			t.closing = false
+		}
 		switch {
-		case !t.Active || t.closing: // disconnected, or signing out
+		case !t.Active || t.Locked: // disconnected, or locked: no time of it could count active
 			t.accounted = now
+		case t.closing: // signing out
 		case t.running && now.Sub(later(t.last, t.started)) <= 2*Step: // gathering, or its helper just started
 		case t.running && now.Sub(t.accounted) <= QuietLong: // quiet a while: counted when it ends
 		default: // no helper, or one quiet long: not gathered since the time counted last
@@ -144,6 +161,20 @@ func (ss *Sessions) Look(now time.Time, list []Session) []Start {
 		}
 	}
 	return starts
+}
+
+// Stalled gives the helpers running in connected, unlocked sessions that gave no sample for QuietLong (hung,
+// suspended, or their samples kept back): the service ends each, and a look starts it again after its wait.
+func (ss *Sessions) Stalled(now time.Time) []Start {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	var r []Start
+	for _, t := range ss.s {
+		if t.running && t.Active && !t.Locked && now.Sub(later(t.last, t.started)) > QuietLong {
+			r = append(r, Start{t.Session, t.gen})
+		}
+	}
+	return r
 }
 
 func later(a, b time.Time) time.Time {
@@ -197,7 +228,7 @@ func (ss *Sessions) Line(st Start, line []byte, at time.Time, locked bool) error
 }
 
 // Ended tells a helper's end at at, with its exit code (a start that failed: the code 0), and gives the wait after
-// which a look starts it again (0: not again, its session closing or gone).
+// which a look starts it again (0: not again while its session is being closed, CloseGrace, or gone).
 func (ss *Sessions) Ended(st Start, code uint32, at time.Time) time.Duration {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
@@ -208,7 +239,7 @@ func (ss *Sessions) Ended(st Start, code uint32, at time.Time) time.Duration {
 	t.running, t.last = false, time.Time{}
 	ss.g.Ended(t.ID)
 	if code == ExitSignedOut || code == ExitClosing { // nor is the stretch before it counted
-		t.closing, t.accounted = true, at
+		t.closing, t.closingAt, t.accounted = true, at, at
 		return 0
 	}
 	if gap := at.Sub(t.accounted); gap > 2*Step && gap <= 3*LookEvery {
