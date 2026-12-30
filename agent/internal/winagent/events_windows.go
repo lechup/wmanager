@@ -41,5 +41,7 @@ func ReadSecurityEvents(ctx context.Context, bookmarks map[string]int64, max int
 	if err := cmd.Run(); err != nil {
 		return agent.EventsRead{}, fmt.Errorf("reading the security events: %v: %.300s", err, strings.TrimSpace(errOut.String()))
 	}
-	return parseEvents(out.Bytes())
+	read, err := parseEvents(out.Bytes())
+	read.Events = dropOwnClears(read.Events, ownClearTimes()) // the statistics' own clears of the print log
+	return read, err
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -148,12 +149,30 @@ func TestActivityTrial(t *testing.T) {
 		t.Logf("%s: the audit of process creation %d (%v), the Security log %+v (%v)", when, audit, err, c, err2)
 	}
 	report("before")
+	_, system, _ := logRecords("System") // the security events after it: the print log's own clears left out (44b-2)
 	ctx, cancel := context.WithDeadline(context.Background(), end)
 	defer cancel()
 	if err := a.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
 	report("after")
+	c, err := readChannel(activity.PrintLog)
+	t.Logf("the print log after: %+v (%v)", c, err)
+	queryEvents("System", fmt.Sprintf("*[System[(EventID=104) and (EventRecordID > %d)]]", system), 50, func(b []byte) error {
+		e, _ := activity.ParseEvent(b)
+		t.Logf("a log cleared, as Windows wrote it: %s %s by %s", e.At.Local().Format(time.TimeOnly), e.Data["Channel"], e.Data["SubjectUserName"])
+		return nil
+	})
+	read, err := ReadSecurityEvents(context.Background(), map[string]int64{"System": system}, 500)
+	for _, e := range read.Events {
+		if e.Log == "System" {
+			t.Logf("a security event of the System log: %s %v", e.Kind, e.Fields)
+		}
+	}
+	t.Logf("the security events read: %d (%v)", len(read.Events), err)
+	n := 0
+	queryEvents(activity.PrintLog, "*", 1000, func([]byte) error { n++; return nil })
+	t.Logf("the print log holds %d events", n)
 	for _, date := range a.g.Dates() {
 		b, _ := json.MarshalIndent(a.g.Days(date), "", "  ")
 		t.Logf("%s:\n%s", date, b)

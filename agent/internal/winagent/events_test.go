@@ -2,8 +2,13 @@ package winagent
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lechup/wmanager/agent/internal/activity"
+	"github.com/lechup/wmanager/internal/agentproto"
 )
 
 // The events' read: the built-in script with its call, the bookmarks in as data; its answer read, one item of a list
@@ -36,5 +41,34 @@ func TestParseEvents(t *testing.T) {
 	bad, err := parseEvents([]byte(`{"events":[{"kind":"usb","at":"yesterday","log":"x","id":1,"record":1}],"renumbered":"Security","unread":{"usb":2}}`))
 	if err != nil || len(bad.Events) != 0 || bad.Unread["usb"] != 3 || len(bad.Renumbered) != 1 || bad.Renumbered[0] != "Security" {
 		t.Fatalf("a time not one, a log numbered anew: %+v %v", bad, err)
+	}
+}
+
+// The statistics' own clears of the PrintService log aren't given as a log cleared; another's, or another log's, are
+func TestDropOwnClears(t *testing.T) {
+	at := time.Date(2027, 3, 1, 10, 0, 0, 0, time.UTC)
+	ev := func(log string, id int, cleared string, when time.Time) agentproto.SecurityEvent {
+		return agentproto.SecurityEvent{Kind: "log_cleared", Log: log, ID: id, At: when, Fields: map[string]string{"log": cleared}}
+	}
+	events := []agentproto.SecurityEvent{
+		ev("System", 104, activity.PrintLog, at.Add(2*time.Second)),                                        // the agent's own: left out
+		ev("System", 104, activity.PrintLog, at.Add(time.Minute)),                                          // another's, later
+		ev("System", 104, "Application", at),                                                               // another log
+		ev("Security", 1102, "Security", at),                                                               // the Security log
+		{Kind: "usb", Log: "System", ID: 104, At: at, Fields: map[string]string{"log": activity.PrintLog}}, // not a clear
+	}
+	got := dropOwnClears(slices.Clone(events), []time.Time{at})
+	if len(got) != 4 || got[0].At != at.Add(time.Minute) {
+		t.Fatalf("%+v", got)
+	}
+	if got := dropOwnClears(slices.Clone(events), nil); len(got) != 5 {
+		t.Fatal(len(got))
+	}
+	for range activity.MaxCleared + 5 {
+		noteOwnClears(at)
+	}
+	noteOwnClears(at.Add(time.Hour))
+	if c := ownClearTimes(); len(c) != activity.MaxCleared || c[len(c)-1] != at.Add(time.Hour) {
+		t.Fatal(len(c))
 	}
 }

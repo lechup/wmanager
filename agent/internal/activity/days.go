@@ -46,6 +46,9 @@ type Day struct {
 	// Marks are the newest record of each log counted into the day: kept with its sums, so an event read again (its
 	// bookmark kept before the day's sums were, then the service stopped) isn't counted twice
 	Marks map[string]int64 `json:"marks,omitempty"`
+	// their prints, per printer (Windows' PrintService event 307), never a document's name
+	Prints      []PrintCount `json:"prints"`
+	OtherPrints PrintCount   `json:"other_prints"` // past MaxPrinters, Printer empty
 }
 
 // ProgramTime is the active time with a program in the foreground.
@@ -70,6 +73,16 @@ type StartedProgram struct {
 	Windows bool   `json:"windows"` // Windows' own: under its folder
 	Count   int64  `json:"count"`
 }
+
+// PrintCount is a person's prints that day on a printer: the jobs, and their pages.
+type PrintCount struct {
+	Printer string `json:"printer"`
+	Jobs    int64  `json:"jobs"`
+	Pages   int64  `json:"pages"`
+}
+
+// MaxPrinters is the most printers a person's day lists; beyond them, "other".
+const MaxPrinters = 100
 
 // Gatherer sums the samples of the employees' sessions into their days. Safe for use by more than one goroutine.
 type Gatherer struct {
@@ -99,6 +112,7 @@ type day struct {
 	programs map[programKey]*ProgramTime
 	titles   map[titleKey]int64
 	started  map[string]*StartedProgram
+	prints   map[string]*PrintCount
 }
 
 type taken struct {
@@ -206,7 +220,8 @@ func (g *Gatherer) day(date, employee string) *day {
 	d := g.days[k]
 	if d == nil {
 		d = &day{Day: Day{Date: date, Employee: employee}, programs: map[programKey]*ProgramTime{},
-			titles: map[titleKey]int64{}, started: map[string]*StartedProgram{}}
+			titles: map[titleKey]int64{}, started: map[string]*StartedProgram{},
+			prints: map[string]*PrintCount{}}
 		g.days[k] = d
 	}
 	return d
@@ -245,6 +260,33 @@ func (d *day) addStarted(program string, windows bool, n int64) {
 		return
 	}
 	d.started[program] = &StartedProgram{Program: program, Windows: windows, Count: n}
+}
+
+func (d *day) addPrints(printer string, jobs, pages int64) {
+	p := d.prints[printer]
+	if p == nil {
+		if len(d.prints) >= MaxPrinters {
+			d.OtherPrints.Jobs += jobs
+			d.OtherPrints.Pages += pages
+			return
+		}
+		p = &PrintCount{Printer: printer}
+		d.prints[printer] = p
+	}
+	p.Jobs += jobs
+	p.Pages += pages
+}
+
+// Printed counts a print of an employee's at at (the event's time): a job of pages on a printer, the event the record
+// of a log; false when its date counted it already (Started's).
+func (g *Gatherer) Printed(employee string, at time.Time, printer string, pages int64, log string, record int64) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	d, ok := g.counting(employee, at, log, record)
+	if ok {
+		d.addPrints(printer, 1, max(pages, 0))
+	}
+	return ok
 }
 
 // Started counts a program started for an employee at at (the event's time), Windows' own or not, the event the
@@ -355,6 +397,13 @@ func (d *day) snapshot() Day {
 	slices.SortFunc(out.Started, func(a, b StartedProgram) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Program, b.Program))
 	})
+	out.Prints = make([]PrintCount, 0, len(d.prints))
+	for _, p := range d.prints {
+		out.Prints = append(out.Prints, *p)
+	}
+	slices.SortFunc(out.Prints, func(a, b PrintCount) int {
+		return cmp.Or(cmp.Compare(b.Pages, a.Pages), cmp.Compare(b.Jobs, a.Jobs), strings.Compare(a.Printer, b.Printer))
+	})
 	return out
 }
 
@@ -391,6 +440,11 @@ func (g *Gatherer) Restore(days []Day) {
 			d.Marks[log] = max(d.Marks[log], r)
 			g.mark(in.Date, log, r)
 		}
+		for _, p := range in.Prints {
+			d.addPrints(p.Printer, p.Jobs, p.Pages)
+		}
+		d.OtherPrints.Jobs += in.OtherPrints.Jobs
+		d.OtherPrints.Pages += in.OtherPrints.Pages
 	}
 }
 

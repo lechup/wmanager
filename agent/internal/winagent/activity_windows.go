@@ -115,6 +115,7 @@ func (a *Activity) Run(ctx context.Context) error {
 	if a.src, err = a.store.LoadSources(); err != nil {
 		a.Log.Error("the activity: the sources' state not read, Windows' settings as found lost", "err", err)
 	}
+	noteOwnClears(a.src.Cleared...) // the print log's clears before, left out of the security events
 	look := time.NewTicker(activity.LookEvery)
 	defer look.Stop()
 	save := time.NewTicker(time.Minute)

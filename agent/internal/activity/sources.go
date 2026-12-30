@@ -79,12 +79,19 @@ type Sources struct {
 	Found     *Found           `json:"found,omitempty"`
 	// Unread: a period closed whose events aren't all read yet; read on until a read comes to the logs' newest
 	Unread bool `json:"unread,omitempty"`
+	// Cleared are the service's own clears of the PrintService log, the newest MaxCleared: Windows writes each in the
+	// System log, which the security events leave out (part 44b-2)
+	Cleared []time.Time `json:"cleared,omitempty"`
 }
+
+// MaxCleared is the most of the service's own clears kept.
+const MaxCleared = 50
 
 // Found is Windows' settings as the service found them, before it set them.
 type Found struct {
-	ProcessAudit    uint32 `json:"process_audit"`     // the audit of process creation: success 1, failure 2
-	SecurityMaxSize uint64 `json:"security_max_size"` // the Security log's largest size, in bytes
+	ProcessAudit    uint32 `json:"process_audit"`       // the audit of process creation: success 1, failure 2
+	SecurityMaxSize uint64 `json:"security_max_size"`   // the Security log's largest size, in bytes
+	PrintLog        *bool  `json:"print_log,omitempty"` // the PrintService's operational log on; nil: not read yet
 }
 
 func (st Store) sourcesPath() string { return filepath.Join(st.Dir, "sources.json") }
@@ -268,6 +275,30 @@ const (
 	EventStarted   = 4688
 	SecurityAudits = "Microsoft-Windows-Security-Auditing"
 )
+
+// A print's event (the PrintService's operational log), and its provider
+const (
+	EventPrinted  = 307
+	PrintProvider = "Microsoft-Windows-PrintService"
+	PrintLog      = "Microsoft-Windows-PrintService/Operational"
+)
+
+// PrintedOf is a print's account (its SID, the event's user), printer and pages (Param5 and Param8, trial 57); the
+// document's name (Param2) and the port (Param6, which may be a file's path) aren't taken.
+func PrintedOf(e Event) (sid, printer string, pages int64, ok bool) {
+	if e.ID != EventPrinted || e.Provider != PrintProvider || !strings.HasPrefix(e.User, "S-1-") {
+		return "", "", 0, false
+	}
+	printer = fit(strings.TrimSpace(e.Data["Param5"]), MaxTitle)
+	if printer == "" {
+		return "", "", 0, false
+	}
+	pages, err := strconv.ParseInt(strings.TrimSpace(e.Data["Param8"]), 10, 64)
+	if err != nil || pages < 0 {
+		pages = 0 // a job whose pages Windows didn't count still counts
+	}
+	return e.User, printer, pages, true
+}
 
 // StartedOf is a process creation's program, and the SID of the account it runs for: the target's where the event
 // names one (a program Windows started for the person: the computer's account the subject, the person the target),
