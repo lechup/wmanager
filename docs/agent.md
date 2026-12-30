@@ -1675,6 +1675,35 @@ notice's own data ([trial 53](trials.md#trial-53-a-helper-in-each-session-v15-s1
 - **Kept:** the dates changed each minute and at the service's stop, in `activity\` in the agent's folder
   (`activity-<date>.json`, written whole and renamed into place), 14 days; taken back when the service starts.
 
+The sources besides the helpers (part 44b), read by the service every 10 minutes through Windows' own functions (the
+event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of Windows' language read:
+
+- **The periods:** the stretches gathering was on, kept 60 days after they end (past the oldest a source reads back);
+  only what falls in them counts, as a log may hold older events of a policy that turned their auditing on before.
+- **The programs started:** the Security log's events 4688 after a bookmark (the first read from the first period's
+  start), at most 20,000 a read: the account the program runs for is the event's target where it names one (a
+  program Windows started for the person), else its subject ([trial
+  55](trials.md#trial-55-the-programs-started-v15-s3)); an employee's only, as the sessions' accounts are told; the
+  path in the account's profile written `%USERPROFILE%`; a program under Windows' folder counted as Windows' own.
+  A log rolled over or made anew since the bookmark is written in the agent's log.
+- **Windows' settings:** while gathering is on, the audit of process creation (its subcategory by its GUID) is on and
+  the Security log at least 192 MB (196,608 KB, Microsoft's security baselines'), set again at each read where a
+  policy set them back. The first time it sets them, the service keeps them as it found them, before it sets
+  anything; once gathering stops, it sets back what is still as it set it (another's change since stays), and the
+  agent's uninstall does the same (`SetBackSources`, part 44e)
+  ([trial 67](trials.md#trial-67-the-programs-started-and-the-audit-set-back-v15-44b-1)).
+- **Kept:** `activity\sources.json`: the periods, each log's bookmark, the settings as found; the days' sums kept
+  before the bookmark after them.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Off
+    Off --> On: the state turns gathering on (a period opens; the settings as found kept, then set)
+    On --> On: every 10 min, the settings set again where a policy set them back, the events after the bookmark read
+    On --> Stopped: gathering off (the period closes)
+    Stopped --> Off: the events up to its end read once more, the settings still as set set back as found
+```
+
 ```mermaid
 stateDiagram-v2
     [*] --> Started: a look finds an employee's connected session

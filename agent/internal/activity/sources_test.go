@@ -106,7 +106,8 @@ func TestParseEvent(t *testing.T) {
 		`<Event><System><EventID>1</EventID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/></System></Event>`,
 		`<Event><System><EventID>1</EventID><EventRecordID>1</EventRecordID></System></Event>`,
 		`<Event><System><EventID>1</EventID>`,
-		"<Event>" + string(make([]byte, MaxEventXML)) + "</Event>",
+		strings.Replace(event4688("S-1-5-21-1-2-3-1001", "S-1-0-0"), "<Data Name='CommandLine'>",
+			"<Data Name='CommandLine'>"+strings.Repeat("a", MaxEventXML), 1), // a whole event, too long
 	} {
 		if _, err := ParseEvent([]byte(bad)); err == nil {
 			t.Errorf("read: %.80s", bad)

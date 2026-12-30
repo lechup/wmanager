@@ -76,6 +76,10 @@ func (a *Activity) Run(ctx context.Context) error {
 	}
 	a.store = activity.Store{Dir: a.Dir}
 	a.g = activity.NewGatherer(time.Local)
+	a.g.OnNotGathered = func(employee string, at time.Time, passed time.Duration) {
+		a.Log.Info("the activity: a stretch not gathered", "employee", employee, "to", at.Format(time.TimeOnly),
+			"passed", passed.Round(time.Millisecond))
+	}
 	a.ss = activity.NewSessions(a.g)
 	a.kick = make(chan struct{}, 1)
 	a.procs = map[uint64]helperProc{}
@@ -204,6 +208,7 @@ func (a *Activity) endAll() {
 
 // start starts a helper in a session with its token, on its desktop, its standard output a pipe that only it gets.
 func (a *Activity) start(st activity.Start) {
+	began := time.Now()
 	failed := func(err error) {
 		wait := a.ss.Ended(st, 0, time.Now())
 		a.Log.Warn("the activity: the helper didn't start", "session", st.ID, "err", err, "again in", wait.String())
@@ -276,7 +281,8 @@ func (a *Activity) start(st activity.Start) {
 	a.mu.Lock()
 	a.procs[st.Gen] = helperProc{pi.Process, pr}
 	a.mu.Unlock()
-	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pi.ProcessId)
+	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pi.ProcessId,
+		"took", time.Since(began).Round(time.Millisecond))
 	a.wg.Add(1)
 	go a.read(st, pr, pi.Process)
 }

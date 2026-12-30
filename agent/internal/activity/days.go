@@ -80,6 +80,8 @@ type Gatherer struct {
 	// elapsed is the time that passed from one sample to the next: the monotonic clock's (Time.Sub); the tests' own
 	elapsed func(from, to time.Time) time.Duration
 	dirty   map[string]bool // the dates changed since Dirty
+	// OnNotGathered, when set, is told of each stretch counted not gathered (the service's log); set before use
+	OnNotGathered func(employee string, at time.Time, passed time.Duration)
 }
 
 type dayKey struct{ date, employee string }
@@ -164,10 +166,14 @@ func (g *Gatherer) NotGathered(employee string, at time.Time, passed time.Durati
 	if passed <= 0 {
 		return
 	}
+	passed = min(passed, MaxNotGathered)
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	to := at.Round(0)
-	g.split(employee, to.Add(-min(passed, MaxNotGathered)), to, func(d *day, _ int, ms int64) { d.NotGathered += ms })
+	g.split(employee, to.Add(-passed), to, func(d *day, _ int, ms int64) { d.NotGathered += ms })
+	g.mu.Unlock()
+	if g.OnNotGathered != nil {
+		g.OnNotGathered(employee, to, passed)
+	}
 }
 
 // split hands each hour of the computer's clock from from to to its part, in milliseconds.
