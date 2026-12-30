@@ -1880,3 +1880,39 @@ CTAP 2.1's token by its fingerprint.
   (decided 2026-12-17, [v1.4](v1.4.md#33-drivers-and-bios)): a BIOS is found and installed from its maker's catalog
   by the agent itself, with no maker's tool (Lenovo's Thin Installer searches only a repository made for it).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
+
+## Trial 66: the helper and the service's side (v1.5, 44a-2)
+
+On the test machine (Windows 11 Pro in Polish, 4096 MB, Edge 159), on 2026-12-30: the gathering as the service runs
+it (`winagent.Activity`, by the test `TestActivityTrial`, run as SYSTEM by a task for 14 minutes, the sessions read
+every 30 seconds, not on notices: a test isn't a service), the helper the agent's own program
+(`wmanager-agent.exe activity`, in a folder under Program Files the users may run and not change). The standard
+account `emp1`, its description the mark `wmanager:e:` and an id, signed in at the console; a task in its session
+started Notepad and typed into it, left it 80 seconds, typed again, started Calculator, Edge on `example.com` and an
+InPrivate window on `example.org`, and locked the session; it was unlocked by its password typed at the console, then
+signed out (`logoff`) and in again.
+
+- **The folder:** the first run refused to start, as the agent's check of its folders does: the trial's folder under
+  `ProgramData` let the users change it. The days went to a folder of their own after.
+- **The helper:** started in `emp1`'s session as `emp1`; at the sign-out it ended with the sign-out's code
+  (0x40010004, 23 seconds after `logoff`), and wasn't started into the session being closed (no 0xC0000142 as in
+  trial 53); started in the new session at the next look, 34 seconds after the sign-in (the service's notices would
+  start it at once).
+- **The sums:** 248 seconds active, as the steps' times give them: Notepad 80 (15 typed, then 60 of the 80 quiet ones
+  still under a minute since the last key), Calculator 20 (its own window, `CalculatorApp.exe`, its name
+  "Calculator"), Edge 129, and 20 with no foreground window (the desktop of the new session, just signed in). Edge's
+  page title "Example Domain" (29 seconds) and "Bez tytułu" ("Untitled", 5 seconds, the page loading); the InPrivate
+  window's time under Edge with no title; nothing active while the session was locked, and Edge's InPrivate window
+  active again for the minute after the unlock (the typed password is input). The profile's name in the title, "Profil
+  1", is the one in Edge's `Local State` (`profile.info_cache`), which the helper reads.
+- **Not gathered:** 28 seconds, the sign-out's: the helper's samples stopped at `logoff`, before Windows ended it. The
+  service now leaves a stretch under a minute uncounted until it ends, and that one before a sign-out's end not at all.
+- **Notepad's name:** the new Notepad (`WindowsApps\...\Notepad.exe`) has no description or product name in its
+  version information, as Paint in trial 53: its time counts under its path alone.
+
+**What it decides:** the service's side as built ([The statistics' gathering](agent.md#the-statistics-gathering)),
+with the sign-out's stretch not counted as not gathered.
+
+**Not tried:** the service's own notices with the gathering (the agent's service takes them, part 44e runs the
+gathering in it), a Remote Desktop session, an elevated window, Chrome and Firefox (their titles as trial 54 saw them
+are the tests' cases), a second Edge profile, Windows in English.

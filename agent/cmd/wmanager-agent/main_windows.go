@@ -8,6 +8,8 @@
 //	wmanager-agent isolation status  whether the computer is isolated
 //	wmanager-agent uninstall     remove wmanager: the service, the key, the payload's tasks and networks, what is in
 //	                             C:\ProgramData\wmanager (the isolation lifted first; -yes: nothing asked)
+//	wmanager-agent activity      the helper the service starts in an employee's session while the statistics are
+//	                             gathered (v1.5): a sample of the session every 5 seconds on its output
 //
 // Without a command it enrolls a computer that isn't enrolled yet, and shows the status of one that is. Windows
 // starts it as the service "wmanager", as SYSTEM. Nothing secret is taken on its command line: the token is typed.
@@ -45,6 +47,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "activity" { // as the employee: nothing of the agent's folder read
+		os.Exit(winagent.ActivityHelper(os.Stdout))
 	}
 	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "the server's address (else asked)")

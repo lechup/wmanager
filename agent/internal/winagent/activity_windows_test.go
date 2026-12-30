@@ -1,0 +1,123 @@
+package winagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/lechup/wmanager/agent/internal/activity"
+)
+
+// The helper's sample of this session is one the service takes, whatever the session is (on the CI's runner, a
+// service's session without a foreground window, or a desktop's)
+func TestActivitySample(t *testing.T) {
+	h := &helper{names: map[string]string{}}
+	h.refresh()
+	for range 3 {
+		line := h.sample().Line()
+		s, err := activity.ParseSample(line)
+		if err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		t.Logf("%s (as taken: %+v)", line, s)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("the pipe is closed") }
+
+// The helper ends once its output is gone (the service stopped)
+func TestActivityHelperEnds(t *testing.T) {
+	done := make(chan int)
+	go func() { done <- ActivityHelper(failingWriter{}) }()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the helper didn't end")
+	}
+}
+
+// The sessions read as the service reads them, and this process's account told an employee's or not without an error
+func TestActivitySessions(t *testing.T) {
+	list, err := readSessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("employees' sessions: %+v", list)
+	var id uint32
+	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &id); err != nil {
+		t.Fatal(err)
+	}
+	si, err := querySession(id)
+	if err != nil {
+		t.Fatalf("session %d: %v", id, err)
+	}
+	t.Logf("session %d: %+v", id, si)
+	token, err := windows.OpenCurrentProcessToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer token.Close()
+	employee, err := employeeOf(token)
+	if err != nil {
+		t.Fatalf("this account: %v", err)
+	}
+	if employee != "" {
+		t.Fatalf("this account taken for an employee's: %s", employee)
+	}
+}
+
+func TestEmployeeMark(t *testing.T) {
+	for in, want := range map[string]string{
+		"wmanager:e:0123456789abcdef0123456789abcdef":   "0123456789abcdef0123456789abcdef",
+		"wmanager:e:0123456789ABCDEF0123456789abcdef":   "",
+		"wmanager:e:0123456789abcdef0123456789abcdef ":  "",
+		"x wmanager:e:0123456789abcdef0123456789abcdef": "",
+		"wmanager:e:trial-s1":                           "",
+		"":                                              "",
+	} {
+		got := ""
+		if m := employeeMark.FindStringSubmatch(in); m != nil {
+			got = m[1]
+		}
+		if got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// TestActivityTrial is part 44a-2's trial on a test machine (only with WMANAGER_ACTIVITY_TRIAL=1, as SYSTEM, an
+// employee's account signed in): the gathering run as the service runs it for WMANAGER_ACTIVITY_MINUTES (10), the
+// helper from WMANAGER_ACTIVITY_HELPER (wmanager-agent.exe in a folder the users may read and not write), the days
+// kept in C:\ProgramData\wm-trial-act\activity (a folder of its own the users may not change); its log and the days at its end printed.
+func TestActivityTrial(t *testing.T) {
+	if os.Getenv("WMANAGER_ACTIVITY_TRIAL") != "1" {
+		t.Skip("the trial of the gathering: WMANAGER_ACTIVITY_TRIAL=1, as SYSTEM, an employee signed in")
+	}
+	minutes, err := strconv.Atoi(os.Getenv("WMANAGER_ACTIVITY_MINUTES"))
+	if err != nil {
+		minutes = 10
+	}
+	a := &Activity{Dir: `C:\ProgramData\wm-trial-act\activity`, Helper: os.Getenv("WMANAGER_ACTIVITY_HELPER"),
+		Log: slog.New(slog.NewTextHandler(os.Stdout, nil))}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(minutes)*time.Minute)
+	defer cancel()
+	if err := a.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, date := range a.g.Dates() {
+		b, _ := json.MarshalIndent(a.g.Days(date), "", "  ")
+		t.Logf("%s:\n%s", date, b)
+	}
+}

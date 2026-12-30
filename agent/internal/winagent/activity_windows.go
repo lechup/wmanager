@@ -1,0 +1,402 @@
+package winagent
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/lechup/wmanager/agent/internal/activity"
+)
+
+// Activity gathers the statistics of the computer's use (v1.5, requirement 44; docs/v1.5.md, "What a computer
+// gathers"): a helper, wmanager-agent activity, in each session of an employee's account, started with the session's
+// token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own. The
+// service runs it once the state turns gathering on (part 44e).
+type Activity struct {
+	Dir    string // where the days are kept: a folder under ProgramData, SYSTEM's and the administrators' only
+	Helper string // the program the helper runs: the agent's own, in its folder under Program Files
+	Log    *slog.Logger
+
+	g     *activity.Gatherer
+	ss    *activity.Sessions
+	store activity.Store
+	today string
+	kick  chan struct{}
+	mu    sync.Mutex
+	procs map[uint64]windows.Handle // the helpers running, by their start's Gen
+	wg    sync.WaitGroup
+}
+
+// sessionCues are Windows' notices of the sessions (a sign-in or out, a lock, a connection): a cue to read the
+// sessions again, never the notice's own data, which Go's svc package may have let go by then (trial 53).
+var sessionCues = make(chan struct{}, 1)
+
+// CueSessions passes a notice of the sessions on to the gathering (the service's handler, at each one).
+func CueSessions() {
+	select {
+	case sessionCues <- struct{}{}:
+	default:
+	}
+}
+
+// Run gathers until ctx ends: the days kept taken back, the sessions read at each notice and every
+// activity.LookEvery, the days changed kept every minute, those older than the days kept forgotten each day. At its
+// end the helpers are ended and the days kept.
+func (a *Activity) Run(ctx context.Context) error {
+	if err := EnsureFolder(a.Dir); err != nil {
+		return err
+	}
+	if err := CheckFolder(a.Dir); err != nil {
+		return err
+	}
+	a.store = activity.Store{Dir: a.Dir}
+	a.g = activity.NewGatherer(time.Local)
+	a.ss = activity.NewSessions(a.g)
+	a.kick = make(chan struct{}, 1)
+	a.procs = map[uint64]windows.Handle{}
+	a.daily()
+	dates, err := a.store.Dates()
+	if err != nil {
+		a.Log.Warn("the activity kept: not read", "err", err)
+	}
+	for _, date := range dates {
+		days, err := a.store.Load(date)
+		if err != nil {
+			a.Log.Warn("the activity kept: a day not read", "date", date, "err", err)
+			continue
+		}
+		a.g.Restore(days)
+	}
+	look := time.NewTicker(activity.LookEvery)
+	defer look.Stop()
+	save := time.NewTicker(time.Minute)
+	defer save.Stop()
+	a.look()
+	for {
+		select {
+		case <-ctx.Done():
+			a.endAll()
+			a.save()
+			return nil
+		case <-look.C:
+			a.look()
+		case <-sessionCues:
+			a.look()
+		case <-a.kick:
+			a.look()
+		case <-save.C:
+			a.save()
+			a.daily()
+		}
+	}
+}
+
+// daily forgets, once a day, the days older than those kept, and their files.
+func (a *Activity) daily() {
+	now := time.Now()
+	today := now.Format(time.DateOnly)
+	if today == a.today {
+		return
+	}
+	a.today = today
+	if err := a.store.Prune(today); err != nil {
+		a.Log.Warn("the activity kept: old days not removed", "err", err)
+	}
+	a.g.Forget(now.AddDate(0, 0, -activity.KeepDays).Format(time.DateOnly))
+}
+
+func (a *Activity) save() {
+	for _, date := range a.g.Dirty() {
+		if err := a.store.Save(date, a.g.Days(date)); err != nil {
+			a.Log.Warn("the activity: a day not kept", "date", date, "err", err)
+		}
+	}
+}
+
+func (a *Activity) look() {
+	list, err := readSessions()
+	if err != nil {
+		a.Log.Warn("the activity: the sessions not read", "err", err)
+		return
+	}
+	for _, st := range a.ss.Look(time.Now(), list) {
+		a.start(st)
+	}
+}
+
+func (a *Activity) kickAfter(wait time.Duration) {
+	if wait > 0 {
+		time.AfterFunc(wait, func() {
+			select {
+			case a.kick <- struct{}{}:
+			default:
+			}
+		})
+	}
+}
+
+// endAll ends the helpers (the service stops; each would end at its next line anyway, its pipe closed) and waits for
+// their ends to be read.
+func (a *Activity) endAll() {
+	a.mu.Lock()
+	for _, p := range a.procs {
+		windows.TerminateProcess(p, 0)
+	}
+	a.mu.Unlock()
+	a.wg.Wait()
+}
+
+// start starts a helper in a session with its token, on its desktop, its standard output a pipe that only it gets.
+func (a *Activity) start(st activity.Start) {
+	failed := func(err error) {
+		wait := a.ss.Ended(st, 0, time.Now())
+		a.Log.Warn("the activity: the helper didn't start", "session", st.ID, "err", err, "again in", wait.String())
+		a.kickAfter(wait)
+	}
+	var token windows.Token
+	if err := windows.WTSQueryUserToken(st.ID, &token); err != nil {
+		failed(fmt.Errorf("the session's token: %w", err))
+		return
+	}
+	defer token.Close()
+	env, err := token.Environ(false)
+	if err != nil {
+		failed(fmt.Errorf("the account's environment: %w", err))
+		return
+	}
+	var block []uint16
+	for _, kv := range env {
+		block = append(block, utf16.Encode([]rune(kv))...)
+		block = append(block, 0)
+	}
+	block = append(block, 0)
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		failed(err)
+		return
+	}
+	wh := windows.Handle(pw.Fd())
+	if err := windows.SetHandleInformation(wh, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
+		pr.Close()
+		pw.Close()
+		failed(err)
+		return
+	}
+	attrs, err := windows.NewProcThreadAttributeList(1)
+	if err != nil {
+		pr.Close()
+		pw.Close()
+		failed(err)
+		return
+	}
+	defer attrs.Delete()
+	handles := []windows.Handle{wh}
+	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), unsafe.Sizeof(handles[0])); err != nil {
+		pr.Close()
+		pw.Close()
+		failed(err)
+		return
+	}
+	desktop, _ := windows.UTF16PtrFromString(`winsta0\default`)
+	si := &windows.StartupInfoEx{
+		StartupInfo: windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfoEx{})), Desktop: desktop,
+			Flags: windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW, ShowWindow: windows.SW_HIDE,
+			StdOutput: wh, StdErr: wh},
+		ProcThreadAttributeList: attrs.List(),
+	}
+	cmdline, _ := windows.UTF16PtrFromString(`"` + a.Helper + `" activity`)
+	cwd, _ := windows.UTF16PtrFromString(filepath.Dir(a.Helper))
+	var pi windows.ProcessInformation
+	err = windows.CreateProcessAsUser(token, nil, cmdline, nil, nil, true,
+		windows.CREATE_NO_WINDOW|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT|
+			windows.BELOW_NORMAL_PRIORITY_CLASS, &block[0], cwd, &si.StartupInfo, &pi)
+	pw.Close() // the helper's end of it only
+	if err != nil {
+		pr.Close()
+		failed(err)
+		return
+	}
+	windows.CloseHandle(pi.Thread)
+	a.mu.Lock()
+	a.procs[st.Gen] = pi.Process
+	a.mu.Unlock()
+	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pi.ProcessId)
+	a.wg.Add(1)
+	go a.read(st, pr, pi.Process)
+}
+
+// read takes a helper's lines until it ends, then tells its end; a line it may not give ends it.
+func (a *Activity) read(st activity.Start, pr *os.File, proc windows.Handle) {
+	defer a.wg.Done()
+	r := bufio.NewReaderSize(pr, activity.MaxLine+2)
+	for {
+		line, err := r.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			err = fmt.Errorf("a line over %d bytes", activity.MaxLine)
+		}
+		if err == nil {
+			line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+			err = a.ss.Line(st, line, time.Now(), sessionLocked(st.ID))
+			if err == nil {
+				continue
+			}
+		}
+		if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
+			a.Log.Warn("the activity: the helper ended by the service", "session", st.ID, "err", err)
+			windows.TerminateProcess(proc, 1)
+		}
+		break
+	}
+	pr.Close()
+	var code uint32
+	windows.WaitForSingleObject(proc, 10_000)
+	if err := windows.GetExitCodeProcess(proc, &code); err != nil {
+		code = 1
+	}
+	a.mu.Lock()
+	delete(a.procs, st.Gen)
+	a.mu.Unlock()
+	windows.CloseHandle(proc)
+	wait := a.ss.Ended(st, code, time.Now())
+	a.Log.Info("the activity: a helper ended", "session", st.ID, "exit", fmt.Sprintf("%#x", code), "again in",
+		wait.String())
+	a.kickAfter(wait)
+}
+
+var procWTSQuerySessionInformationW = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSQuerySessionInformationW")
+
+// sessionInfo is a session's WTSSessionInfoEx (WTSINFOEX_LEVEL1_W): its state, its lock and its sign-in's time.
+type sessionInfo struct {
+	state  uint32
+	locked bool // the lock flag "locked", or not known: no time counts active
+	logon  int64
+}
+
+func querySession(id uint32) (sessionInfo, error) {
+	var buf *byte
+	var size uint32
+	if r, _, err := procWTSQuerySessionInformationW.Call(0, uintptr(id), 25, // WTSSessionInfoEx
+		uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&size))); r == 0 {
+		return sessionInfo{}, err
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(buf)))
+	if size < 176 {
+		return sessionInfo{}, fmt.Errorf("WTSSessionInfoEx of %d bytes", size)
+	}
+	b := unsafe.Slice(buf, size)
+	// Level (4), its padding, SessionId (4) at 8, SessionState at 12, SessionFlags at 16 (WTS_SESSIONSTATE_LOCK 0,
+	// _UNLOCK 1, _UNKNOWN -1), the names to 164, LogonTime at 168
+	return sessionInfo{state: binary.LittleEndian.Uint32(b[12:]), locked: binary.LittleEndian.Uint32(b[16:]) != 1,
+		logon: int64(binary.LittleEndian.Uint64(b[168:]))}, nil
+}
+
+// sessionLocked is the session's lock as the service reads it: locked, or not known (nor read).
+func sessionLocked(id uint32) bool {
+	si, err := querySession(id)
+	return err != nil || si.locked
+}
+
+// readSessions reads the sessions signed in: each one's account told an employee's or not.
+func readSessions() ([]activity.Session, error) {
+	var infos *windows.WTS_SESSION_INFO
+	var n uint32
+	if err := windows.WTSEnumerateSessions(0, 0, 1, &infos, &n); err != nil {
+		return nil, fmt.Errorf("the sessions: %w", err)
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(infos)))
+	var list []activity.Session
+	for _, s := range unsafe.Slice(infos, n) {
+		if s.SessionID == 0 {
+			continue
+		}
+		var token windows.Token
+		if windows.WTSQueryUserToken(s.SessionID, &token) != nil {
+			continue // nobody signed in
+		}
+		employee, err := employeeOf(token)
+		profile, _ := token.GetUserProfileDirectory()
+		token.Close()
+		if err != nil || employee == "" {
+			continue
+		}
+		si, err := querySession(s.SessionID)
+		if err != nil {
+			continue
+		}
+		list = append(list, activity.Session{ID: s.SessionID, Logon: si.logon, Active: s.State == windows.WTSActive,
+			Employee: employee, Profile: profile})
+	}
+	return list, nil
+}
+
+// employeeMark is an employee's account's description: the mark and the employee's id (lib\Employees.ps1,
+// Test-WmEmployeeAccount).
+var employeeMark = regexp.MustCompile(`^wmanager:e:([0-9a-f]{32})$`)
+
+// userInfo24 is NetUserGetInfo's USER_INFO_24: whether the account is tied to an internet identity (a Microsoft
+// account), and its SID.
+type userInfo24 struct {
+	InternetIdentity int32
+	Flags            uint32
+	ProviderName     *uint16
+	PrincipalName    *uint16
+	UserSid          *windows.SID
+}
+
+// employeeOf is the employee's id of the token's account when it is an employee's, as the payload tells one: a
+// local account (not a Microsoft account's, nor a domain's) whose description is the mark; "" for any other.
+func employeeOf(token windows.Token) (string, error) {
+	u, err := token.GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	account, domain, use, err := u.User.Sid.LookupAccount("")
+	if err != nil {
+		return "", err
+	}
+	computer, err := windows.ComputerName()
+	if err != nil {
+		return "", err
+	}
+	if use != windows.SidTypeUser || !strings.EqualFold(domain, computer) {
+		return "", nil
+	}
+	name, err := windows.UTF16PtrFromString(account)
+	if err != nil {
+		return "", err
+	}
+	var buf *byte
+	if err := windows.NetUserGetInfo(nil, name, 24, &buf); err != nil {
+		return "", fmt.Errorf("the account %s: %w", account, err)
+	}
+	i24 := (*userInfo24)(unsafe.Pointer(buf))
+	local := i24.InternetIdentity == 0 && i24.UserSid != nil && i24.UserSid.Equals(u.User.Sid)
+	windows.NetApiBufferFree(buf)
+	if !local {
+		return "", nil
+	}
+	if err := windows.NetUserGetInfo(nil, name, 10, &buf); err != nil {
+		return "", fmt.Errorf("the account %s: %w", account, err)
+	}
+	defer windows.NetApiBufferFree(buf)
+	m := employeeMark.FindStringSubmatch(windows.UTF16PtrToString((*windows.UserInfo10)(unsafe.Pointer(buf)).Comment))
+	if m == nil {
+		return "", nil
+	}
+	return m[1], nil
+}

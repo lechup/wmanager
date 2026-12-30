@@ -1637,6 +1637,54 @@ gives the new program 10 minutes more, reading the record, so that one shut down
 put back for it. Either way the record says "failed" and why, and that
 version's agent isn't tried again until the state names another. `wmanager-agent uninstall` removes the task too.
 
+## The statistics' gathering
+
+v1.5's statistics of the computers' use ([requirement 44](v1.5.md#requirement-44-statistics-of-the-computers-use)):
+the service starts a helper, `wmanager-agent activity`, in each session of an employee's account, and sums its
+samples per person and day (`agent/internal/activity`, the service's side in `agent/internal/winagent`'s
+`Activity`). It runs once the state turns gathering on (part 44e); until then the service only takes Windows'
+notices of the sessions (a sign-in or out, a lock, a connection), each a cue to read the sessions again, never the
+notice's own data ([trial 53](trials.md#trial-53-a-helper-in-each-session-v15-s1)).
+
+- **Whose sessions:** it reads the sessions at each notice and every 30 seconds (`WTSEnumerateSessions`, each one's
+  `WTSSessionInfoEx`: its state, its lock, its sign-in's time), and the account of each signed-in one from its token:
+  an employee's is a local account, not tied to a Microsoft account (`NetUserGetInfo`), whose description is the mark
+  `wmanager:e:` and the employee's id, as the payload tells one (`Test-WmEmployeeAccount`). A session is told by its
+  ID and its sign-in's time, so an ID used again is another session.
+- **The helper:** started in a connected session (`WTSActive`) with its token (`WTSQueryUserToken`,
+  `CreateProcessAsUser` on `winsta0\default`, below normal priority), its output a pipe that only it gets (a handle
+  list), from the agent's own program under Program Files, which the users may run and not change. It ends when its
+  pipe is gone (the service stopped), at the next sample. One that ends with the sign-out's code (`0x40010004`), or
+  started into a session being closed (`0xC0000142`), isn't started into that session again; one that ends otherwise
+  is started again after 5 seconds, twice as long each time up to 5 minutes, from 5 seconds again after it ran 10
+  minutes. One whose line isn't a sample's shape, is longer than 4096 bytes, or comes more than 20 times a minute is
+  ended by the service, and started again so.
+- **The samples:** each line is taken with the time it came and the session's lock read by the service, at most one
+  per 5 seconds ([The helper is the employee's own](v1.5.md#the-helper-is-the-employees-own)); a program's path in the
+  account's profile is written `%USERPROFILE%`.
+- **Not gathered:** the time of an employee's connected session without a helper, or whose helper gives no samples
+  for more than a minute, counts as not gathered; a shorter stretch is counted when it ends, at the helper's next
+  sample or at its end, unless the sign-out's (a sign-out stops the samples a while before Windows ends the helper).
+  A disconnected session's time isn't counted, nor a stretch over a sleep (two looks more than 90 seconds apart).
+- **Kept:** the dates changed each minute and at the service's stop, in `activity\` in the agent's folder
+  (`activity-<date>.json`, written whole and renamed into place), 14 days; taken back when the service starts.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Started: a look finds an employee's connected session
+    Started --> Gathering: a sample
+    Gathering --> Quiet: no sample for 10 s
+    Quiet --> Gathering: a sample (the stretch counted not gathered)
+    Quiet --> Waiting: no sample for a minute (counted not gathered)
+    Gathering --> Ended: the helper ends
+    Quiet --> Ended: the helper ends
+    Waiting --> Ended: the helper ends
+    Ended --> Closing: the sign-out's code (nothing counted)
+    Ended --> Backoff: another code (the quiet stretch counted)
+    Backoff --> Started: after 5 s, twice as long each time, at most 5 min
+    Closing --> [*]: the session is gone
+```
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
@@ -1648,7 +1696,8 @@ lost](#a-computer-marked-lost)), and `outages.json` (the polls that got no answe
 link](#its-internet-link)), and `firmware.json` (what its maker's catalog listed, with the catalog kept in `firmware\`:
 [The inventory](#the-inventory)), and `bios-password.dat` (the computer's own BIOS password, sealed: [Each computer's
 own BIOS password](#each-computers-own-bios-password)), and `bios-update.json` with `bios-update\` (the job
-`bios-update`'s mark and the BIOS fetched for it: [A BIOS update in the window](#a-bios-update-in-the-window)). The key
+`bios-update`'s mark and the BIOS fetched for it: [A BIOS update in the window](#a-bios-update-in-the-window)), and
+`activity\` (the statistics' days, v1.5: [The statistics' gathering](#the-statistics-gathering)). The key
 isn't there: it is in the TPM. Everything in the folder is checked again when the agent starts: the chain from its first
 list, which is the company's id, the state against the chain, and the key against the computer's id.
 
@@ -1741,6 +1790,7 @@ wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, an
 wmanager-agent bios-password [new | taken <id> | held | problem <problem>]  the computer's own BIOS password, for the library's items (v1.4)
 wmanager-agent bios-update mark [now] | fetch | status | clear  the job bios-update's mark, its BIOS fetched and checked (v1.4)
 wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and networks, what is in C:\ProgramData\wmanager
+wmanager-agent activity      the helper the service starts in an employee's session while the statistics are gathered (v1.5)
 ```
 
 Without a command it enrolls a computer that isn't enrolled, and shows the status of one that is. `-server` gives
