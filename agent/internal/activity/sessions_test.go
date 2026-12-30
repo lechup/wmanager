@@ -417,3 +417,58 @@ func TestSessionsLockedNotGathered(t *testing.T) {
 		t.Fatalf("unlocked: %+v", d)
 	}
 }
+
+// A lock or a disconnection a look sees doesn't hide the time not gathered before it: an employee who ended the
+// helper with the sign-out's code, then locked and unlocked the session, still has that time counted
+func TestSessionsLockKeepsPending(t *testing.T) {
+	g := NewGatherer(time.UTC)
+	ss := NewSessions(g)
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	list := []Session{{ID: 1, Logon: 10, Active: true, Employee: emp}}
+	st := ss.Look(at, list)[0]
+	ss.Ended(st, ExitSignedOut, at)
+	for i := 1; i <= 5; i++ { // 150 s unlocked, being closed
+		ss.Look(at.Add(time.Duration(i)*LookEvery), list)
+	}
+	list[0].Locked = true
+	ss.Look(at.Add(170*time.Second), list) // locked: the 170 s before held
+	list[0].Locked = false
+	again := ss.Look(at.Add(200*time.Second), list) // unlocked, past CloseGrace: started again
+	if len(again) != 1 {
+		t.Fatal("not started again")
+	}
+	if d := dayOf(t, g, "2027-03-01", emp); d.NotGathered != 170000 {
+		t.Fatalf("%+v", d)
+	}
+	// A real sign-out drops it: held, then the helper's end with the sign-out's code
+	if err := ss.Line(again[0], line(t, notepad), at.Add(201*time.Second), false); err != nil {
+		t.Fatal(err)
+	}
+	list[0].Locked = true
+	ss.Look(at.Add(260*time.Second), list) // quiet 59 s, then locked: held
+	ss.Ended(again[0], ExitSignedOut, at.Add(265*time.Second))
+	ss.Look(at.Add(290*time.Second), nil) // the session gone
+	if d := dayOf(t, g, "2027-03-01", emp); d.NotGathered != 170000 {
+		t.Fatalf("after a sign-out: %+v", d)
+	}
+}
+
+// In a locked session neither a sample after a quiet stretch nor a helper's end counts it as not gathered
+func TestSessionsLockedStretches(t *testing.T) {
+	g := NewGatherer(time.UTC)
+	ss := NewSessions(g)
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	list := []Session{{ID: 1, Logon: 10, Active: true, Locked: true, Employee: emp}}
+	st := ss.Look(at, list)[0]
+	if err := ss.Line(st, line(t, notepad), at.Add(time.Second), true); err != nil {
+		t.Fatal(err)
+	}
+	ss.Look(at.Add(LookEvery), list)
+	if err := ss.Line(st, line(t, notepad), at.Add(LookEvery+50*time.Second), true); err != nil { // after a wake
+		t.Fatal(err)
+	}
+	ss.Ended(st, 1, at.Add(LookEvery+78*time.Second))
+	if d := dayOf(t, g, "2027-03-01", emp); d.NotGathered != 0 {
+		t.Fatalf("%+v", d)
+	}
+}

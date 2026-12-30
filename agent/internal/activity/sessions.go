@@ -86,6 +86,20 @@ type tracked struct {
 	retryAt   time.Time
 	minute    time.Time // the start of the minute its lines are counted in
 	lines     int
+	// pending is time not gathered while the session was connected and unlocked, held when a look found it locked or
+	// disconnected before it could be counted: counted once that stretch ends otherwise than by a sign-out (a lock
+	// doesn't hide it), at pendingAt
+	pending   time.Duration
+	pendingAt time.Time
+	wasOpen   bool // connected and unlocked at the look before
+}
+
+// countPending counts the session's pending time.
+func (ss *Sessions) countPending(t *tracked) {
+	if t.pending > 0 {
+		ss.g.NotGathered(t.Employee, t.pendingAt, t.pending)
+	}
+	t.pending = 0
 }
 
 // Sessions keeps the employees' sessions and their helpers, the samples summed by a Gatherer. Safe for use by more
@@ -128,6 +142,7 @@ func (ss *Sessions) Look(now time.Time, list []Session) []Start {
 		if !t.Active && s.Active || t.Locked && !s.Locked { // connected or unlocked since the last look: counted from now
 			t.accounted = now
 		}
+		t.wasOpen = t.Active && !t.Locked
 		t.Active, t.Locked, t.Profile = s.Active, s.Locked, s.Profile
 	}
 	for id := range ss.s {
@@ -141,16 +156,21 @@ func (ss *Sessions) Look(now time.Time, list []Session) []Start {
 		if t.closing && t.Active && now.Sub(t.closingAt) > CloseGrace { // not a sign-out: its time since counted below
 			t.closing = false
 		}
+		gathering := t.running && now.Sub(later(t.last, t.started)) <= 2*Step
 		switch {
 		case !t.Active || t.Locked: // disconnected, or locked: no time of it could count active
+			if t.wasOpen && !gathering && awake && now.Sub(t.accounted) > 0 { // the open stretch before, held
+				t.pending, t.pendingAt = t.pending+now.Sub(t.accounted), now
+			}
 			t.accounted = now
 		case t.closing: // signing out
-		case t.running && now.Sub(later(t.last, t.started)) <= 2*Step: // gathering, or its helper just started
+		case gathering: // or its helper just started
 		case t.running && now.Sub(t.accounted) <= QuietLong: // quiet a while: counted when it ends
 		default: // no helper, or one quiet long: not gathered since the time counted last
 			if awake && now.Sub(t.accounted) > 0 {
 				ss.g.NotGathered(t.Employee, now, now.Sub(t.accounted))
 			}
+			ss.countPending(t)
 			t.accounted, t.last = now, time.Time{}
 			ss.g.Ended(t.ID) // its next sample counts no time before it
 		}
@@ -220,9 +240,10 @@ func (ss *Sessions) Line(st Start, line []byte, at time.Time, locked bool) error
 	if !t.last.IsZero() {
 		cover = min(at.Sub(t.last), Step)
 	}
-	if gap := at.Sub(t.accounted); gap-cover > 2*Step && gap <= 3*LookEvery {
+	if gap := at.Sub(t.accounted); !locked && gap-cover > 2*Step && gap <= 3*LookEvery {
 		ss.g.NotGathered(t.Employee, at.Add(-cover), gap-cover)
 	}
+	ss.countPending(t)
 	t.accounted, t.last = at, at
 	return nil
 }
@@ -240,11 +261,13 @@ func (ss *Sessions) Ended(st Start, code uint32, at time.Time) time.Duration {
 	ss.g.Ended(t.ID)
 	if code == ExitSignedOut || code == ExitClosing { // nor is the stretch before it counted
 		t.closing, t.closingAt, t.accounted = true, at, at
+		t.pending = 0
 		return 0
 	}
-	if gap := at.Sub(t.accounted); gap > 2*Step && gap <= 3*LookEvery {
+	if gap := at.Sub(t.accounted); !t.Locked && t.Active && gap > 2*Step && gap <= 3*LookEvery {
 		ss.g.NotGathered(t.Employee, at, gap)
 	}
+	ss.countPending(t)
 	t.accounted = at
 	if at.Sub(t.started) >= RanLong {
 		t.waits = 0

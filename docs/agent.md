@@ -1669,7 +1669,9 @@ notice's own data ([trial 53](trials.md#trial-53-a-helper-in-each-session-v15-s1
   for more than a minute, counts as not gathered; a shorter stretch is counted when it ends, at the helper's next
   sample or at its end, unless the sign-out's (a sign-out stops the samples a while before Windows ends the helper).
   A disconnected or locked session's time isn't counted (none of it could count active; a computer in Modern Standby
-  suspends the helper, its service running on), nor a stretch over a sleep (two looks more than 90 seconds apart).
+  suspends the helper, its service running on), nor a stretch over a sleep (two looks more than 90 seconds apart); a
+  lock or a disconnection doesn't hide the time not gathered before it, which counts once that stretch ends (unless
+  by a sign-out).
 - **Kept:** the dates changed each minute and at the service's stop, in `activity\` in the agent's folder
   (`activity-<date>.json`, written whole and renamed into place), 14 days; taken back when the service starts.
 
