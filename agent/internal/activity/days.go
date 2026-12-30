@@ -51,6 +51,9 @@ type Day struct {
 	OtherPrints PrintCount   `json:"other_prints"` // past MaxPrinters, Printer empty
 	// the computer's power and battery, in its own row (Employee Computer) only
 	Power *Power `json:"power,omitempty"`
+	// their network per program (Windows' SRUM), the bytes sent and received
+	Network      []NetworkUse `json:"network"`
+	OtherNetwork NetworkUse   `json:"other_network"` // past MaxPrograms, Program empty
 }
 
 // ProgramTime is the active time with a program in the foreground.
@@ -81,6 +84,21 @@ type PrintCount struct {
 	Printer string `json:"printer"`
 	Jobs    int64  `json:"jobs"`
 	Pages   int64  `json:"pages"`
+}
+
+// NetworkUse is a program's network in a person's day.
+type NetworkUse struct {
+	Program   string `json:"program"` // its path, the profile's folder written %USERPROFILE%
+	SentBytes int64  `json:"sent_bytes"`
+	RecvBytes int64  `json:"recv_bytes"`
+}
+
+// NetworkRow is a row of SRUM's network table, its account told: an hour's bytes of a program's.
+type NetworkRow struct {
+	At         time.Time // the row's time (SRUM's, UTC: written about hourly)
+	Employee   string
+	Program    string
+	Sent, Recv int64
 }
 
 // Computer is the Employee of a computer's own row: its power's (part 44b-3), of the computer rather than a person.
@@ -136,6 +154,7 @@ type day struct {
 	titles   map[titleKey]int64
 	started  map[string]*StartedProgram
 	prints   map[string]*PrintCount
+	network  map[string]*NetworkUse
 }
 
 type taken struct {
@@ -244,7 +263,7 @@ func (g *Gatherer) day(date, employee string) *day {
 	if d == nil {
 		d = &day{Day: Day{Date: date, Employee: employee}, programs: map[programKey]*ProgramTime{},
 			titles: map[titleKey]int64{}, started: map[string]*StartedProgram{},
-			prints: map[string]*PrintCount{}}
+			prints: map[string]*PrintCount{}, network: map[string]*NetworkUse{}}
 		g.days[k] = d
 	}
 	return d
@@ -407,6 +426,59 @@ func (g *Gatherer) Slept(wake time.Time, spans []Period, hibernated bool, log st
 	}
 }
 
+func (d *day) addNetwork(program string, sent, recv int64) {
+	n := d.network[program]
+	if n == nil {
+		if len(d.network) >= MaxPrograms {
+			d.OtherNetwork.SentBytes += sent
+			d.OtherNetwork.RecvBytes += recv
+			return
+		}
+		n = &NetworkUse{Program: program}
+		d.network[program] = n
+	}
+	n.SentBytes += sent
+	n.RecvBytes += recv
+}
+
+// networkMark is the mark of SRUM's rows: each date's newest row time counted, Unix ms.
+const networkMark = "network"
+
+// Networked counts a read of SRUM's network table: each row on its time's day, a date counting only the rows newer
+// than those it counted before (SRUM writes an hour's rows together, so a read takes them all or none), whatever
+// the rows' order.
+func (g *Gatherer) Networked(rows []NetworkRow) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	before := map[string]int64{} // each date's mark before this read
+	newest := map[string]int64{}
+	for _, r := range rows {
+		date := r.At.In(g.loc).Format(time.DateOnly)
+		m, seen := before[date]
+		if !seen {
+			m = g.marks[date][networkMark]
+			before[date] = m
+		}
+		at := r.At.UnixMilli()
+		if at <= m || r.Sent < 0 || r.Recv < 0 {
+			continue
+		}
+		g.day(date, r.Employee).addNetwork(r.Program, r.Sent, r.Recv)
+		newest[date] = max(newest[date], at)
+	}
+	for date, at := range newest {
+		g.mark(date, networkMark, at)
+		for k, d := range g.days { // kept with each of the date's days: any of them taken back keeps the mark
+			if k.date == date {
+				if d.Marks == nil {
+					d.Marks = map[string]int64{}
+				}
+				d.Marks[networkMark] = max(d.Marks[networkMark], at)
+			}
+		}
+	}
+}
+
 // powerMark is the mark of the battery report's stretches: each date's end of the stretches counted, Unix ms.
 const powerMark = "power"
 
@@ -533,6 +605,13 @@ func (d *day) snapshot() Day {
 		p.Batteries = slices.Clone(p.Batteries)
 		out.Power = &p
 	}
+	out.Network = make([]NetworkUse, 0, len(d.network))
+	for _, n := range d.network {
+		out.Network = append(out.Network, *n)
+	}
+	slices.SortFunc(out.Network, func(a, b NetworkUse) int {
+		return cmp.Or(cmp.Compare(b.SentBytes+b.RecvBytes, a.SentBytes+a.RecvBytes), strings.Compare(a.Program, b.Program))
+	})
 	return out
 }
 
@@ -574,6 +653,11 @@ func (g *Gatherer) Restore(days []Day) {
 		}
 		d.OtherPrints.Jobs += in.OtherPrints.Jobs
 		d.OtherPrints.Pages += in.OtherPrints.Pages
+		for _, n := range in.Network {
+			d.addNetwork(n.Program, n.SentBytes, n.RecvBytes)
+		}
+		d.OtherNetwork.SentBytes += in.OtherNetwork.SentBytes
+		d.OtherNetwork.RecvBytes += in.OtherNetwork.RecvBytes
 		if p := in.Power; p != nil {
 			q := d.power()
 			q.Sleeps += p.Sleeps

@@ -250,3 +250,41 @@ func TestPowerRead(t *testing.T) {
 		t.Fatal("no time active counted")
 	}
 }
+
+// TestSrumRead reads SRUM's network as the service does (a shadow copy, repaired, read through esent.dll), the last
+// 40 days taken as gathered; on a test machine only (it makes a shadow copy).
+func TestSrumRead(t *testing.T) {
+	if os.Getenv("WMANAGER_TEST_MACHINE") != "1" {
+		t.Skip("not a test machine")
+	}
+	if _, err := os.Stat(SrumFile); err != nil {
+		t.Skip("no SRUM here:", err)
+	}
+	a := &Activity{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	a.store = activity.Store{Dir: a.Dir}
+	a.g = activity.NewGatherer(time.Local)
+	a.src.Periods = activity.Periods{{From: time.Now().AddDate(0, 0, -40)}}
+	a.people, a.failed = map[string]person{}, map[string]bool{}
+	if !a.networkDue(time.Now().Truncate(24*time.Hour).Add(12*time.Hour), true) {
+		t.Fatal("not due")
+	}
+	if !a.readNetwork(time.Now()) {
+		t.Fatal("SRUM's network not read")
+	}
+	if _, err := os.Stat(filepath.Join(a.Dir, "srum")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the copy left:", err)
+	}
+	if a.src.NetworkOn == "" || a.networkDue(time.Now(), true) {
+		t.Fatal("due again", a.src.NetworkOn)
+	}
+	for _, date := range a.g.Dates() {
+		for _, d := range a.g.Days(date) {
+			var sent, recv int64
+			for _, n := range d.Network {
+				sent, recv = sent+n.SentBytes, recv+n.RecvBytes
+			}
+			t.Logf("%s %s: %d programs, %d sent, %d received; %+v", date, d.Employee, len(d.Network), sent, recv,
+				d.Network[:min(3, len(d.Network))])
+		}
+	}
+}

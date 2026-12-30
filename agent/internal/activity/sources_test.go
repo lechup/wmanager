@@ -1,6 +1,8 @@
 package activity
 
 import (
+	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -589,6 +591,92 @@ func TestFastStartup(t *testing.T) {
 		boot("Someone-Else", EventBoot, "1")} {
 		if FastStartup(e) {
 			t.Errorf("%+v", e)
+		}
+	}
+}
+
+func TestSrumProgram(t *testing.T) {
+	devices := map[string]string{`\device\harddiskvolume3`: "C:", `\device\harddiskvolume4`: "D:"}
+	for in, want := range map[string]string{
+		`\device\harddiskvolume3\program files\mozilla firefox\firefox.exe`: `C:\program files\mozilla firefox\firefox.exe`,
+		`\Device\HarddiskVolume4\tools\x.exe`:                               `D:\tools\x.exe`,
+		`\device\harddiskvolume9\y.exe`:                                     `\device\harddiskvolume9\y.exe`, // no drive
+		`C:\Windows\explorer.exe`:                                           `C:\Windows\explorer.exe`,
+	} {
+		if got, ok := SrumProgram(in, devices); !ok || got != want {
+			t.Errorf("%s: %q %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"DoSvc", "wuauserv", "Microsoft.WindowsStore_8wekyb3d8bbwe", `\device\harddiskvolume3`, "", "C:"} {
+		if got, ok := SrumProgram(in, devices); ok {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	if got, _ := SrumProgram(`C:\`+strings.Repeat("a", 400), devices); len([]rune(got)) != MaxTitle {
+		t.Fatal(len(got))
+	}
+}
+
+func TestOLEDate(t *testing.T) {
+	if got := OLEDate(46021.5); !got.Equal(time.Date(2025, 12, 30, 12, 0, 0, 0, time.UTC)) {
+		t.Fatal(got)
+	}
+	for _, d := range []float64{-1, 3e6, math.NaN()} {
+		if !OLEDate(d).IsZero() {
+			t.Error(d)
+		}
+	}
+}
+
+func TestNetworked(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	g := NewGatherer(loc)
+	h := func(n int) time.Time {
+		return time.Date(2027, 3, 1, 22, 0, 0, 0, time.UTC).Add(time.Duration(n) * time.Hour)
+	}
+	rows := []NetworkRow{
+		{At: h(0), Employee: "e1", Program: `C:\a.exe`, Sent: 10, Recv: 100}, // 23:00 at the computer: 1 March
+		{At: h(0), Employee: "e1", Program: `C:\b.exe`, Sent: 1, Recv: 2},
+		{At: h(1), Employee: "e1", Program: `C:\a.exe`, Sent: 5, Recv: 50}, // 00:00 at the computer: 2 March
+		{At: h(1), Employee: "e2", Program: `C:\a.exe`, Sent: 7, Recv: 70},
+		{At: h(1), Employee: "e2", Program: `C:\bad.exe`, Sent: -1, Recv: 5}, // not a count
+	}
+	g.Networked(rows)
+	// Read again, with the next hour's rows written since: only those counted
+	g.Networked(append(slices.Clone(rows), NetworkRow{At: h(2), Employee: "e1", Program: `C:\a.exe`, Sent: 1, Recv: 1}))
+	net := func(date, emp string) []NetworkUse {
+		for _, d := range g.Days(date) {
+			if d.Employee == emp {
+				return d.Network
+			}
+		}
+		return nil
+	}
+	if n := net("2027-03-01", "e1"); len(n) != 2 || n[0] != (NetworkUse{`C:\a.exe`, 10, 100}) || n[1] != (NetworkUse{`C:\b.exe`, 1, 2}) {
+		t.Fatalf("%+v", n)
+	}
+	if n := net("2027-03-02", "e1"); len(n) != 1 || n[0] != (NetworkUse{`C:\a.exe`, 6, 51}) {
+		t.Fatalf("%+v", n)
+	}
+	if n := net("2027-03-02", "e2"); len(n) != 1 || n[0] != (NetworkUse{`C:\a.exe`, 7, 70}) {
+		t.Fatalf("%+v", n)
+	}
+	// Kept and taken back: the marks with them, a read again counts nothing
+	k := NewGatherer(loc)
+	k.Restore(append(g.Days("2027-03-01"), g.Days("2027-03-02")...))
+	k.Networked(rows)
+	if d := k.Days("2027-03-02"); len(d) != 2 || d[0].Network[0] != (NetworkUse{`C:\a.exe`, 6, 51}) {
+		t.Fatalf("%+v", d)
+	}
+	// Beyond MaxPrograms: other
+	var many []NetworkRow
+	for i := range MaxPrograms + 3 {
+		many = append(many, NetworkRow{At: h(10), Employee: "e3", Program: fmt.Sprintf(`C:\p%d.exe`, i), Sent: 1, Recv: 2})
+	}
+	g.Networked(many)
+	for _, d := range g.Days("2027-03-02") {
+		if d.Employee == "e3" && (len(d.Network) != MaxPrograms || d.OtherNetwork != (NetworkUse{"", 3, 6})) {
+			t.Fatalf("%d %+v", len(d.Network), d.OtherNetwork)
 		}
 	}
 }

@@ -42,17 +42,18 @@ type Activity struct {
 	store activity.Store
 	src   activity.Sources
 	// the sources' read's accounts, and how many reads in a row each one's lookup failed
-	people      map[string]person
-	lookupFails map[string]int
-	failed      map[string]bool // the accounts not told at this read
-	powerAt     time.Time       // the battery report's last read
-	powerFails  int             // the battery report's reads failed in a row
-	powerAfter  int             // and those after a period's end
-	today       string
-	kick        chan struct{}
-	mu          sync.Mutex
-	procs       map[uint64]helperProc // the helpers running, by their start's Gen
-	wg          sync.WaitGroup
+	people       map[string]person
+	lookupFails  map[string]int
+	failed       map[string]bool // the accounts not told at this read
+	powerAt      time.Time       // the battery report's last read
+	powerFails   int             // the battery report's reads failed in a row
+	powerAfter   int             // and those after a period's end
+	networkTried time.Time       // SRUM's network's last read tried
+	today        string
+	kick         chan struct{}
+	mu           sync.Mutex
+	procs        map[uint64]helperProc // the helpers running, by their start's Gen
+	wg           sync.WaitGroup
 }
 
 // helperProc is a helper running: its process, and its pipe's end the service reads.

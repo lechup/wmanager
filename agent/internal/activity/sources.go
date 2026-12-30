@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -101,6 +102,8 @@ type Sources struct {
 	// Cleared are the service's own clears of the PrintService log, those of the last KeepCleared: Windows writes each
 	// in the System log, which the security events leave out (part 44b-2), however long they wait to be read
 	Cleared []time.Time `json:"cleared,omitempty"`
+	// NetworkOn is the computer's date SRUM's network was last read on (once a day, part 44b-4)
+	NetworkOn string `json:"network_on,omitempty"`
 }
 
 // KeepCleared is how long the service's own clears are kept: the security events read later (a computer without its
@@ -470,4 +473,43 @@ func ParseBatteryReport(b []byte) (BatteryReport, error) {
 			FullMWh: num(bt.Full), Cycles: num(bt.Cycles)})
 	}
 	return r, nil
+}
+
+// SRUM's (part 44b-4): Windows' System Resource Usage Monitor's database, its network table's rows per hour,
+// program and account (trial 56).
+const (
+	SrumNetwork = "{973F5D5C-1D90-4944-BE8E-24B94231A174}" // the network usage table
+	SrumIDs     = "SruDbIdMapTable"                        // the ids' map: programs, services, accounts
+	SrumIDSid   = 3                                        // an id that is an account's SID
+)
+
+// SrumProgram tells a program of SRUM's id map by its path, a volume's device path (\device\harddiskvolume3\…) given
+// by its drive (devices: each volume's device path, lower case, to its drive, "C:"); false for a service's name or a
+// Store package's, which aren't a person's (trial 56).
+func SrumProgram(app string, devices map[string]string) (string, bool) {
+	app = strings.TrimSpace(app)
+	if len(app) >= 3 && app[1] == ':' && app[2] == '\\' {
+		return fit(app, MaxTitle), true
+	}
+	if !strings.HasPrefix(strings.ToLower(app), `\device\`) {
+		return "", false
+	}
+	rest := app[len(`\device\`):]
+	i := strings.IndexByte(rest, '\\')
+	if i < 0 {
+		return "", false
+	}
+	drive, ok := devices[strings.ToLower(`\device\`+rest[:i])]
+	if !ok {
+		return fit(app, MaxTitle), true // a volume without a drive: its device path
+	}
+	return fit(drive+rest[i:], MaxTitle), true
+}
+
+// OLEDate is an OLE automation date's time (days since 1899-12-30, a double), SRUM's rows' times, UTC.
+func OLEDate(d float64) time.Time {
+	if math.IsNaN(d) || d < 0 || d > 2958465 { // past 9999-12-31: not a time
+		return time.Time{}
+	}
+	return time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).Add(time.Duration(d * 24 * float64(time.Hour))).Round(time.Millisecond)
 }
