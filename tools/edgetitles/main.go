@@ -93,8 +93,12 @@ func read(dir, edge string) (Titles, error) {
 	}
 	edgeID := found["edge"][0]
 	ids := map[string]uint32{}
-	for name, list := range found {
-		ids[name] = nearest(list, edgeID)
+	for _, name := range []string{"edge", "join", "more", "inprivate", "guest"} {
+		ids[name] = nearest(found[name], edgeID)
+		// Which id each text was taken from, for the maintainer to see in the run and in the file's diff: a pick
+		// among several is by nearness alone
+		fmt.Printf("%-9s id %d (of %d with its English text), %+d from Edge's suffix\n", name, ids[name],
+			len(found[name]), int64(ids[name])-int64(edgeID))
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.pak"))
 	if err != nil {
