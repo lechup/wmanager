@@ -232,8 +232,11 @@ func TestStartedDays(t *testing.T) {
 	if h.Started(emp, at, `y`, false, "Security", 1) {
 		t.Fatal("counted twice after renumbered")
 	}
-	h.Forget("2027-03-03")
-	if !h.Started(emp, at, `y`, false, "Security", d.Marks["Security"]) {
+	if !h.Started(emp, at, `z`, false, "Other", 10) || h.Started(emp, at, `z`, false, "Other", 10) {
+		t.Fatal("another log's mark")
+	}
+	h.Forget("2027-03-03") // the date's marks go with its sums
+	if !h.Started(emp, at, `z`, false, "Other", 10) {
 		t.Fatal("forgotten")
 	}
 }
