@@ -1827,7 +1827,9 @@ against a key in software only (its tests, `ctap_test.go`).
 - **In the test machine:** the key given to it through QMP (QEMU's `u2f-passthru`, the machine running), the service
   (SYSTEM) opened it and the enrolment for `emp1` took the U2F way, CTAP2 refusing it for the PIN; the key answered
   "conditions not satisfied" 210 times in the minute, untouched, the owner away. The machine was stopped with its setup
-  kept; the sign-ins there are left.
+  kept; the sign-ins there are left. Tried again on 2026-12-30 from that setup: the key given to the machine and seen
+  there ("HID-compliant fido"), the enrolment's minute passed untouched (274 tries), the owner called away; the
+  machine stopped with its setup kept, the sign-ins left for before 45a.
 
 **What it decides:** this key, its PIN set (as a key set up in Windows or a browser usually has), gave no assertion in
 CTAP2 without its PIN, not even for a touch alone, though CTAP 2.0 lets a key sign with a touch alone then, and its
