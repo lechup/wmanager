@@ -5,10 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/lechup/wmanager/agent/internal/activity"
 	"github.com/lechup/wmanager/agent/internal/agent"
 	"github.com/lechup/wmanager/internal/agentproto"
 )
@@ -96,4 +99,44 @@ func (l *jsonList[T]) UnmarshalJSON(b []byte) error {
 	}
 	*l = many
 	return nil
+}
+
+// The statistics' own clears of the PrintService log (part 44b-2): the agent clears it after reading its prints,
+// where it turned the log on itself, so the documents' names don't stay there; Windows writes each clear in the
+// System log (104), which the security events would give as a log cleared. A clear of that log within ownClearSlack
+// of one of the agent's own is left out; any other clear of it, and any other log's, stays.
+const ownClearSlack = 10 * time.Second
+
+var ownClears struct {
+	sync.Mutex
+	at []time.Time
+}
+
+// noteOwnClears adds clears of the agent's own, those of the last activity.KeepCleared kept. From part 44e the
+// service notes those kept (the sources' state, activity.Sources.Cleared) before it reads the security events.
+func noteOwnClears(at ...time.Time) {
+	ownClears.Lock()
+	defer ownClears.Unlock()
+	ownClears.at = append(ownClears.at, at...)
+	newest := slices.MaxFunc(append([]time.Time{{}}, ownClears.at...), time.Time.Compare)
+	ownClears.at = activity.PruneCleared(ownClears.at, newest.Add(-activity.KeepCleared))
+}
+
+func ownClearTimes() []time.Time {
+	ownClears.Lock()
+	defer ownClears.Unlock()
+	return slices.Clone(ownClears.at)
+}
+
+// dropOwnClears leaves out the security events that are the agent's own clears of the PrintService log.
+func dropOwnClears(events []agentproto.SecurityEvent, clears []time.Time) []agentproto.SecurityEvent {
+	if len(clears) == 0 {
+		return events
+	}
+	return slices.DeleteFunc(events, func(e agentproto.SecurityEvent) bool {
+		if e.Kind != "log_cleared" || e.Log != "System" || e.ID != 104 || e.Fields["log"] != activity.PrintLog {
+			return false
+		}
+		return slices.ContainsFunc(clears, func(c time.Time) bool { d := e.At.Sub(c); return d >= -ownClearSlack && d <= ownClearSlack })
+	})
 }

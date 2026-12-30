@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -257,5 +258,102 @@ func TestStartedDays(t *testing.T) {
 	h.Forget("2027-03-03") // the date's marks go with its sums
 	if !h.Started(emp, at, `z`, false, "Other", 10) {
 		t.Fatal("forgotten")
+	}
+}
+
+// A print as Windows 11 writes it (trial 57's shape): the document's name and the port aren't taken
+const printed307 = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-PrintService' Guid='{747ef6fd-e535-4d16-b510-42c90f6873a1}'/><EventID>307</EventID><Version>0</Version><Level>4</Level><Task>26</Task><Opcode>11</Opcode><Keywords>0x4000000000000840</Keywords><TimeCreated SystemTime='2026-12-24T13:20:11.5127744Z'/><EventRecordID>9</EventRecordID><Correlation/><Execution ProcessID='3104' ThreadID='5212'/><Channel>Microsoft-Windows-PrintService/Operational</Channel><Computer>WM-TEST-PRO</Computer><Security UserID='S-1-5-21-1-2-3-1001'/></System><UserData><DocumentPrinted xmlns='http://manifests.microsoft.com/win/2005/08/windows/printing/spooler/core/events'><Param1>3</Param1><Param2>Drukuj dokument</Param2><Param3>emp1</Param3><Param4>\\WM-TEST-PRO</Param4><Param5>Microsoft Print to PDF</Param5><Param6>C:\Users\emp1\Documents\a.pdf</Param6><Param7>21514</Param7><Param8>%s</Param8></DocumentPrinted></UserData></Event>`
+
+func TestPrintedOf(t *testing.T) {
+	e, err := ParseEvent([]byte(strings.Replace(printed307, "%s", "2", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, printer, pages, ok := PrintedOf(e)
+	if !ok || sid != "S-1-5-21-1-2-3-1001" || printer != "Microsoft Print to PDF" || pages != 2 {
+		t.Fatal(sid, printer, pages, ok)
+	}
+	// Pages not counted (none, or not a count): the job still counts
+	for _, n := range []string{"", "-3", "x"} {
+		e, _ = ParseEvent([]byte(strings.Replace(printed307, "%s", n, 1)))
+		if _, _, pages, ok := PrintedOf(e); !ok || pages != 0 {
+			t.Fatal(n, pages, ok)
+		}
+	}
+	for name, change := range map[string]func(*Event){
+		"another event":    func(e *Event) { e.ID = 805 },
+		"another provider": func(e *Event) { e.Provider = "Someone-Else" },
+		"no user":          func(e *Event) { e.User = "" },
+		"no printer":       func(e *Event) { e.Data["Param5"] = " " },
+	} {
+		e, _ := ParseEvent([]byte(strings.Replace(printed307, "%s", "1", 1)))
+		change(&e)
+		if _, _, _, ok := PrintedOf(e); ok {
+			t.Error(name)
+		}
+	}
+	e, _ = ParseEvent([]byte(strings.Replace(printed307, "%s", "1", 1)))
+	e.Data["Param5"] = strings.Repeat("p", 300) + "\x07"
+	if _, printer, _, _ := PrintedOf(e); len([]rune(printer)) != MaxTitle || strings.ContainsRune(printer, 7) {
+		t.Fatalf("%q", printer)
+	}
+}
+
+func TestPrintedDays(t *testing.T) {
+	g := NewGatherer(time.UTC)
+	at := time.Date(2027, 3, 1, 10, 0, 0, 0, time.UTC)
+	rec := int64(0)
+	printed := func(at time.Time, printer string, pages int64) bool {
+		rec++
+		return g.Printed(emp, at, printer, pages, PrintLog, rec)
+	}
+	printed(at, "HP", 3)
+	printed(at, "HP", 2)
+	printed(at, "PDF", 9)
+	printed(at, "Zero", -1)
+	if g.Printed(emp, at, "HP", 3, PrintLog, 2) { // read again
+		t.Fatal("counted twice")
+	}
+	d := dayOf(t, g, "2027-03-01", emp)
+	if len(d.Prints) != 3 || d.Prints[0] != (PrintCount{"PDF", 1, 9}) || d.Prints[1] != (PrintCount{"HP", 2, 5}) ||
+		d.Prints[2] != (PrintCount{"Zero", 1, 0}) {
+		t.Fatalf("%+v", d.Prints)
+	}
+	for i := range MaxPrinters + 2 {
+		printed(at, "q"+strconv.Itoa(i), 1)
+	}
+	d = dayOf(t, g, "2027-03-01", emp)
+	if len(d.Prints) != MaxPrinters || d.OtherPrints != (PrintCount{Jobs: 5, Pages: 5}) {
+		t.Fatalf("%d %+v", len(d.Prints), d.OtherPrints)
+	}
+	h := NewGatherer(time.UTC)
+	h.Restore(g.Days("2027-03-01"))
+	h.Restore(g.Days("2027-03-01"))
+	r := dayOf(t, h, "2027-03-01", emp)
+	if len(r.Prints) != MaxPrinters || r.OtherPrints != (PrintCount{Jobs: 10, Pages: 10}) ||
+		r.Prints[0] != (PrintCount{"PDF", 2, 18}) {
+		t.Fatalf("%d %+v %+v", len(r.Prints), r.OtherPrints, r.Prints[0])
+	}
+}
+
+func TestPrintLogOwed(t *testing.T) {
+	on, off := true, false
+	for _, c := range []struct {
+		f    *Found
+		owed bool
+	}{
+		{nil, false},
+		{&Found{}, false},              // the log not on the computer, or not read
+		{&Found{PrintLog: &on}, false}, // an administrator's: left as it is
+		{&Found{PrintLog: &off}, true},
+	} {
+		if s := (Sources{Found: c.f}); s.PrintLogOwed() != c.owed {
+			t.Errorf("%+v: %v", c.f, !c.owed)
+		}
+	}
+	at := time.Date(2027, 3, 1, 10, 0, 0, 0, time.UTC)
+	c := PruneCleared([]time.Time{at, at.Add(time.Hour), at.Add(2 * time.Hour)}, at.Add(time.Hour))
+	if len(c) != 2 || c[0] != at.Add(time.Hour) {
+		t.Fatal(c)
 	}
 }

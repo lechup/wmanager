@@ -80,7 +80,8 @@ func TestActivitySourcesSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("found: the audit %d, the Security log %d bytes", before, sec.MaxSize)
+	prints, printsErr := readChannel(activity.PrintLog) // a runner without the print service has none
+	t.Logf("found: the audit %d, the Security log %d bytes, the print log %+v (%v)", before, sec.MaxSize, prints, printsErr)
 	var on atomic.Bool
 	on.Store(true)
 	a := &Activity{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
@@ -88,7 +89,11 @@ func TestActivitySourcesSet(t *testing.T) {
 	a.store = activity.Store{Dir: a.Dir}
 	a.g = activity.NewGatherer(time.Local)
 	t.Cleanup(func() { // set back, should the test stop before
-		if err := setBack(activity.Found{ProcessAudit: before, SecurityMaxSize: sec.MaxSize}, a.Log); err != nil {
+		f := activity.Found{ProcessAudit: before, SecurityMaxSize: sec.MaxSize}
+		if printsErr == nil {
+			f.PrintLog = &prints.Enabled
+		}
+		if err := setBack(f, true, a.Log); err != nil {
 			t.Error(err)
 		}
 	})
@@ -99,8 +104,12 @@ func TestActivitySourcesSet(t *testing.T) {
 	if c, err := readChannel(securityLog); err != nil || c.MaxSize < SecurityLogSize {
 		t.Fatal("the Security log:", c, err)
 	}
-	if f := a.src.Found; f == nil || f.ProcessAudit != before || f.SecurityMaxSize != sec.MaxSize {
+	if f := a.src.Found; f == nil || f.ProcessAudit != before || f.SecurityMaxSize != sec.MaxSize ||
+		printsErr == nil && (f.PrintLog == nil || *f.PrintLog != prints.Enabled) {
 		t.Fatalf("found: %+v", f)
+	}
+	if c, err := readChannel(activity.PrintLog); printsErr == nil && (err != nil || !c.Enabled) {
+		t.Fatal("the print log:", c, err)
 	}
 	mark, ok := a.src.Bookmarks[securityLog]
 	if !ok || !a.src.Periods.On() {
@@ -157,6 +166,15 @@ func TestActivitySourcesSet(t *testing.T) {
 	}
 	if c, err := readChannel(securityLog); err != nil || sec.MaxSize < SecurityLogSize && c.MaxSize != sec.MaxSize {
 		t.Fatal("the Security log not set back:", c, sec, err)
+	}
+	if c, err := readChannel(activity.PrintLog); printsErr == nil && (err != nil || c.Enabled != prints.Enabled) {
+		t.Fatal("the print log not set back:", c, prints, err)
+	}
+	// A log set off is cleared all the same (a print in the moment before it was set off: cleared at the next read)
+	if printsErr == nil && !prints.Enabled {
+		if err := clearLog(activity.PrintLog); err != nil {
+			t.Fatal("the print log, off, not cleared:", err)
+		}
 	}
 	// Off still: nothing read, nothing set
 	m := a.src.Bookmarks[securityLog]

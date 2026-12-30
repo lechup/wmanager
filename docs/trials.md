@@ -1946,3 +1946,30 @@ profile's `AppData\Local` run three times, `cmd.exe`, Edge). Three runs; the las
 **Not tried:** a policy setting the audit back while gathering is on (the next read sets it again), an elevated
 program, a computer with the audit on by a policy before.
 
+## Trial 68: the prints and the print log cleared (v1.5, 44b-2)
+
+On the test machine `pro` (Windows 11 Pro, Polish), 2026-12-30, the gathering run as in trial 67 (on for its first
+minutes, off for its last two, the sources read every minute); a printer to a file (`PDF-file`, the Microsoft Print
+To PDF driver on a file's port), the PrintService log turned off and cleared before; `emp1` printed two documents
+with `Out-Printer`, one a page, one 150 lines.
+
+- **Counted for `emp1`:** `PDF-file`, 2 jobs and 3 pages; no document's name, no port, in the days' sums.
+- **The log:** found off, turned on at the first read; cleared once the read after the prints was kept (the log
+  held 14 records then, none after); at the first read after gathering stopped, set back off.
+- **The clear:** Windows wrote it in the System log (104, the log's name, by `SYSTEM`); the v1.2 security events
+  read after it gave none: the agent's own clear left out.
+- **Also:** the helper's first start of new program files took 5 seconds this time (25 in trial 67).
+
+- **Again, after the review's fixes** (the same day, the print log cleared before the trial): `emp1`'s first print
+  counted (1 job, 1 page); the read once gathering stopped cleared the log (read to its record 21), and only then set
+  it back off; again no `log_cleared` in the security events. The prints after the period's end weren't written: the
+  log was off. The log's records went on from 15 after its clear (trial 68's first run had left 14): Windows keeps
+  numbering a cleared log, as v1.2 found for the others. The first read of the empty log had kept 0 as its bookmark,
+  so the next read gave records 1 to 14 as lost: an empty log's first read keeps no bookmark since.
+
+**What it decides:** nothing new: the rules of trial 57 hold as built.
+
+**Not tried:** a print server's queue, a real printer's pages, a print between the read and the clear (the clear
+waits for the next read then), a print still printing when the log is set off (its 307 written after: not
+counted, as it ended after the period).
+

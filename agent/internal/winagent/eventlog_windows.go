@@ -20,6 +20,7 @@ var (
 	procEvtNext                     = wevtapi.NewProc("EvtNext")
 	procEvtRender                   = wevtapi.NewProc("EvtRender")
 	procEvtClose                    = wevtapi.NewProc("EvtClose")
+	procEvtClearLog                 = wevtapi.NewProc("EvtClearLog")
 	procEvtOpenChannelConfig        = wevtapi.NewProc("EvtOpenChannelConfig")
 	procEvtGetChannelConfigProperty = wevtapi.NewProc("EvtGetChannelConfigProperty")
 	procEvtSetChannelConfigProperty = wevtapi.NewProc("EvtSetChannelConfigProperty")
@@ -163,6 +164,19 @@ func logRecords(channel string) (oldest, newest int64, err error) {
 		return 0, 0, err
 	}
 	return oldest, newest, nil
+}
+
+// clearLog clears a log (no copy kept); Windows goes on numbering its records, and writes the clear in the System
+// log (104).
+func clearLog(channel string) error {
+	c, err := windows.UTF16PtrFromString(channel)
+	if err != nil {
+		return err
+	}
+	if err := evtCall(procEvtClearLog, 0, uintptr(unsafe.Pointer(c)), 0, 0); err != nil {
+		return fmt.Errorf("the log %s cleared: %w", channel, err)
+	}
+	return nil
 }
 
 // channelConfig is a log's settings: on or off, and its largest size in bytes.

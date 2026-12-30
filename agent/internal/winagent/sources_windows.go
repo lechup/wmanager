@@ -14,7 +14,8 @@ import (
 )
 
 // The sources besides the helpers (part 44b; docs/v1.5.md, "What a computer gathers"): the programs started, the
-// Security log's events 4688 once the audit of process creation is on. While gathering is on the service sets
+// Security log's events 4688 once the audit of process creation is on; the prints, the PrintService log's 307 once
+// it is on, the log cleared after it is read where the service turned it on. While gathering is on the service sets
 // Windows' settings the sources need, again each read where a policy set them back; once it stops, it sets back what
 // is still as it set it, as it found it the first time it set it.
 
@@ -26,8 +27,8 @@ const SourcesEvery = 10 * time.Minute
 // the computer's own record of its security events too. A larger one is left.
 const SecurityLogSize = 196608 << 10
 
-// maxStartedRead is the most events a read takes: the rest the next.
-const maxStartedRead = 20000
+// maxEventsRead is the most events a read of a log takes: the rest the next.
+const maxEventsRead = 20000
 
 // The Security log, and its bookmark's name
 const securityLog = "Security"
@@ -45,21 +46,38 @@ func (a *Activity) sources(now time.Time) {
 	if on {
 		a.setWindows()
 	}
-	a.people = map[string]person{} // this read's
-	if on || s.Unread {
-		if a.readStarted() && !on {
+	a.people, a.failed = map[string]person{}, map[string]bool{} // this read's
+	// The print log the service turned on: read and cleared until it is set back off
+	owed := s.PrintLogOwed()
+	printsRead := false
+	if on || s.Unread || owed {
+		started := true
+		if on || s.Unread {
+			started = a.readStarted()
+		}
+		printsRead = a.readPrints()
+		if started && printsRead && !on {
 			s.Unread = false
 		}
 	}
+	// The days' sums kept before the bookmark after them (else the bookmark kept later), and the prints counted kept
+	// before their events are cleared
+	kept := a.save() && a.saveSources() == nil
+	emptied := !owed
+	if kept && printsRead && owed {
+		emptied = a.clearPrints()
+	}
 	if !on && s.Found != nil {
-		if err := setBack(*s.Found, a.Log); err != nil {
+		// The print log set back off only once emptied: else left on, read and cleared at the next read
+		// and still empty once off (a print in the moment between: cleared at the next read, the log quiet then)
+		if err := setBack(*s.Found, emptied, a.Log); err != nil {
 			a.Log.Warn("the activity: Windows' settings not set back yet", "err", err)
-		} else {
+		} else if emptied && (!owed || a.printLogEmpty()) {
 			s.Found = nil
 		}
-	}
-	if a.save() { // the days' sums kept before the bookmark after them, or the bookmark kept later
-		a.saveSources()
+		if kept {
+			a.saveSources()
+		}
 	}
 }
 
@@ -108,10 +126,42 @@ func (a *Activity) setWindows() {
 			a.Log.Info("the activity: the Security log's size set", "bytes", SecurityLogSize)
 		}
 	}
+	a.setPrintLog()
+}
+
+// setPrintLog turns the PrintService's operational log on, as found kept first (a computer without it: nothing).
+func (a *Activity) setPrintLog() {
+	c, err := readChannel(activity.PrintLog)
+	if err != nil {
+		if !errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+			a.Log.Warn("the activity: the print log's settings not read", "err", err)
+		}
+		return
+	}
+	f := a.src.Found
+	if f.PrintLog == nil {
+		if !a.save() {
+			return
+		}
+		on := c.Enabled
+		if f.PrintLog = &on; a.saveSources() != nil {
+			f.PrintLog = nil
+			return
+		}
+		a.Log.Info("the activity: the print log as found", "on", on)
+	}
+	if !c.Enabled {
+		on := true
+		if err := setChannel(activity.PrintLog, &on, 0); err != nil {
+			a.Log.Warn("the activity: the print log not turned on", "err", err)
+		} else {
+			a.Log.Info("the activity: the print log turned on")
+		}
+	}
 }
 
 // setBack sets back Windows' settings as found, those still as the service set them (another's change since stays).
-func setBack(f activity.Found, log *slog.Logger) error {
+func setBack(f activity.Found, printLog bool, log *slog.Logger) error {
 	var errs []error
 	if audit, err := auditPolicy(auditProcessCreation); err != nil {
 		errs = append(errs, err)
@@ -131,6 +181,20 @@ func setBack(f activity.Found, log *slog.Logger) error {
 			log.Info("the activity: the Security log's size set back", "bytes", f.SecurityMaxSize)
 		}
 	}
+	if printLog && f.PrintLog != nil && !*f.PrintLog {
+		if c, err := readChannel(activity.PrintLog); err != nil {
+			if !errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+				errs = append(errs, err)
+			}
+		} else if c.Enabled {
+			off := false
+			if err := setChannel(activity.PrintLog, &off, 0); err != nil {
+				errs = append(errs, err)
+			} else {
+				log.Info("the activity: the print log set back off")
+			}
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -142,11 +206,23 @@ func SetBackSources(dir string, log *slog.Logger) error {
 	if err != nil || s.Found == nil {
 		return err
 	}
-	if err := setBack(*s.Found, log); err != nil {
-		return err
+	var cleared error
+	if s.PrintLogOwed() { // the prints not read yet go uncounted: the documents' names don't stay
+		cleared = clearLog(activity.PrintLog)
+		if cleared == nil { // its own, should the security events be read after
+			at := time.Now().Round(0)
+			noteOwnClears(at)
+			s.Cleared = activity.PruneCleared(append(s.Cleared, at), at.Add(-activity.KeepCleared))
+			cleared = st.SaveSources(s) // kept whatever setting back does
+		} else if errors.Is(cleared, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+			cleared = nil
+		}
+	}
+	if err := setBack(*s.Found, true, log); err != nil {
+		return errors.Join(cleared, err)
 	}
 	s.Found = nil
-	return st.SaveSources(s)
+	return errors.Join(cleared, st.SaveSources(s))
 }
 
 // person is an account's employee (none: not an employee's) and its profile's folder.
@@ -209,7 +285,14 @@ func (a *Activity) personOf(sid string) (person, error) {
 		if a.lookupFails == nil {
 			a.lookupFails = map[string]int{}
 		}
-		if a.lookupFails[sid]++; a.lookupFails[sid] < lookupGiveUp {
+		if a.failed == nil {
+			a.failed = map[string]bool{}
+		}
+		if !a.failed[sid] { // a strike a read, however many of its logs had the account
+			a.lookupFails[sid]++
+		}
+		a.failed[sid] = true
+		if a.lookupFails[sid] < lookupGiveUp {
 			a.Log.Warn("the activity: an account not told: the read goes on from it later", "sid", sid, "err", err)
 			return person{}, errLookup
 		}
@@ -220,65 +303,136 @@ func (a *Activity) personOf(sid string) (person, error) {
 	return p, nil
 }
 
-// readStarted reads the programs started since the bookmark: an employee's in a period gathering was on, counted.
-// It tells whether the read came to the log's newest.
-func (a *Activity) readStarted() bool {
+// readEvents reads a log's events of an id since its bookmark, those in a period gathering was on handed to count
+// (an error stops the read before that event, to go on from it the next time): whether the read came to the log's
+// newest. A log not on the computer has none.
+func (a *Activity) readEvents(log string, id int, count func(e activity.Event) error) bool {
 	s := &a.src
 	if len(s.Periods) == 0 {
 		return true
 	}
-	mark, known := s.Bookmarks[securityLog]
-	oldest, newest, err := logRecords(securityLog)
+	mark, known := s.Bookmarks[log]
+	oldest, newest, err := logRecords(log)
+	if errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+		return true
+	}
 	if err != nil {
-		a.Log.Warn("the activity: the Security log not read", "err", err)
+		a.Log.Warn("the activity: a log not read", "log", log, "err", err)
 		return false
 	}
 	after, lost := activity.Resume(mark, known, oldest, newest)
 	if lost != 0 {
-		a.Log.Warn("the activity: the Security log's records gone before they were read", "lost", lost)
+		a.Log.Warn("the activity: a log's records gone before they were read", "log", log, "lost", lost)
 	}
 	if lost < 0 { // made anew: its numbers from 1 again
-		a.g.Renumbered(securityLog, newest)
+		a.g.Renumbered(log, newest)
 	}
 	// What is older than the first period is left by the log itself: after a long stop, or at the first read
 	query := fmt.Sprintf("*[System[(EventID=%d) and (EventRecordID > %d) and TimeCreated[@SystemTime >= '%s']]]",
-		activity.EventStarted, after, s.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z"))
-	windir, _ := windows.GetSystemWindowsDirectory()
-	last, unread, counted := after, 0, 0
-	n, err := queryEvents(securityLog, query, maxStartedRead, func(b []byte) error {
+		id, after, s.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z"))
+	last, unread := after, 0
+	n, err := queryEvents(log, query, maxEventsRead, func(b []byte) error {
 		e, err := activity.ParseEvent(b)
 		if err != nil {
 			unread++ // one that doesn't read doesn't stop the others
 			return nil
 		}
-		if sid, program, ok := activity.StartedOf(e); ok && s.Periods.Covers(e.At) {
-			p, err := a.personOf(sid)
-			if err != nil {
+		if s.Periods.Covers(e.At) {
+			if err := count(e); err != nil {
 				return err // the bookmark before it
-			}
-			if p.employee != "" && a.g.Started(p.employee, e.At, activity.UserPath(program, p.profile),
-				activity.WindowsOwn(program, windir), securityLog, e.Record) {
-				counted++
 			}
 		}
 		last = max(last, e.Record)
 		return nil
 	})
-	complete := err == nil && n < maxStartedRead
+	complete := err == nil && n < maxEventsRead
 	if err != nil && !errors.Is(err, errLookup) {
-		a.Log.Warn("the activity: the Security log not read", "err", err)
+		a.Log.Warn("the activity: a log not read", "log", log, "err", err)
 	} else if complete {
 		last = max(last, newest) // read to its newest
 	}
 	if unread > 0 {
-		a.Log.Warn("the activity: events of the Security log not read", "events", unread)
+		a.Log.Warn("the activity: events of a log not read", "log", log, "events", unread)
 	}
-	if known || last > after || complete { // a first read that failed keeps no bookmark: the next one is a first read
+	// A first read that failed keeps no bookmark, nor one of an empty log (its next record's number not known: a log
+	// cleared before goes on from its old numbers): the next one is a first read
+	if known || last > after || complete && newest > 0 {
 		if s.Bookmarks == nil {
 			s.Bookmarks = map[string]int64{}
 		}
-		s.Bookmarks[securityLog] = last
+		s.Bookmarks[log] = last
 	}
-	a.Log.Debug("the activity: the programs started read", "events", n, "counted", counted)
+	a.Log.Debug("the activity: a log read", "log", log, "events", n)
 	return complete
+}
+
+// readStarted reads the programs started (4688), an employee's counted.
+func (a *Activity) readStarted() bool {
+	windir, _ := windows.GetSystemWindowsDirectory()
+	return a.readEvents(securityLog, activity.EventStarted, func(e activity.Event) error {
+		sid, program, ok := activity.StartedOf(e)
+		if !ok {
+			return nil
+		}
+		p, err := a.personOf(sid)
+		if err == nil && p.employee != "" {
+			a.g.Started(p.employee, e.At, activity.UserPath(program, p.profile), activity.WindowsOwn(program, windir),
+				securityLog, e.Record)
+		}
+		return err
+	})
+}
+
+// readPrints reads the prints (307), an employee's counted: the printer and the pages, never the document's name.
+func (a *Activity) readPrints() bool {
+	return a.readEvents(activity.PrintLog, activity.EventPrinted, func(e activity.Event) error {
+		sid, printer, pages, ok := activity.PrintedOf(e)
+		if !ok {
+			return nil
+		}
+		p, err := a.personOf(sid)
+		if err == nil && p.employee != "" {
+			a.g.Printed(p.employee, e.At, printer, pages, activity.PrintLog, e.Record)
+		}
+		return err
+	})
+}
+
+// printLogEmpty tells the PrintService log holds no records (or isn't on the computer).
+func (a *Activity) printLogEmpty() bool {
+	_, newest, err := logRecords(activity.PrintLog)
+	if err != nil && !errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+		a.Log.Warn("the activity: the print log not read after it was set off", "err", err)
+		return false
+	}
+	return newest == 0
+}
+
+// clearPrints clears the PrintService log, read to its newest, so the documents' names don't stay there: whether it
+// holds none now. Something printed since its read waits for the next read (a print in the moment between the newest
+// record's read and the clear is gone uncounted: the next read gives it as lost). The clear is kept as the service's
+// own, which the security events leave out.
+func (a *Activity) clearPrints() bool {
+	_, newest, err := logRecords(activity.PrintLog)
+	switch {
+	case errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND):
+		return true
+	case err != nil:
+		a.Log.Warn("the activity: the print log not read before its clear", "err", err)
+		return false
+	case newest == 0:
+		return true
+	case newest > a.src.Bookmarks[activity.PrintLog]:
+		return false
+	}
+	if err := clearLog(activity.PrintLog); err != nil {
+		a.Log.Warn("the activity: the print log not cleared", "err", err)
+		return false
+	}
+	at := time.Now().Round(0)
+	noteOwnClears(at)
+	a.src.Cleared = activity.PruneCleared(append(a.src.Cleared, at), at.Add(-activity.KeepCleared))
+	a.saveSources()
+	a.Log.Info("the activity: the print log cleared, read to its record", "record", newest)
+	return true
 }
