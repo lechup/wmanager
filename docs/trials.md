@@ -1946,3 +1946,22 @@ profile's `AppData\Local` run three times, `cmd.exe`, Edge). Three runs; the las
 **Not tried:** a policy setting the audit back while gathering is on (the next read sets it again), an elevated
 program, a computer with the audit on by a policy before.
 
+## Trial 68: the prints and the print log cleared (v1.5, 44b-2)
+
+On the test machine `pro` (Windows 11 Pro, Polish), 2026-12-30, the gathering run as in trial 67 (on for its first
+minutes, off for its last two, the sources read every minute); a printer to a file (`PDF-file`, the Microsoft Print
+To PDF driver on a file's port), the PrintService log turned off and cleared before; `emp1` printed two documents
+with `Out-Printer`, one a page, one 150 lines.
+
+- **Counted for `emp1`:** `PDF-file`, 2 jobs and 3 pages; no document's name, no port, in the days' sums.
+- **The log:** found off, turned on at the first read; cleared once the read after the prints was kept (the log
+  held 14 records then, none after); at the first read after gathering stopped, set back off.
+- **The clear:** Windows wrote it in the System log (104, the log's name, by `SYSTEM`); the v1.2 security events
+  read after it gave none: the agent's own clear left out.
+- **Also:** the helper's first start of new program files took 5 seconds this time (25 in trial 67).
+
+**What it decides:** nothing new: the rules of trial 57 hold as built.
+
+**Not tried:** a print server's queue, a real printer's pages, a print between the read and the clear (the clear
+waits for the next read then).
+
