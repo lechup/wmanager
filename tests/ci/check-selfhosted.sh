@@ -207,7 +207,7 @@ echo "$hdrs" | grep -qi "^content-security-policy: default-src 'none'" && echo "
     ok 'a form from another site is refused' || fail 'a cross-site form'
 panel -o /dev/null -H 'X-Forwarded-For: 203.0.113.77' --data email=nobody@example.test --data password=x "$purl/signin"
 sleep 1
-docker compose -p "$project" logs wmanager 2>&1 | grep -q '203\.0\.113\.77' &&
+[[ $(docker compose -p "$project" logs wmanager 2>&1 || true) == *203.0.113.77* ]] &&
     fail "a browser's own X-Forwarded-For was believed" || ok "a browser's own X-Forwarded-For is not believed"
 server_secrets=$(docker inspect "$(docker compose -p "$project" ps -q wmanager)" --format '{{range .Mounts}}{{.Destination}} {{end}}')
 [[ $server_secrets == *database-url* && $server_secrets != *migrate-database-url* ]] &&
@@ -354,7 +354,8 @@ on_major() {   # <major>: the server answers, the owner signs in, the company ma
 refused() {   # the kit's 19 doesn't start beside 17's files: its image says why
     docker compose -p "$project" up -d --no-deps postgres > up19.txt 2>&1 || true
     for _ in $(seq 1 60); do
-        docker compose -p "$project" logs postgres 2>&1 | grep -q 'appears to be PostgreSQL data' && return 0
+        logs=$(docker compose -p "$project" logs postgres 2>&1 || true)
+        [[ $logs == *'appears to be PostgreSQL data'* ]] && return 0
         sleep 1
     done
     return 1
@@ -407,8 +408,10 @@ else fail "a move with 19/undone: $(tail -3 again.txt)"; fi
 ./selfhosted.sh upgrade-postgres forget > forget1.txt 2>&1 && grep -q 'Removed 19/undone' forget1.txt &&
     ! grep -q "Removed PostgreSQL 17's files" forget1.txt && [[ $(on_pg_volume 'cat /v/PG_VERSION; ls /v/19') == 17 ]] &&
     ok "forget after back removes 19/undone only" || fail "forget after back: $(cat forget1.txt)"
+old_kit down > /dev/null 2>&1
 move_cut && ./selfhosted.sh upgrade-postgres > move2.txt 2>&1 && on_major 19 &&
-    ok 'cut short again, then moved: on 19 with the data' || fail "the second move: $(tail -5 move2.txt)"
+    ok 'from a kit taken down (docker compose down), cut short again, then moved: on 19 with the data' ||
+    fail "the second move: $(tail -5 move2.txt)"
 # Forget: 17's files gone, 19 running on
 if ./selfhosted.sh upgrade-postgres forget > forget2.txt 2>&1 && grep -q "Removed PostgreSQL 17's files" forget2.txt &&
         [[ $(on_pg_volume 'ls -A /v; cat /v/19/docker/PG_VERSION') == $'19\n19' ]] && on_major 19; then

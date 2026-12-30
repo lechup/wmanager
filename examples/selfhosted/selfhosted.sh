@@ -502,7 +502,11 @@ print(d["services"]["postgres"]["image"], d["volumes"]["postgres-data"]["name"])
     pg_major=${pg_major%%[.@-]*}
     [[ $pg_major =~ ^[0-9]+$ ]] || die "the kit's PostgreSQL image ($pg_image) names no major version"
 }
-pg_setup() { pg_config || die "docker compose config failed (above): run ./selfhosted.sh init first"; }
+pg_setup() {
+    pg_config || die "docker compose config failed (above): run ./selfhosted.sh init first"
+    # Checked first: a docker run with a volume not there would make it, without compose's labels
+    docker volume inspect "$pg_volume" >/dev/null 2>&1 || die "no volume $pg_volume: no PostgreSQL data of this kit's"
+}
 
 # Shell commands, as root in a container of the kit's PostgreSQL image with the volume at /v (nothing of PostgreSQL
 # started, no network)
@@ -583,6 +587,9 @@ cmd_upgrade_postgres() {
     printf 'services:\n  postgres:\n    environment:\n      PGDATA: /var/lib/postgresql/%s/new\n' "$pg_major" > "$upgrade_work/new.yml"
     echo "Moving PostgreSQL $pg_old's data to $pg_major (docs/postgres-major.md); the kit is stopped until it is done."
     kit_compose '' stop
+    # The backup takes the added files from the server's container, which a docker compose down removed: made, not
+    # started
+    kit_compose '' up --no-start --no-deps wmanager || die "the server's container wasn't made (above)"
     trap upgrade_undo EXIT
     trap 'exit 130' INT TERM
     if [[ $pg_new == 1 ]]; then
@@ -623,7 +630,9 @@ cmd_upgrade_postgres() {
     # CI's test of a move cut short at its worst moment (tests/ci/check-selfhosted.sh): no trap runs
     [[ ${WMANAGER_UPGRADE_DIE_AT:-} == before-rename ]] && kill -KILL $$
     kit_compose "$upgrade_work/new.yml" rm -sf postgres >/dev/null
-    # One rename: over the empty folder a refused start of the kit's image leaves; a folder not empty refuses it
+    # One rename: over the empty folder a refused start of the kit's image leaves; a folder not empty refuses it. Ctrl-C
+    # and TERM ignored from here: the rename, once begun, ends, and the EXIT trap says what happened only if it failed
+    trap '' INT TERM
     on_volume "mkdir -p /v/$pg_major && mv -T /v/$pg_major/new /v/$pg_major/docker" ||
         die "$pg_major/new didn't become $pg_major/docker (above)"
     trap - EXIT INT TERM
@@ -657,6 +666,7 @@ cmd_upgrade_back() {
     [[ $pg_undone == 0 ]] || die "$pg_major/undone is in the volume already: ./selfhosted.sh upgrade-postgres forget removes it"
     lock -n || die "a backup is running (backups/.lock): run this once it has ended"
     kit_compose '' stop
+    kit_compose '' up --no-start --no-deps wmanager || die "the server's container wasn't made (above)"
     kit_compose '' up -d --no-deps --wait --wait-timeout 300 postgres || die "PostgreSQL $pg_major didn't start (above)"
     backup_now "-pg$pg_major"
     kit_compose '' rm -sf postgres >/dev/null
