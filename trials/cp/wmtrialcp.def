@@ -1,0 +1,4 @@
+LIBRARY wmtrialcp
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
