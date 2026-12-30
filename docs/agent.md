@@ -1722,16 +1722,29 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
     and at full charge (mWh), its cycles; none on a computer without a battery.
   - ([trial 69](trials.md#trial-69-power-a-hibernation-and-the-battery-report-v15-44b-3)). The report's "suspended"
     stretches are the computer's off time as well as its sleeps, so they aren't counted: sleeps come from the events.
+- **The network per program:** Windows' SRUM (its database `C:\Windows\System32\sru\SRUDB.dat`), once a day from
+  02:00 while gathering is on and for two days after a period's end (its last hours written about an hour later),
+  an hour after a read that failed:
+  - **The copy:** through a shadow copy (`esentutl /y … /vss`) into `activity\srum\`, repaired (`esentutl /p`: it is
+    left as Windows was writing it), read read-only through Windows' own engine (`esent.dll`, recovery off, the page
+    size from the database's header), removed once read.
+  - **Counted:** the network table's rows (per hour, program and account: the bytes sent and received) of a program
+    by its path (a volume's device path given by its drive; SRUM's paths are lower case) and of an employee's
+    account, their hour in a period, on their day: per person, day and program (at most 500, then "other"). A
+    service's rows and a Store package's (by their names) are Windows', not a person's. Each date keeps its newest
+    row counted, so a read again counts only the rows written since (SRUM writes an hour's together). An account not
+    told stops the read: all of it again the next time.
+  - ([trial 70](trials.md#trial-70-srums-network-read-by-the-service-v15-44b-4)).
 - **Windows' settings:** while gathering is on, the audit of process creation (its subcategory by its GUID) is on,
   the PrintService's operational log on, and the Security log at least 192 MB (196,608 KB, Microsoft's security baselines'), set again at each read where a
   policy set them back. The first time it sets them, the service keeps them as it found them, before it sets
   anything; once gathering stops, it sets back what is still as it set it (another's change since stays), and the
   agent's uninstall does the same (`SetBackSources`, part 44e)
   ([trial 67](trials.md#trial-67-the-programs-started-and-the-audit-set-back-v15-44b-1)).
-- **Kept:** `activity\sources.json`: the periods, each log's bookmark (System's too, for the sleeps), the settings as
-  found (when they can't be kept, nothing is set), the service's own clears of the print log (those of the last 60
-  days). The days' sums are kept before the bookmark after them, each day with the newest record of each log counted
-  into it, so an event read again after a stop between the two isn't counted twice.
+- **Kept:** `activity\sources.json`: the periods, each log's bookmark (System's too, for the sleeps), SRUM's last
+  read's date, the settings as found (when they can't be kept, nothing is set), the service's own clears of the print
+  log (those of the last 60 days). The days' sums are kept before the bookmark after them, each day with the newest
+  record of each log counted into it, so an event read again after a stop between the two isn't counted twice.
 - **The state's changes:** gathering turned on or off is read at once (`CueSources`, part 44e), not at the next read.
 
 ```mermaid

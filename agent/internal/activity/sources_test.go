@@ -615,6 +615,9 @@ func TestSrumProgram(t *testing.T) {
 	if got, _ := SrumProgram(`C:\`+strings.Repeat("a", 400), devices); len([]rune(got)) != MaxTitle {
 		t.Fatal(len(got))
 	}
+	if got, _ := SrumProgram(`\device\harddiskvolume3\`+strings.Repeat("a", 400), devices); len([]rune(got)) != MaxTitle || !strings.HasPrefix(got, `C:\a`) {
+		t.Fatal(len(got))
+	}
 }
 
 func TestOLEDate(t *testing.T) {
@@ -677,6 +680,13 @@ func TestNetworked(t *testing.T) {
 	for _, d := range g.Days("2027-03-02") {
 		if d.Employee == "e3" && (len(d.Network) != MaxPrograms || d.OtherNetwork != (NetworkUse{"", 3, 6})) {
 			t.Fatalf("%d %+v", len(d.Network), d.OtherNetwork)
+		}
+	}
+	r := NewGatherer(loc)
+	r.Restore(g.Days("2027-03-02"))
+	for _, d := range r.Days("2027-03-02") {
+		if d.Employee == "e3" && d.OtherNetwork != (NetworkUse{"", 3, 6}) {
+			t.Fatalf("%+v", d.OtherNetwork)
 		}
 	}
 }

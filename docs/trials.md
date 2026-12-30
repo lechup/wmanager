@@ -1999,3 +1999,21 @@ gathering made while the computer sleeps is seen at its first read after it (par
 **Not tried:** a real laptop's battery (its capacities and cycles, time on battery), standby (S3), modern standby
 (S0 low power idle), Fast Startup's boot itself (whether it writes a Power-Troubleshooter event).
 
+## Trial 70: SRUM's network read by the service (v1.5, 44b-4)
+
+On the test machine `pro` (Windows 11 Pro, Polish), 2026-12-31, the Windows tests run as `SYSTEM` by a task, the
+last 40 days taken as gathered.
+
+- **SRUM:** the copy through a shadow copy, its repair and its read in 2 minutes 29 seconds (the shadow copy most of
+  it, the machine slow that night; 15 seconds in trial 56); the copy's folder removed after.
+- **Read:** 1,056 ids, 379 rows of the network table; 20 counted, `emp1`'s programs by their path on 30 December:
+  Edge (`C:\program files (x86)\microsoft\edge\application\msedge.exe`, 1.0 MB sent, 2.7 MB received), OneDrive
+  under `%USERPROFILE%` and 8 others; services' and packages' rows and other accounts' left.
+- **Power, again:** the three hibernations of trial 69's day read (their boots of type 2), no Fast Startup.
+
+**What it decides:** nothing new: trial 56's way holds in the service. SRUM's paths are lower case (the programs
+started keep Windows' own case): the server compares them so.
+
+**Not tried:** a day of real work's network, a laptop on Wi-Fi, a read while SRUM writes (the shadow copy is the
+database at one moment).
+

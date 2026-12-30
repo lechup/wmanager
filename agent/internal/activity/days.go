@@ -450,17 +450,11 @@ const networkMark = "network"
 func (g *Gatherer) Networked(rows []NetworkRow) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	before := map[string]int64{} // each date's mark before this read
-	newest := map[string]int64{}
+	newest := map[string]int64{} // the marks kept after the read: the rows of an hour all against the mark before it
 	for _, r := range rows {
 		date := r.At.In(g.loc).Format(time.DateOnly)
-		m, seen := before[date]
-		if !seen {
-			m = g.marks[date][networkMark]
-			before[date] = m
-		}
 		at := r.At.UnixMilli()
-		if at <= m || r.Sent < 0 || r.Recv < 0 {
+		if at <= g.marks[date][networkMark] || r.Sent < 0 || r.Recv < 0 {
 			continue
 		}
 		g.day(date, r.Employee).addNetwork(r.Program, r.Sent, r.Recv)
