@@ -84,6 +84,9 @@ func (a *Activity) setWindows() {
 		return
 	}
 	if a.src.Found == nil {
+		if !a.save() { // the sources' state, its bookmark too, kept only after the days' sums
+			return
+		}
 		a.src.Found = &activity.Found{ProcessAudit: audit, SecurityMaxSize: sec.MaxSize}
 		if a.saveSources() != nil { // kept before anything is set, or nothing set: what is set is set back
 			a.src.Found = nil
@@ -235,7 +238,7 @@ func (a *Activity) readStarted() bool {
 		a.Log.Warn("the activity: the Security log's records gone before they were read", "lost", lost)
 	}
 	if lost < 0 { // made anew: its numbers from 1 again
-		a.g.Renumbered(securityLog)
+		a.g.Renumbered(securityLog, newest)
 	}
 	// What is older than the first period is left by the log itself: after a long stop, or at the first read
 	query := fmt.Sprintf("*[System[(EventID=%d) and (EventRecordID > %d) and TimeCreated[@SystemTime >= '%s']]]",

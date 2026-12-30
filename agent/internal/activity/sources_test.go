@@ -225,12 +225,17 @@ func TestStartedDays(t *testing.T) {
 	}
 	// The log made anew: its marks go, the days kept again
 	h.Dirty()
-	h.Renumbered("Security")
+	h.Renumbered("Security", 3)
 	if len(h.Dirty()) == 0 || !h.Started(emp, at, `y`, false, "Security", 1) || dayOf(t, h, "2027-03-03", emp).Marks["Security"] != 0 {
 		t.Fatal("renumbered")
 	}
 	if h.Started(emp, at, `y`, false, "Security", 1) {
 		t.Fatal("counted twice after renumbered")
+	}
+	// Found made anew again (the bookmark not kept after the first time): the new log's own marks stay
+	h.Renumbered("Security", 3)
+	if h.Started(emp, at, `y`, false, "Security", 1) || !h.Started(emp, at, `y`, false, "Security", 2) {
+		t.Fatal("the new log's marks dropped")
 	}
 	if !h.Started(emp, at, `z`, false, "Other", 10) || h.Started(emp, at, `z`, false, "Other", 10) {
 		t.Fatal("another log's mark")

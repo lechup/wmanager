@@ -275,16 +275,21 @@ func (g *Gatherer) counting(employee string, at time.Time, log string, record in
 	return d, true
 }
 
-// Renumbered drops a log's marks (the log made anew: its records numbered from 1 again), the days kept again.
-func (g *Gatherer) Renumbered(log string) {
+// Renumbered drops a log's marks above its newest record (the log made anew: its records numbered from 1 again; the
+// old log's marks are above its newest, the new one's own aren't), the days kept again.
+func (g *Gatherer) Renumbered(log string, newest int64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for date, m := range g.marks {
-		delete(m, log)
-		g.dirty[date] = true
+		if m[log] > newest {
+			delete(m, log)
+			g.dirty[date] = true
+		}
 	}
 	for _, d := range g.days {
-		delete(d.Marks, log)
+		if d.Marks[log] > newest {
+			delete(d.Marks, log)
+		}
 	}
 }
 
