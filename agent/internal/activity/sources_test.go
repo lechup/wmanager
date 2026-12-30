@@ -101,6 +101,11 @@ func TestParseEvent(t *testing.T) {
 	if err != nil || e.ID != 307 || e.User != "S-1-5-21-1-2-3-1001" || e.Data["Param1"] != "3" || e.Data["Param3"] != "emp1" {
 		t.Fatalf("%+v %v", e, err)
 	}
+	// A name with a character XML doesn't allow, or bytes not UTF-8: read, the character as U+FFFD
+	odd := strings.Replace(event4688("S-1-5-21-1-2-3-1001", "S-1-0-0"), `msedge.exe`, "ms\uffffedge\x01\xff.exe", 1)
+	if e, err := ParseEvent([]byte(odd)); err != nil || !strings.HasSuffix(e.Data["NewProcessName"], "ms\ufffdedge\ufffd\ufffd.exe") {
+		t.Fatalf("%q %v", e.Data["NewProcessName"], err)
+	}
 	for _, bad := range []string{
 		`<Event><System><EventID>x</EventID><EventRecordID>1</EventRecordID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/></System></Event>`,
 		`<Event><System><EventID>1</EventID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/></System></Event>`,
@@ -165,13 +170,26 @@ func TestWindowsOwn(t *testing.T) {
 func TestStartedDays(t *testing.T) {
 	g := NewGatherer(time.UTC)
 	at := time.Date(2027, 3, 1, 23, 59, 59, 0, time.UTC)
-	g.Started(emp, at, `C:\Windows\System32\dllhost.exe`, true)
-	g.Started(emp, at, `%USERPROFILE%\a.exe`, false)
-	g.Started(emp, at, `%USERPROFILE%\a.exe`, false)
-	g.Started(emp, at.Add(time.Second), `%USERPROFILE%\a.exe`, false) // the next day
+	r := int64(100)
+	started := func(at time.Time, program string, windows bool) bool {
+		r++
+		return g.Started(emp, at, program, windows, "Security", r)
+	}
+	started(at, `C:\Windows\System32\dllhost.exe`, true)
+	started(at, `%USERPROFILE%\a.exe`, false)
+	started(at, `%USERPROFILE%\a.exe`, false)
+	started(at.Add(time.Second), `%USERPROFILE%\a.exe`, false) // the next day
+	// An event read again (its record counted on its date already) isn't counted
+	if g.Started(emp, at, `%USERPROFILE%\a.exe`, false, "Security", 102) || g.Started(emp, at, `x`, false, "Security", 50) {
+		t.Fatal("counted twice")
+	}
+	if !g.Started(emp, at, `%USERPROFILE%\b.exe`, false, "Other", 1) { // another log's numbers
+		t.Fatal("another log")
+	}
 	d := dayOf(t, g, "2027-03-01", emp)
-	if len(d.Started) != 2 || d.Started[0] != (StartedProgram{`%USERPROFILE%\a.exe`, false, 2}) ||
-		d.Started[1] != (StartedProgram{`C:\Windows\System32\dllhost.exe`, true, 1}) || d.ActiveMs != 0 {
+	if len(d.Started) != 3 || d.Started[0] != (StartedProgram{`%USERPROFILE%\a.exe`, false, 2}) ||
+		d.Started[2] != (StartedProgram{`C:\Windows\System32\dllhost.exe`, true, 1}) || d.ActiveMs != 0 ||
+		d.Marks["Security"] != 103 || d.Marks["Other"] != 1 {
 		t.Fatalf("%+v", d)
 	}
 	if n := dayOf(t, g, "2027-03-02", emp); len(n.Started) != 1 || n.Started[0].Count != 1 {
@@ -179,21 +197,34 @@ func TestStartedDays(t *testing.T) {
 	}
 	// Past MaxPrograms: other
 	for i := range MaxPrograms + 3 {
-		g.Started(emp, at, `C:\p`+string(rune('a'+i%26))+string(rune('a'+i/26)), false)
+		started(at, `C:\p`+string(rune('a'+i%26))+string(rune('a'+i/26)), false)
 	}
 	d = dayOf(t, g, "2027-03-01", emp)
-	if len(d.Started) != MaxPrograms || d.OtherStarted != 5 {
+	if len(d.Started) != MaxPrograms || d.OtherStarted != 6 {
 		t.Fatalf("%d %d", len(d.Started), d.OtherStarted)
 	}
 	// Kept and taken back
 	h := NewGatherer(time.UTC)
 	h.Restore(g.Days("2027-03-01"))
 	h.Restore(g.Days("2027-03-01"))
-	r := dayOf(t, h, "2027-03-01", emp)
-	if len(r.Started) != MaxPrograms || r.OtherStarted != 2*5 {
-		t.Fatalf("%d %d", len(r.Started), r.OtherStarted)
+	rd := dayOf(t, h, "2027-03-01", emp)
+	if len(rd.Started) != MaxPrograms || rd.OtherStarted != 2*6 {
+		t.Fatalf("%d %d", len(rd.Started), rd.OtherStarted)
 	}
-	if r.Started[0].Program != `%USERPROFILE%\a.exe` || r.Started[0].Count != 4 {
-		t.Fatalf("%+v", r.Started[0])
+	if rd.Started[0].Program != `%USERPROFILE%\a.exe` || rd.Started[0].Count != 4 {
+		t.Fatalf("%+v", rd.Started[0])
+	}
+	// Taken back, the day's marks hold: an event of it read again isn't counted, a newer one is
+	if rd.Marks["Security"] != d.Marks["Security"] || h.Started(emp, at, `y`, false, "Security", d.Marks["Security"]) ||
+		!h.Started(emp, at, `y`, false, "Security", d.Marks["Security"]+1) {
+		t.Fatalf("%+v", rd.Marks)
+	}
+	// Another date's marks are its own
+	if !h.Started(emp, at.Add(48*time.Hour), `y`, false, "Security", 5) {
+		t.Fatal("another date")
+	}
+	h.Forget("2027-03-03")
+	if !h.Started(emp, at, `y`, false, "Security", d.Marks["Security"]) {
+		t.Fatal("forgotten")
 	}
 }

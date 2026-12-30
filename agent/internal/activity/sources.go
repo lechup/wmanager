@@ -76,6 +76,8 @@ type Sources struct {
 	Periods   Periods          `json:"periods"`
 	Bookmarks map[string]int64 `json:"bookmarks,omitempty"`
 	Found     *Found           `json:"found,omitempty"`
+	// Unread: a period closed whose events aren't all read yet; read on until a read comes to the logs' newest
+	Unread bool `json:"unread,omitempty"`
 }
 
 // Found is Windows' settings as the service found them, before it set them.
@@ -140,14 +142,22 @@ type Event struct {
 	Data     map[string]string // EventData's named items, or UserData's (an event of its own shape)
 }
 
-// MaxEventXML is the most of an event's XML read.
-const MaxEventXML = 64 << 10
+// MaxEventXML is the most of an event's XML read: a path's longest (32,767 UTF-16 units) fits, in any script.
+const MaxEventXML = 256 << 10
 
-// ParseEvent reads an event's XML.
+// ParseEvent reads an event's XML. A character XML doesn't allow (U+FFFE, U+FFFF, a control character, which a
+// file's name may have) is read as U+FFFD: such a name doesn't keep its event from being read.
 func ParseEvent(b []byte) (Event, error) {
 	if len(b) > MaxEventXML {
 		return Event{}, fmt.Errorf("an event of %d bytes", len(b))
 	}
+	b = bytes.Map(func(r rune) rune {
+		if r == 0x09 || r == 0x0A || r == 0x0D || r >= 0x20 && r <= 0xD7FF || r >= 0xE000 && r <= 0xFFFD ||
+			r >= 0x10000 && r <= 0x10FFFF {
+			return r
+		}
+		return '\uFFFD'
+	}, bytes.ToValidUTF8(b, []byte("\uFFFD")))
 	e := Event{Data: map[string]string{}}
 	var at, id, record string
 	var path []string

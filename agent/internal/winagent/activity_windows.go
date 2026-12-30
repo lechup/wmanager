@@ -26,7 +26,9 @@ import (
 // Activity gathers the statistics of the computer's use (v1.5, requirement 44; docs/v1.5.md, "What a computer
 // gathers"): a helper, wmanager-agent activity, in each session of an employee's account, started with the session's
 // token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own; and
-// the sources besides (sources_windows.go). The service runs it once the state turns gathering on (part 44e).
+// the sources besides (sources_windows.go). From part 44e the service runs it while the agent runs, Gathering telling
+// it whether gathering is on (its sources' periods closed and Windows' settings set back once it isn't), CueSources
+// at each state's change; cancelling Run stops neither.
 type Activity struct {
 	Dir    string // where the days are kept: a folder under ProgramData, SYSTEM's and the administrators' only
 	Helper string // the program the helper runs: the agent's own, in its folder under Program Files
@@ -39,11 +41,14 @@ type Activity struct {
 	ss    *activity.Sessions
 	store activity.Store
 	src   activity.Sources
-	today string
-	kick  chan struct{}
-	mu    sync.Mutex
-	procs map[uint64]helperProc // the helpers running, by their start's Gen
-	wg    sync.WaitGroup
+	// the sources' read's accounts, and how many reads in a row each one's lookup failed
+	people      map[string]person
+	lookupFails map[string]int
+	today       string
+	kick        chan struct{}
+	mu          sync.Mutex
+	procs       map[uint64]helperProc // the helpers running, by their start's Gen
+	wg          sync.WaitGroup
 }
 
 // helperProc is a helper running: its process, and its pipe's end the service reads.
@@ -55,6 +60,17 @@ type helperProc struct {
 // sessionCues are Windows' notices of the sessions (a sign-in or out, a lock, a connection): a cue to read the
 // sessions again, never the notice's own data, which Go's svc package may have let go by then (trial 53).
 var sessionCues = make(chan struct{}, 1)
+
+// sourceCues are the state's changes (part 44e): gathering turned on or off is read at once, not at the next read.
+var sourceCues = make(chan struct{}, 1)
+
+// CueSources passes a change of the state on to the gathering.
+func CueSources() {
+	select {
+	case sourceCues <- struct{}{}:
+	default:
+	}
+}
 
 // CueSessions passes a notice of the sessions on to the gathering (the service's handler, at each one).
 func CueSessions() {
@@ -116,6 +132,7 @@ func (a *Activity) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			a.endAll()
 			a.save()
+			a.saveSources()
 			return nil
 		case <-look.C:
 			a.look()
@@ -127,6 +144,8 @@ func (a *Activity) Run(ctx context.Context) error {
 			a.save()
 			a.daily()
 		case <-sources.C:
+			a.sources(time.Now())
+		case <-sourceCues:
 			a.sources(time.Now())
 		}
 	}

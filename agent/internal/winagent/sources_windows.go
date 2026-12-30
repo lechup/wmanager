@@ -38,12 +38,18 @@ func (a *Activity) sources(now time.Time) {
 	wasOn := s.Periods.On()
 	on := a.Gathering != nil && a.Gathering(now)
 	s.Periods.Turn(on, now)
+	if wasOn && !on {
+		s.Unread = true // its events up to its end read after it, till a read comes to the newest
+	}
 	s.Periods.Prune(now.Add(-activity.KeepPeriods))
 	if on {
 		a.setWindows()
 	}
-	if on || wasOn { // the events up to its end, read once more after it stopped
-		a.readStarted()
+	a.people = map[string]person{} // this read's
+	if on || s.Unread {
+		if a.readStarted() && !on {
+			s.Unread = false
+		}
 	}
 	if !on && s.Found != nil {
 		if err := setBack(*s.Found, a.Log); err != nil {
@@ -56,10 +62,12 @@ func (a *Activity) sources(now time.Time) {
 	a.saveSources()
 }
 
-func (a *Activity) saveSources() {
-	if err := a.store.SaveSources(a.src); err != nil {
+func (a *Activity) saveSources() error {
+	err := a.store.SaveSources(a.src)
+	if err != nil {
 		a.Log.Warn("the activity: the sources' state not kept", "err", err)
 	}
+	return err
 }
 
 // setWindows turns on the audit of process creation and sets the Security log's size, as they were found kept first.
@@ -76,7 +84,10 @@ func (a *Activity) setWindows() {
 	}
 	if a.src.Found == nil {
 		a.src.Found = &activity.Found{ProcessAudit: audit, SecurityMaxSize: sec.MaxSize}
-		a.saveSources() // kept before anything is set: what is set is set back
+		if a.saveSources() != nil { // kept before anything is set, or nothing set: what is set is set back
+			a.src.Found = nil
+			return
+		}
 		a.Log.Info("the activity: Windows' settings as found", "process_audit", audit, "security_max_size", sec.MaxSize)
 	}
 	if audit&auditSuccess == 0 {
@@ -177,26 +188,55 @@ func profileOf(sid string) string {
 	return v
 }
 
+// lookupGiveUp is how many reads in a row an account's lookup may fail before its events are taken as not an
+// employee's: till then a read stops at its event, to go on from it the next time.
+const lookupGiveUp = 6
+
+// errLookup stops a read at an event whose account couldn't be told.
+var errLookup = errors.New("an account not told")
+
+// personOf is the account's of a SID, its lookup failing lookupGiveUp reads in a row taken as not an employee's.
+func (a *Activity) personOf(sid string) (person, error) {
+	if p, ok := a.people[sid]; ok {
+		return p, nil
+	}
+	p, err := personOf(sid)
+	if err != nil {
+		if a.lookupFails == nil {
+			a.lookupFails = map[string]int{}
+		}
+		if a.lookupFails[sid]++; a.lookupFails[sid] < lookupGiveUp {
+			a.Log.Warn("the activity: an account not told: the read goes on from it later", "sid", sid, "err", err)
+			return person{}, errLookup
+		}
+		a.Log.Warn("the activity: an account not told, again: taken as not an employee's", "sid", sid, "err", err)
+	}
+	delete(a.lookupFails, sid)
+	a.people[sid] = p
+	return p, nil
+}
+
 // readStarted reads the programs started since the bookmark: an employee's in a period gathering was on, counted.
-func (a *Activity) readStarted() {
+// It tells whether the read came to the log's newest.
+func (a *Activity) readStarted() bool {
 	s := &a.src
+	if len(s.Periods) == 0 {
+		return true
+	}
 	mark, known := s.Bookmarks[securityLog]
 	oldest, newest, err := logRecords(securityLog)
 	if err != nil {
 		a.Log.Warn("the activity: the Security log not read", "err", err)
-		return
+		return false
 	}
 	after, lost := activity.Resume(mark, known, oldest, newest)
 	if lost != 0 {
 		a.Log.Warn("the activity: the Security log's records gone before they were read", "lost", lost)
 	}
-	query := fmt.Sprintf("*[System[(EventID=%d) and (EventRecordID > %d)]]", activity.EventStarted, after)
-	if !known && len(s.Periods) > 0 { // the first read: from the first period's start, what is older left
-		query = fmt.Sprintf("*[System[(EventID=%d) and TimeCreated[@SystemTime >= '%s']]]", activity.EventStarted,
-			s.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z"))
-	}
+	// What is older than the first period is left by the log itself: after a long stop, or at the first read
+	query := fmt.Sprintf("*[System[(EventID=%d) and (EventRecordID > %d) and TimeCreated[@SystemTime >= '%s']]]",
+		activity.EventStarted, after, s.Periods[0].From.UTC().Format("2006-01-02T15:04:05.000Z"))
 	windir, _ := windows.GetSystemWindowsDirectory()
-	people := map[string]person{} // this read's
 	last, unread, counted := after, 0, 0
 	n, err := queryEvents(securityLog, query, maxStartedRead, func(b []byte) error {
 		e, err := activity.ParseEvent(b)
@@ -204,39 +244,34 @@ func (a *Activity) readStarted() {
 			unread++ // one that doesn't read doesn't stop the others
 			return nil
 		}
-		last = max(last, e.Record)
-		if !s.Periods.Covers(e.At) {
-			return nil
-		}
-		sid, program, ok := activity.StartedOf(e)
-		if !ok {
-			return nil
-		}
-		p, seen := people[sid]
-		if !seen {
-			var err error
-			if p, err = personOf(sid); err != nil {
-				a.Log.Warn("the activity: an account not told", "sid", sid, "err", err)
+		if sid, program, ok := activity.StartedOf(e); ok && s.Periods.Covers(e.At) {
+			p, err := a.personOf(sid)
+			if err != nil {
+				return err // the bookmark before it
 			}
-			people[sid] = p
+			if p.employee != "" && a.g.Started(p.employee, e.At, activity.UserPath(program, p.profile),
+				activity.WindowsOwn(program, windir), securityLog, e.Record) {
+				counted++
+			}
 		}
-		if p.employee != "" {
-			a.g.Started(p.employee, e.At, activity.UserPath(program, p.profile), activity.WindowsOwn(program, windir))
-			counted++
-		}
+		last = max(last, e.Record)
 		return nil
 	})
-	if err != nil {
+	complete := err == nil && n < maxStartedRead
+	if err != nil && !errors.Is(err, errLookup) {
 		a.Log.Warn("the activity: the Security log not read", "err", err)
-	} else if n < maxStartedRead {
+	} else if complete {
 		last = max(last, newest) // read to its newest
 	}
 	if unread > 0 {
 		a.Log.Warn("the activity: events of the Security log not read", "events", unread)
 	}
-	if s.Bookmarks == nil {
-		s.Bookmarks = map[string]int64{}
+	if known || last > after || complete { // a first read that failed keeps no bookmark: the next one is a first read
+		if s.Bookmarks == nil {
+			s.Bookmarks = map[string]int64{}
+		}
+		s.Bookmarks[securityLog] = last
 	}
-	s.Bookmarks[securityLog] = last
 	a.Log.Debug("the activity: the programs started read", "events", n, "counted", counted)
+	return complete
 }

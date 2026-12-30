@@ -43,6 +43,9 @@ type Day struct {
 	// the programs started for them, in the background too (Windows' event 4688), by how often
 	Started      []StartedProgram `json:"started"`
 	OtherStarted int64            `json:"other_started"` // past MaxPrograms
+	// Marks are the newest record of each log counted into the day: kept with its sums, so an event read again (its
+	// bookmark kept before the day's sums were, then the service stopped) isn't counted twice
+	Marks map[string]int64 `json:"marks,omitempty"`
 }
 
 // ProgramTime is the active time with a program in the foreground.
@@ -79,7 +82,8 @@ type Gatherer struct {
 	counted map[string]time.Time
 	// elapsed is the time that passed from one sample to the next: the monotonic clock's (Time.Sub); the tests' own
 	elapsed func(from, to time.Time) time.Duration
-	dirty   map[string]bool // the dates changed since Dirty
+	dirty   map[string]bool             // the dates changed since Dirty
+	marks   map[string]map[string]int64 // each date's newest record counted, per log
 	// OnNotGathered, when set, is told of each stretch counted not gathered (the service's log); set before use
 	OnNotGathered func(employee string, at time.Time, passed time.Duration)
 }
@@ -105,7 +109,8 @@ type taken struct {
 // NewGatherer sums by the days of loc (the computer's own zone, time.Local).
 func NewGatherer(loc *time.Location) *Gatherer {
 	return &Gatherer{loc: loc, days: map[dayKey]*day{}, last: map[uint32]taken{}, counted: map[string]time.Time{},
-		elapsed: func(from, to time.Time) time.Duration { return to.Sub(from) }, dirty: map[string]bool{}}
+		elapsed: func(from, to time.Time) time.Duration { return to.Sub(from) }, dirty: map[string]bool{},
+		marks: map[string]map[string]int64{}}
 }
 
 // Take adds a sample of a session of an employee's, made at at (time.Now(), its monotonic reading kept); locked is
@@ -242,11 +247,39 @@ func (d *day) addStarted(program string, windows bool, n int64) {
 	d.started[program] = &StartedProgram{Program: program, Windows: windows, Count: n}
 }
 
-// Started counts a program started for an employee at at (the event's time), Windows' own or not.
-func (g *Gatherer) Started(employee string, at time.Time, program string, windows bool) {
+// Started counts a program started for an employee at at (the event's time), Windows' own or not, the event the
+// record of a log; false when its date counted that record or a newer one of the log already (an event read again).
+func (g *Gatherer) Started(employee string, at time.Time, program string, windows bool, log string, record int64) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.day(at.In(g.loc).Format(time.DateOnly), employee).addStarted(program, windows, 1)
+	d, ok := g.counting(employee, at, log, record)
+	if ok {
+		d.addStarted(program, windows, 1)
+	}
+	return ok
+}
+
+// counting is the day an event of a log is counted into, and false when its date counted it already; its record is
+// marked counted.
+func (g *Gatherer) counting(employee string, at time.Time, log string, record int64) (*day, bool) {
+	date := at.In(g.loc).Format(time.DateOnly)
+	if record <= g.marks[date][log] {
+		return nil, false
+	}
+	d := g.day(date, employee)
+	g.mark(date, log, record)
+	if d.Marks == nil {
+		d.Marks = map[string]int64{}
+	}
+	d.Marks[log] = record
+	return d, true
+}
+
+func (g *Gatherer) mark(date, log string, record int64) {
+	if g.marks[date] == nil {
+		g.marks[date] = map[string]int64{}
+	}
+	g.marks[date][log] = max(g.marks[date][log], record)
 }
 
 // Days gives the sums of a date, a Day per employee in order, their programs and titles by time spent.
@@ -281,6 +314,7 @@ func (g *Gatherer) Dates() []string {
 
 func (d *day) snapshot() Day {
 	out := d.Day
+	out.Marks = maps.Clone(d.Marks)
 	out.Programs = make([]ProgramTime, 0, len(d.programs))
 	for _, p := range d.programs {
 		out.Programs = append(out.Programs, *p)
@@ -332,6 +366,13 @@ func (g *Gatherer) Restore(days []Day) {
 			d.addStarted(p.Program, p.Windows, p.Count)
 		}
 		d.OtherStarted += in.OtherStarted
+		for log, r := range in.Marks {
+			if d.Marks == nil {
+				d.Marks = map[string]int64{}
+			}
+			d.Marks[log] = max(d.Marks[log], r)
+			g.mark(in.Date, log, r)
+		}
 	}
 }
 
@@ -358,6 +399,11 @@ func (g *Gatherer) Forget(before string) {
 	for k := range g.days {
 		if k.date < before {
 			delete(g.days, k)
+		}
+	}
+	for date := range g.marks {
+		if date < before {
+			delete(g.marks, date)
 		}
 	}
 }

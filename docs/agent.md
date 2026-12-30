@@ -1680,20 +1680,24 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
 
 - **The periods:** the stretches gathering was on, kept 60 days after they end (past the oldest a source reads back);
   only what falls in them counts, as a log may hold older events of a policy that turned their auditing on before.
-- **The programs started:** the Security log's events 4688 after a bookmark (the first read from the first period's
-  start), at most 20,000 a read: the account the program runs for is the event's target where it names one (a
-  program Windows started for the person), else its subject ([trial
+- **The programs started:** the Security log's events 4688 after a bookmark, none older than the first period (the
+  log's own query leaves them), at most 20,000 a read: the account the program runs for is the event's target where
+  it names one (a program Windows started for the person), else its subject ([trial
   55](trials.md#trial-55-the-programs-started-v15-s3)); an employee's only, as the sessions' accounts are told; the
   path in the account's profile written `%USERPROFILE%`; a program under Windows' folder counted as Windows' own.
-  A log rolled over or made anew since the bookmark is written in the agent's log.
+  A read stops at an event whose account couldn't be told, to go on from it the next time (six reads in a row: taken
+  as not an employee's). After a period ends, the reads go on until one comes to the log's newest. A log rolled over
+  or made anew since the bookmark is written in the agent's log.
 - **Windows' settings:** while gathering is on, the audit of process creation (its subcategory by its GUID) is on and
   the Security log at least 192 MB (196,608 KB, Microsoft's security baselines'), set again at each read where a
   policy set them back. The first time it sets them, the service keeps them as it found them, before it sets
   anything; once gathering stops, it sets back what is still as it set it (another's change since stays), and the
   agent's uninstall does the same (`SetBackSources`, part 44e)
   ([trial 67](trials.md#trial-67-the-programs-started-and-the-audit-set-back-v15-44b-1)).
-- **Kept:** `activity\sources.json`: the periods, each log's bookmark, the settings as found; the days' sums kept
-  before the bookmark after them.
+- **Kept:** `activity\sources.json`: the periods, each log's bookmark, the settings as found (when they can't be
+  kept, nothing is set). The days' sums are kept before the bookmark after them, each day with the newest record of
+  each log counted into it, so an event read again after a stop between the two isn't counted twice.
+- **The state's changes:** gathering turned on or off is read at once (`CueSources`, part 44e), not at the next read.
 
 ```mermaid
 stateDiagram-v2
