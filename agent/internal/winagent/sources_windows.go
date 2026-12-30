@@ -58,8 +58,9 @@ func (a *Activity) sources(now time.Time) {
 			s.Found = nil
 		}
 	}
-	a.save() // the days' sums kept before the bookmark after them
-	a.saveSources()
+	if a.save() { // the days' sums kept before the bookmark after them, or the bookmark kept later
+		a.saveSources()
+	}
 }
 
 func (a *Activity) saveSources() error {
@@ -232,6 +233,9 @@ func (a *Activity) readStarted() bool {
 	after, lost := activity.Resume(mark, known, oldest, newest)
 	if lost != 0 {
 		a.Log.Warn("the activity: the Security log's records gone before they were read", "lost", lost)
+	}
+	if lost < 0 { // made anew: its numbers from 1 again
+		a.g.Renumbered(securityLog)
 	}
 	// What is older than the first period is left by the log itself: after a long stop, or at the first read
 	query := fmt.Sprintf("*[System[(EventID=%d) and (EventRecordID > %d) and TimeCreated[@SystemTime >= '%s']]]",

@@ -223,6 +223,15 @@ func TestStartedDays(t *testing.T) {
 	if !h.Started(emp, at.Add(48*time.Hour), `y`, false, "Security", 5) {
 		t.Fatal("another date")
 	}
+	// The log made anew: its marks go, the days kept again
+	h.Dirty()
+	h.Renumbered("Security")
+	if len(h.Dirty()) == 0 || !h.Started(emp, at, `y`, false, "Security", 1) || dayOf(t, h, "2027-03-03", emp).Marks["Security"] != 0 {
+		t.Fatal("renumbered")
+	}
+	if h.Started(emp, at, `y`, false, "Security", 1) {
+		t.Fatal("counted twice after renumbered")
+	}
 	h.Forget("2027-03-03")
 	if !h.Started(emp, at, `y`, false, "Security", d.Marks["Security"]) {
 		t.Fatal("forgotten")

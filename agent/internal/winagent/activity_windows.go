@@ -131,8 +131,9 @@ func (a *Activity) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			a.endAll()
-			a.save()
-			a.saveSources()
+			if a.save() { // the bookmark after the days' sums, as at each read
+				a.saveSources()
+			}
 			return nil
 		case <-look.C:
 			a.look()
@@ -165,13 +166,17 @@ func (a *Activity) daily() {
 	a.g.Forget(now.AddDate(0, 0, -activity.KeepDays).Format(time.DateOnly))
 }
 
-func (a *Activity) save() {
+// save keeps the days changed: false when one wasn't kept (kept at the next minute).
+func (a *Activity) save() bool {
+	all := true
 	for _, date := range a.g.Dirty() {
 		if err := a.store.Save(date, a.g.Days(date)); err != nil {
 			a.Log.Warn("the activity: a day not kept", "date", date, "err", err)
-			a.g.MarkDirty(date) // kept at the next minute
+			a.g.MarkDirty(date)
+			all = false
 		}
 	}
+	return all
 }
 
 func (a *Activity) look() {
