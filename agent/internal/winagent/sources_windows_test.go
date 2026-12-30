@@ -170,6 +170,12 @@ func TestActivitySourcesSet(t *testing.T) {
 	if c, err := readChannel(activity.PrintLog); printsErr == nil && (err != nil || c.Enabled != prints.Enabled) {
 		t.Fatal("the print log not set back:", c, prints, err)
 	}
+	// A log set off is cleared all the same (a print in the moment before it was set off: cleared at the next read)
+	if printsErr == nil && !prints.Enabled {
+		if err := clearLog(activity.PrintLog); err != nil {
+			t.Fatal("the print log, off, not cleared:", err)
+		}
+	}
 	// Off still: nothing read, nothing set
 	m := a.src.Bookmarks[securityLog]
 	exec.Command(filepath.Join(sys, "whoami.exe")).Run()
