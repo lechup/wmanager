@@ -69,9 +69,10 @@ func (a *Activity) sources(now time.Time) {
 	}
 	if !on && s.Found != nil {
 		// The print log set back off only once emptied: else left on, read and cleared at the next read
+		// and still empty once off (a print in the moment between: cleared at the next read, the log quiet then)
 		if err := setBack(*s.Found, emptied, a.Log); err != nil {
 			a.Log.Warn("the activity: Windows' settings not set back yet", "err", err)
-		} else if emptied {
+		} else if emptied && (!owed || a.printLogEmpty()) {
 			s.Found = nil
 		}
 		if kept {
@@ -207,7 +208,12 @@ func SetBackSources(dir string, log *slog.Logger) error {
 	}
 	var cleared error
 	if s.PrintLogOwed() { // the prints not read yet go uncounted: the documents' names don't stay
-		if cleared = clearLog(activity.PrintLog); errors.Is(cleared, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+		cleared = clearLog(activity.PrintLog)
+		if cleared == nil { // its own, should the security events be read after
+			at := time.Now().Round(0)
+			noteOwnClears(at)
+			s.Cleared = activity.PruneCleared(append(s.Cleared, at), at.Add(-activity.KeepCleared))
+		} else if errors.Is(cleared, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
 			cleared = nil
 		}
 	}
@@ -389,6 +395,16 @@ func (a *Activity) readPrints() bool {
 		}
 		return err
 	})
+}
+
+// printLogEmpty tells the PrintService log holds no records (or isn't on the computer).
+func (a *Activity) printLogEmpty() bool {
+	_, newest, err := logRecords(activity.PrintLog)
+	if err != nil && !errors.Is(err, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
+		a.Log.Warn("the activity: the print log not read after it was set off", "err", err)
+		return false
+	}
+	return newest == 0
 }
 
 // clearPrints clears the PrintService log, read to its newest, so the documents' names don't stay there: whether it

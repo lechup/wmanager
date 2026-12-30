@@ -1695,7 +1695,8 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
   [trial 68](trials.md#trial-68-the-prints-and-the-print-log-cleared-v15-44b-2)). Where the service turned the log on
   itself, it clears it once its read is kept and nothing was printed since (else at the next read), so the
   documents' names don't stay there; once gathering stops, it reads and clears it once more before it sets it back
-  off, at every read till both are done. Windows writes each clear in the System log (104), and the security events
+  off, at every read till it is off and holds nothing (a clear that keeps failing leaves the log on, warned at each
+  read). Windows writes each clear in the System log (104), and the security events
   leave out the service's own (the log's clears within 10 seconds of one it keeps, kept 60 days), any other clear
   still given. What it doesn't do: a log found off is cleared with the records it held from before (never read: they
   are older than the first period); a log an administrator turns on after the service did can't be told from the
