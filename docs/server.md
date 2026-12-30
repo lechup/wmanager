@@ -33,8 +33,10 @@ what a newer kit needs to `.env` and `secrets/` and keeps the rest. Without the 
 before changing anything. The kit names its images (Caddy, Loki, Grafana, PostgreSQL) by version and digest, so an
 update of the kit is also how they get their security fixes: `docker compose up -d --build` pulls the ones it names
 anew. The repository's Dependabot proposes their new versions as pull requests (`.github/dependabot.yml`), checked by
-CI with the kit: keep the kit up to date, as the server. With Caddy on other ports than 443 (`CADDY_HTTPS_PORT`),
-set `PANEL_PORT_SUFFIX` (e.g. `:8443`) so the links the panel gives out carry the port.
+CI with the kit: keep the kit up to date, as the server. PostgreSQL stays at its major version (17) until a kit
+update moves its data to a newer one (planned before 2.0); its minor versions come as the others. With Caddy on
+other ports than 443 (`CADDY_HTTPS_PORT`), set `PANEL_PORT_SUFFIX` (e.g. `:8443`) so the links the panel gives out
+carry the port.
 
 Then open `https://<the panel's name>`, sign in, and set up the second factor: scan the QR code with an
 authenticator app and keep the ten recovery codes it shows once. Later, on the page "Account", add a passkey (a
