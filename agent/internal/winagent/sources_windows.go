@@ -213,6 +213,7 @@ func SetBackSources(dir string, log *slog.Logger) error {
 			at := time.Now().Round(0)
 			noteOwnClears(at)
 			s.Cleared = activity.PruneCleared(append(s.Cleared, at), at.Add(-activity.KeepCleared))
+			cleared = st.SaveSources(s) // kept whatever setting back does
 		} else if errors.Is(cleared, windows.ERROR_EVT_CHANNEL_NOT_FOUND) {
 			cleared = nil
 		}
