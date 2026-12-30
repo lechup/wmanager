@@ -106,6 +106,20 @@ func TestParseEvent(t *testing.T) {
 	if e, err := ParseEvent([]byte(odd)); err != nil || !strings.HasSuffix(e.Data["NewProcessName"], "ms\ufffdedge\ufffd\ufffd.exe") {
 		t.Fatalf("%q %v", e.Data["NewProcessName"], err)
 	}
+	// A character reference XML doesn't allow (a name a client sends): read, as U+FFFD; others kept
+	ref := strings.Replace(event4688("S-1-5-21-1-2-3-1001", "S-1-0-0"), `msedge.exe`, "a&#x1;b&#0;c&#xFFFF;d&#65;e&amp;&#x1F600;.exe", 1)
+	if e, err := ParseEvent([]byte(ref)); err != nil || !strings.HasSuffix(e.Data["NewProcessName"], "a\ufffdb\ufffdc\ufffddAe&\U0001F600.exe") {
+		t.Fatalf("%q %v", e.Data["NewProcessName"], err)
+	}
+	// The record's number alone
+	if r, err := RecordOf([]byte(ref)); err != nil || r != 5366 {
+		t.Fatal(r, err)
+	}
+	for _, bad := range []string{"<Event/>", "<EventRecordID>x</EventRecordID>", "<EventRecordID>0</EventRecordID>", "<EventRecordID>12"} {
+		if _, err := RecordOf([]byte(bad)); err == nil {
+			t.Errorf("a record of %q", bad)
+		}
+	}
 	for _, bad := range []string{
 		`<Event><System><EventID>x</EventID><EventRecordID>1</EventRecordID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/></System></Event>`,
 		`<Event><System><EventID>1</EventID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/></System></Event>`,

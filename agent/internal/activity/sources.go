@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -145,19 +146,42 @@ type Event struct {
 // MaxEventXML is the most of an event's XML read: a path's longest (32,767 UTF-16 units) fits, in any script.
 const MaxEventXML = 256 << 10
 
+// xmlChar tells a character XML allows.
+func xmlChar(r rune) bool {
+	return r == 0x09 || r == 0x0A || r == 0x0D || r >= 0x20 && r <= 0xD7FF || r >= 0xE000 && r <= 0xFFFD ||
+		r >= 0x10000 && r <= 0x10FFFF
+}
+
+// charRef is a character reference in XML.
+var charRef = regexp.MustCompile(`&#(?:x([0-9A-Fa-f]{1,8})|([0-9]{1,10}));`)
+
 // ParseEvent reads an event's XML. A character XML doesn't allow (U+FFFE, U+FFFF, a control character, which a
-// file's name may have) is read as U+FFFD: such a name doesn't keep its event from being read.
+// file's or a computer's name may have), as itself or as a reference, is read as U+FFFD: such a name doesn't keep
+// its event from being read.
 func ParseEvent(b []byte) (Event, error) {
 	if len(b) > MaxEventXML {
 		return Event{}, fmt.Errorf("an event of %d bytes", len(b))
 	}
 	b = bytes.Map(func(r rune) rune {
-		if r == 0x09 || r == 0x0A || r == 0x0D || r >= 0x20 && r <= 0xD7FF || r >= 0xE000 && r <= 0xFFFD ||
-			r >= 0x10000 && r <= 0x10FFFF {
+		if xmlChar(r) {
 			return r
 		}
 		return '\uFFFD'
 	}, bytes.ToValidUTF8(b, []byte("\uFFFD")))
+	b = charRef.ReplaceAllFunc(b, func(ref []byte) []byte {
+		m := charRef.FindSubmatch(ref)
+		var n uint64
+		var err error
+		if len(m[1]) > 0 {
+			n, err = strconv.ParseUint(string(m[1]), 16, 32)
+		} else {
+			n, err = strconv.ParseUint(string(m[2]), 10, 32)
+		}
+		if err != nil || !xmlChar(rune(n)) {
+			return []byte("\uFFFD")
+		}
+		return ref
+	})
 	e := Event{Data: map[string]string{}}
 	var at, id, record string
 	var path []string
@@ -222,6 +246,21 @@ func ParseEvent(b []byte) (Event, error) {
 		return Event{}, fmt.Errorf("an event's time %q", at)
 	}
 	return e, nil
+}
+
+// RecordOf is an event's record's number, read from its XML alone (the log's ends: none of its other parts keeps
+// it from being read).
+func RecordOf(b []byte) (int64, error) {
+	_, rest, ok := bytes.Cut(b, []byte("<EventRecordID>"))
+	if ok {
+		var n []byte
+		if n, _, ok = bytes.Cut(rest, []byte("</EventRecordID>")); ok {
+			if r, err := strconv.ParseInt(string(bytes.TrimSpace(n)), 10, 64); err == nil && r > 0 {
+				return r, nil
+			}
+		}
+	}
+	return 0, errors.New("an event without its record's number")
 }
 
 // The audit's event of a process created, and its provider

@@ -150,8 +150,8 @@ func logRecords(channel string) (oldest, newest int64, err error) {
 	first := func(flags uintptr) (int64, error) {
 		var r int64
 		_, err := queryEventsFlags(channel, "*", 1, flags, func(b []byte) error {
-			e, err := activity.ParseEvent(b)
-			r = e.Record
+			var err error
+			r, err = activity.RecordOf(b) // its number only: another's text in it doesn't stop the reads
 			return err
 		})
 		return r, err
