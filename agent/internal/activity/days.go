@@ -10,8 +10,9 @@ import (
 )
 
 // The day's sums (docs/v1.5.md, "How it reaches the server"): for each person and day on the computer, the active
-// time, per hour of the day, per foreground program and per browser's page title; and the time a session of theirs
-// had no helper in it, "not gathered". No sample is kept, no time of day finer than an hour.
+// time, per hour of the day, per foreground program and per browser's page title; the time a session of theirs had no
+// helper in it, "not gathered"; and the programs started for them (sources.go). No sample is kept, no time of day
+// finer than an hour.
 
 // The limits of a day's sums, per person: the different page titles and programs kept; beyond them, "other"
 const (
@@ -39,6 +40,9 @@ type Day struct {
 	Titles        []TitleTime   `json:"titles"`
 	OtherTitles   int64         `json:"other_titles_ms"` // past MaxTitles
 	NotGathered   int64         `json:"not_gathered_ms"` // a session of theirs without a helper in it
+	// the programs started for them, in the background too (Windows' event 4688), by how often
+	Started      []StartedProgram `json:"started"`
+	OtherStarted int64            `json:"other_started"` // past MaxPrograms
 }
 
 // ProgramTime is the active time with a program in the foreground.
@@ -55,6 +59,13 @@ type TitleTime struct {
 	Browser string `json:"browser"` // the browser's file name
 	Title   string `json:"title"`
 	Ms      int64  `json:"ms"`
+}
+
+// StartedProgram is a program started for a person that day, how often.
+type StartedProgram struct {
+	Program string `json:"program"` // its path, the profile's folder written %USERPROFILE%
+	Windows bool   `json:"windows"` // Windows' own: under its folder
+	Count   int64  `json:"count"`
 }
 
 // Gatherer sums the samples of the employees' sessions into their days. Safe for use by more than one goroutine.
@@ -81,6 +92,7 @@ type day struct {
 	Day
 	programs map[programKey]*ProgramTime
 	titles   map[titleKey]int64
+	started  map[string]*StartedProgram
 }
 
 type taken struct {
@@ -183,7 +195,7 @@ func (g *Gatherer) day(date, employee string) *day {
 	d := g.days[k]
 	if d == nil {
 		d = &day{Day: Day{Date: date, Employee: employee}, programs: map[programKey]*ProgramTime{},
-			titles: map[titleKey]int64{}}
+			titles: map[titleKey]int64{}, started: map[string]*StartedProgram{}}
 		g.days[k] = d
 	}
 	return d
@@ -210,6 +222,25 @@ func (d *day) addTitle(k titleKey, ms int64) {
 		return
 	}
 	d.titles[k] += ms
+}
+
+func (d *day) addStarted(program string, windows bool, n int64) {
+	if p := d.started[program]; p != nil {
+		p.Count += n
+		return
+	}
+	if len(d.started) >= MaxPrograms {
+		d.OtherStarted += n
+		return
+	}
+	d.started[program] = &StartedProgram{Program: program, Windows: windows, Count: n}
+}
+
+// Started counts a program started for an employee at at (the event's time), Windows' own or not.
+func (g *Gatherer) Started(employee string, at time.Time, program string, windows bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.day(at.In(g.loc).Format(time.DateOnly), employee).addStarted(program, windows, 1)
 }
 
 // Days gives the sums of a date, a Day per employee in order, their programs and titles by time spent.
@@ -259,6 +290,13 @@ func (d *day) snapshot() Day {
 	slices.SortFunc(out.Titles, func(a, b TitleTime) int {
 		return cmp.Or(cmp.Compare(b.Ms, a.Ms), strings.Compare(a.Browser, b.Browser), strings.Compare(a.Title, b.Title))
 	})
+	out.Started = make([]StartedProgram, 0, len(d.started))
+	for _, p := range d.started {
+		out.Started = append(out.Started, *p)
+	}
+	slices.SortFunc(out.Started, func(a, b StartedProgram) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Program, b.Program))
+	})
 	return out
 }
 
@@ -284,6 +322,10 @@ func (g *Gatherer) Restore(days []Day) {
 		}
 		d.OtherTitles += in.OtherTitles
 		d.NotGathered += in.NotGathered
+		for _, p := range in.Started {
+			d.addStarted(p.Program, p.Windows, p.Count)
+		}
+		d.OtherStarted += in.OtherStarted
 	}
 }
 

@@ -1,0 +1,198 @@
+package activity
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPeriods(t *testing.T) {
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	var p Periods
+	if p.On() || p.Covers(at) {
+		t.Fatal("empty")
+	}
+	p.Turn(false, at) // off, nothing open: nothing
+	p.Turn(true, at)
+	p.Turn(true, at.Add(time.Hour)) // on still: the same period
+	if len(p) != 1 || !p.On() || !p.Covers(at) || p.Covers(at.Add(-time.Second)) || !p.Covers(at.Add(48*time.Hour)) {
+		t.Fatalf("%+v", p)
+	}
+	p.Turn(false, at.Add(2*time.Hour))
+	if p.On() || !p.Covers(at.Add(2*time.Hour-time.Second)) || p.Covers(at.Add(2*time.Hour)) {
+		t.Fatalf("%+v", p)
+	}
+	p.Turn(true, at.Add(5*time.Hour))
+	if !p.Covers(at.Add(6*time.Hour)) || p.Covers(at.Add(3*time.Hour)) || len(p) != 2 {
+		t.Fatalf("%+v", p)
+	}
+	// Closed before its start (a clock set back): it goes
+	p.Turn(false, at.Add(4*time.Hour))
+	if len(p) != 1 || p.On() {
+		t.Fatalf("%+v", p)
+	}
+	p.Turn(true, at.Add(10*time.Hour))
+	p.Prune(at.Add(3 * time.Hour)) // the first closed before: dropped; the open one stays
+	if len(p) != 1 || !p.On() || p[0].From != at.Add(10*time.Hour) {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestSourcesKept(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	s, err := st.LoadSources()
+	if err != nil || s.Periods != nil || s.Found != nil {
+		t.Fatal(s, err)
+	}
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	s.Periods.Turn(true, at)
+	s.Bookmarks = map[string]int64{"Security": 42}
+	s.Found = &Found{ProcessAudit: 2, SecurityMaxSize: 20 << 20}
+	if err := st.SaveSources(s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.LoadSources()
+	if err != nil || len(got.Periods) != 1 || !got.Periods[0].From.Equal(at) || !got.Periods.On() ||
+		got.Bookmarks["Security"] != 42 || *got.Found != *s.Found {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestResume(t *testing.T) {
+	for _, c := range []struct {
+		mark           int64
+		known          bool
+		oldest, newest int64
+		after, lost    int64
+	}{
+		{0, false, 100, 200, 0, 0}, // the first read: the whole log
+		{150, true, 100, 200, 150, 0},
+		{200, true, 100, 200, 200, 0}, // read to its newest
+		{150, true, 0, 0, 150, 0},     // empty (cleared): its numbers go on
+		{150, true, 160, 300, 150, 9}, // rolled over: 151 to 159 gone
+		{150, true, 1, 20, 0, -1},     // made anew
+	} {
+		if after, lost := Resume(c.mark, c.known, c.oldest, c.newest); after != c.after || lost != c.lost {
+			t.Errorf("%+v: %d %d", c, after, lost)
+		}
+	}
+}
+
+// A process creation as Windows 11 writes it (trial 55's shape)
+const started4688 = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Security-Auditing' Guid='{54849625-5478-4994-a5ba-3e3b0328c30d}'/><EventID>4688</EventID><Version>2</Version><Level>0</Level><Task>13312</Task><Opcode>0</Opcode><Keywords>0x8020000000000000</Keywords><TimeCreated SystemTime='2026-12-30T12:58:01.1234567Z'/><EventRecordID>5366</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='9524'/><Channel>Security</Channel><Computer>WM-TEST-PRO</Computer><Security/></System><EventData><Data Name='SubjectUserSid'>%s</Data><Data Name='SubjectUserName'>emp1</Data><Data Name='SubjectDomainName'>WM-TEST-PRO</Data><Data Name='SubjectLogonId'>0x2f5c1</Data><Data Name='NewProcessId'>0x1a2c</Data><Data Name='NewProcessName'>C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe</Data><Data Name='TokenElevationType'>%%1936</Data><Data Name='ProcessId'>0x10f4</Data><Data Name='CommandLine'></Data><Data Name='TargetUserSid'>%s</Data><Data Name='TargetUserName'>-</Data><Data Name='TargetDomainName'>-</Data><Data Name='TargetLogonId'>0x0</Data><Data Name='ParentProcessName'>C:\Windows\explorer.exe</Data><Data Name='MandatoryLabel'>S-1-16-8192</Data></EventData></Event>`
+
+func event4688(subject, target string) string {
+	return strings.Replace(strings.Replace(started4688, "%s", subject, 1), "%s", target, 1)
+}
+
+func TestParseEvent(t *testing.T) {
+	e, err := ParseEvent([]byte(event4688("S-1-5-21-1-2-3-1001", "S-1-0-0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != 4688 || e.Record != 5366 || e.Provider != SecurityAudits ||
+		!e.At.Equal(time.Date(2026, 12, 30, 12, 58, 1, 123456700, time.UTC)) ||
+		e.Data["NewProcessName"] != `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` ||
+		e.Data["TokenElevationType"] != "%%1936" || e.Data["CommandLine"] != "" || len(e.Data) != 15 {
+		t.Fatalf("%+v", e)
+	}
+	// UserData's items by their names, and the System part's UserID (a print's event 307, part 44b-2's shape)
+	e, err = ParseEvent([]byte(`<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-PrintService'/><EventID>307</EventID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/><EventRecordID>7</EventRecordID><Security UserID='S-1-5-21-1-2-3-1001'/></System><UserData><DocumentPrinted xmlns='http://manifests.microsoft.com/win/2005/08/windows/printing/spooler/core/events'><Param1>3</Param1><Param2>Drukuj dokument</Param2><Param3>emp1</Param3></DocumentPrinted></UserData></Event>`))
+	if err != nil || e.ID != 307 || e.User != "S-1-5-21-1-2-3-1001" || e.Data["Param1"] != "3" || e.Data["Param3"] != "emp1" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	for _, bad := range []string{
+		`<Event><System><EventID>x</EventID><EventRecordID>1</EventRecordID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/></System></Event>`,
+		`<Event><System><EventID>1</EventID><TimeCreated SystemTime='2026-12-30T13:00:00Z'/></System></Event>`,
+		`<Event><System><EventID>1</EventID><EventRecordID>1</EventRecordID></System></Event>`,
+		`<Event><System><EventID>1</EventID>`,
+		"<Event>" + string(make([]byte, MaxEventXML)) + "</Event>",
+	} {
+		if _, err := ParseEvent([]byte(bad)); err == nil {
+			t.Errorf("read: %.80s", bad)
+		}
+	}
+}
+
+func TestStartedOf(t *testing.T) {
+	for _, c := range []struct {
+		subject, target, sid string
+	}{
+		{"S-1-5-21-1-2-3-1001", "S-1-0-0", "S-1-5-21-1-2-3-1001"},  // one the person started
+		{"S-1-5-18", "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1001"}, // one Windows started for them
+		{"S-1-5-18", "S-1-0-0", "S-1-5-18"},                        // Windows' own: not an employee's, left by the caller
+		{"S-1-0-0", "S-1-0-0", ""},
+		{"-", "", ""},
+	} {
+		e, err := ParseEvent([]byte(event4688(c.subject, c.target)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid, program, ok := StartedOf(e)
+		if sid != c.sid || ok != (c.sid != "") || ok && program != `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` {
+			t.Errorf("%+v: %q %q %v", c, sid, program, ok)
+		}
+	}
+	e, _ := ParseEvent([]byte(event4688("S-1-5-21-1-2-3-1001", "S-1-0-0")))
+	e.Provider = "Someone-Else"
+	if _, _, ok := StartedOf(e); ok {
+		t.Error("another provider's 4688")
+	}
+	e.Provider, e.ID = SecurityAudits, 4689
+	if _, _, ok := StartedOf(e); ok {
+		t.Error("another event")
+	}
+}
+
+func TestWindowsOwn(t *testing.T) {
+	for p, want := range map[string]bool{
+		`C:\Windows\System32\dllhost.exe`: true,
+		`c:\windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\x.exe`: true,
+		`C:\WindowsApps\x.exe`: false,
+		`C:\Windows`:           false,
+		`C:\Program Files\Mozilla Firefox\firefox.exe`: false,
+	} {
+		if WindowsOwn(p, `C:\Windows\`) != want {
+			t.Errorf("%s: %v", p, !want)
+		}
+	}
+	if WindowsOwn(`C:\Windows\x.exe`, "") {
+		t.Error("no folder")
+	}
+}
+
+func TestStartedDays(t *testing.T) {
+	g := NewGatherer(time.UTC)
+	at := time.Date(2027, 3, 1, 23, 59, 59, 0, time.UTC)
+	g.Started(emp, at, `C:\Windows\System32\dllhost.exe`, true)
+	g.Started(emp, at, `%USERPROFILE%\a.exe`, false)
+	g.Started(emp, at, `%USERPROFILE%\a.exe`, false)
+	g.Started(emp, at.Add(time.Second), `%USERPROFILE%\a.exe`, false) // the next day
+	d := dayOf(t, g, "2027-03-01", emp)
+	if len(d.Started) != 2 || d.Started[0] != (StartedProgram{`%USERPROFILE%\a.exe`, false, 2}) ||
+		d.Started[1] != (StartedProgram{`C:\Windows\System32\dllhost.exe`, true, 1}) || d.ActiveMs != 0 {
+		t.Fatalf("%+v", d)
+	}
+	if n := dayOf(t, g, "2027-03-02", emp); len(n.Started) != 1 || n.Started[0].Count != 1 {
+		t.Fatalf("%+v", n)
+	}
+	// Past MaxPrograms: other
+	for i := range MaxPrograms + 3 {
+		g.Started(emp, at, `C:\p`+string(rune('a'+i%26))+string(rune('a'+i/26)), false)
+	}
+	d = dayOf(t, g, "2027-03-01", emp)
+	if len(d.Started) != MaxPrograms || d.OtherStarted != 5 {
+		t.Fatalf("%d %d", len(d.Started), d.OtherStarted)
+	}
+	// Kept and taken back
+	h := NewGatherer(time.UTC)
+	h.Restore(g.Days("2027-03-01"))
+	h.Restore(g.Days("2027-03-01"))
+	r := dayOf(t, h, "2027-03-01", emp)
+	if len(r.Started) != MaxPrograms || r.OtherStarted != 2*5 {
+		t.Fatalf("%d %d", len(r.Started), r.OtherStarted)
+	}
+	if r.Started[0].Program != `%USERPROFILE%\a.exe` || r.Started[0].Count != 4 {
+		t.Fatalf("%+v", r.Started[0])
+	}
+}

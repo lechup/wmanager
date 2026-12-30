@@ -35,11 +35,16 @@ func (st Store) Save(date string, days []Day) error {
 	if err != nil {
 		return err
 	}
+	return st.write(st.path(date), b)
+}
+
+// write writes a file of the folder's whole to disk before it takes its name: a power cut leaves the old file or the
+// new one.
+func (st Store) write(path string, b []byte) error {
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return err
 	}
-	// Written whole to disk before it takes the date's name: a power cut leaves the old file or the new one
-	tmp := st.path(date) + ".new"
+	tmp := path + ".new"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -55,7 +60,7 @@ func (st Store) Save(date string, days []Day) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, st.path(date))
+	return os.Rename(tmp, path)
 }
 
 // Load reads a date's days (none: an empty list).

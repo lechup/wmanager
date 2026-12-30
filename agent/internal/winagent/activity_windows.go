@@ -25,16 +25,20 @@ import (
 
 // Activity gathers the statistics of the computer's use (v1.5, requirement 44; docs/v1.5.md, "What a computer
 // gathers"): a helper, wmanager-agent activity, in each session of an employee's account, started with the session's
-// token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own. The
-// service runs it once the state turns gathering on (part 44e).
+// token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own; and
+// the sources besides (sources_windows.go). The service runs it once the state turns gathering on (part 44e).
 type Activity struct {
 	Dir    string // where the days are kept: a folder under ProgramData, SYSTEM's and the administrators' only
 	Helper string // the program the helper runs: the agent's own, in its folder under Program Files
 	Log    *slog.Logger
+	// Gathering tells whether gathering is on at a time, as the state says (part 44e); nil: off
+	Gathering    func(time.Time) bool
+	SourcesEvery time.Duration // how often the sources are read; 0: SourcesEvery
 
 	g     *activity.Gatherer
 	ss    *activity.Sessions
 	store activity.Store
+	src   activity.Sources
 	today string
 	kick  chan struct{}
 	mu    sync.Mutex
@@ -88,11 +92,21 @@ func (a *Activity) Run(ctx context.Context) error {
 		}
 		a.g.Restore(days)
 	}
+	if a.src, err = a.store.LoadSources(); err != nil {
+		a.Log.Error("the activity: the sources' state not read, Windows' settings as found lost", "err", err)
+	}
 	look := time.NewTicker(activity.LookEvery)
 	defer look.Stop()
 	save := time.NewTicker(time.Minute)
 	defer save.Stop()
+	every := a.SourcesEvery
+	if every <= 0 {
+		every = SourcesEvery
+	}
+	sources := time.NewTicker(every)
+	defer sources.Stop()
 	a.look()
+	a.sources(time.Now())
 	for {
 		select {
 		case <-ctx.Done():
@@ -108,6 +122,8 @@ func (a *Activity) Run(ctx context.Context) error {
 		case <-save.C:
 			a.save()
 			a.daily()
+		case <-sources.C:
+			a.sources(time.Now())
 		}
 	}
 }
@@ -397,7 +413,12 @@ func employeeOf(token windows.Token) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	account, domain, use, err := u.User.Sid.LookupAccount("")
+	return employeeOfSID(u.User.Sid)
+}
+
+// employeeOfSID is employeeOf's, of an account's SID.
+func employeeOfSID(sid *windows.SID) (string, error) {
+	account, domain, use, err := sid.LookupAccount("")
 	if err != nil {
 		return "", err
 	}
@@ -417,7 +438,7 @@ func employeeOf(token windows.Token) (string, error) {
 		return "", fmt.Errorf("the account %s: %w", account, err)
 	}
 	i24 := (*userInfo24)(unsafe.Pointer(buf))
-	local := i24.InternetIdentity == 0 && i24.UserSid != nil && i24.UserSid.Equals(u.User.Sid)
+	local := i24.InternetIdentity == 0 && i24.UserSid != nil && i24.UserSid.Equals(sid)
 	windows.NetApiBufferFree(buf)
 	if !local {
 		return "", nil
