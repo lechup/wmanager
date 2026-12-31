@@ -43,10 +43,10 @@
 {{if .OtherStarted}}<tr><td class="muted">{{t "stats.others"}}</td><td>{{.OtherStarted}}</td></tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "stats.nothing"}}</p>{{end}}
 <h2>{{t "stats.prints"}}</h2>
-{{if or .Prints .OtherPrints.Jobs}}<table>
+{{if or .Prints .OtherPrints.Jobs .OtherPrints.Pages}}<table>
 <thead><tr><th>{{t "stats.printer"}}</th><th>{{t "stats.jobs"}}</th><th>{{t "stats.pages"}}</th></tr></thead>
 <tbody>{{range .Prints}}<tr><td>{{.Printer}}</td><td>{{.Jobs}}</td><td>{{.Pages}}</td></tr>{{end}}
-{{if .OtherPrints.Jobs}}<tr><td class="muted">{{t "stats.others"}}</td><td>{{.OtherPrints.Jobs}}</td><td>{{.OtherPrints.Pages}}</td></tr>{{end}}</tbody>
+{{if or .OtherPrints.Jobs .OtherPrints.Pages}}<tr><td class="muted">{{t "stats.others"}}</td><td>{{.OtherPrints.Jobs}}</td><td>{{.OtherPrints.Pages}}</td></tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "stats.nothing"}}</p>{{end}}
 <h2>{{t "stats.network"}}</h2>
 {{if or .Network .OtherNetwork.SentBytes .OtherNetwork.RecvBytes}}<table>

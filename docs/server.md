@@ -722,8 +722,8 @@ from an employee's form, and from a computer's page:
 - **A person's export** (`/c/{company}/statistics/export/{employee}?from&to&computer`, part 44c-4c, decided
   2026-12-31): the period their page shows, as it shows it, a ZIP of CSV files (UTF-8 with its mark for
   spreadsheets, a value a spreadsheet would take for a formula quoted): `person.csv` (their name and id, the period,
-  the computer chosen), `days.csv` (each day by computer: the active time, the time not gathered and each hour's, in
-  seconds), and the period's sums, each the most first and its others last (`row`: `listed` or `others`):
+  the computer chosen), `days.csv` (each day by computer: the active time and the time not gathered, in seconds),
+  `hours.csv` (the period's active time by the hour of the day, as the page's bars), and the period's sums, each the most first and its others last (`row`: `listed` or `others`):
   `programs.csv`, `titles.csv`, `started.csv`, `prints.csv`, `network.csv`. Linked from the page when it has days;
   who may see the page may export it, the same checks first.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
@@ -761,10 +761,10 @@ from an employee's form, and from a computer's page:
   anyone else (the right "data" alone too) nothing, the pages not found.
 - **The audit log:** each opening of a person's page is an entry (`activity.view`: who, whose by their id, the period
   and the computer chosen), written in the transaction that reads the days: no day shown without it, none for a page
-  refused; each export of it one so (`activity.export`). A computer's page is one such entry for each person it shows (the computer named, and `page`:
-  `computer`, as it shows less than a person's), none for its power alone; a unit's or a site's sums one naming
-  everyone in them, none for no one. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
-  statistics, nor the person's name.
+  refused; each export of it one so (`activity.export`). A computer's page is one such entry for each person it shows
+  (the computer named, and `page`: `computer`, as it shows less than a person's), none for its power alone; a unit's
+  or a site's sums one naming everyone in them, none for no one. The list of people and computers is none. The log
+  being every member's to read, it shows who looked, never the statistics, nor the person's name.
 
 ```mermaid
 sequenceDiagram

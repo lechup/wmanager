@@ -4,10 +4,12 @@ import (
 	"archive/zip"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/lechup/wmanager/server/internal/activity"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/computers"
 )
 
 // The export of a person's statistics of use (v1.5, part 44c-4c; docs/server.md, "Statistics of the computers'
@@ -16,8 +18,14 @@ import (
 // company's audit log, as the page's view is one, in the transaction that reads the days. Who may see the page may
 // export it, the same checks first.
 
-// personStatisticsExport is GET /c/{company}/statistics/export/{employee}?from&to&computer.
+// personStatisticsExport is GET /c/{company}/statistics/export/{employee}?from&to&computer (not HEAD: an entry with
+// nothing given).
 func (s *Server) personStatisticsExport(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	if r.Method == http.MethodHead {
+		w.Header().Set("Allow", http.MethodGet)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
 	p, scope, ok := s.personStatistics(w, r, ses)
 	if !ok {
 		return
@@ -36,7 +44,7 @@ func (s *Server) personStatisticsExport(w http.ResponseWriter, r *http.Request, 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	z := zip.NewWriter(w)
-	for _, f := range statisticsFiles(v, p.Period) {
+	for _, f := range statisticsFiles(v, p) {
 		out, err := z.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: s.Auth.Now().UTC()})
 		if err != nil {
 			return
@@ -54,34 +62,27 @@ type statisticsFile struct {
 	rows [][]string
 }
 
-// statisticsFiles are a person's period's CSV files: the person and the period; each day by computer (the times in
-// seconds, each hour's too); the period's sums as the page shows them, each list's most first, its others last (its
-// row "others").
-func statisticsFiles(v activity.Viewed, p activity.Period) []statisticsFile {
+// statisticsFiles are a person's period's CSV files, as the page shows it (p): the person and the period; each day by
+// computer (the times in seconds); the period's active time by the hour; the period's sums, each list's most first,
+// its others last (its row "others").
+func statisticsFiles(v activity.Viewed, p PersonStatisticsPage) []statisticsFile {
 	sec := func(ms int64) string { return strconv.FormatInt((ms+500)/1000, 10) }
 	n := func(i int64) string { return strconv.FormatInt(i, 10) }
 	computer := ""
-	for _, d := range v.Days {
-		if d.Computer == p.Computer {
-			computer = d.ComputerName
-			break
-		}
+	if i := slices.IndexFunc(p.Computers, func(pc computers.Computer) bool { return pc.ID == p.Period.Computer }); i >= 0 {
+		computer = p.Computers[i].Name
 	}
 	person := statisticsFile{"person.csv", [][]string{{"name", "employee_id", "from", "to", "computer_id", "computer"},
-		{v.Name, v.EmployeeID, p.From, p.To, p.Computer, computer}}}
-	head := []string{"date", "computer_id", "computer", "active_seconds", "not_gathered_seconds"}
-	for h := range 24 {
-		head = append(head, "h"+strconv.Itoa(100 + h)[1:]+"_seconds")
-	}
-	days := statisticsFile{"days.csv", [][]string{head}}
+		{v.Name, v.EmployeeID, p.Period.From, p.Period.To, p.Period.Computer, computer}}}
+	days := statisticsFile{"days.csv", [][]string{{"date", "computer_id", "computer", "active_seconds", "not_gathered_seconds"}}}
 	for _, d := range v.Days {
-		row := []string{d.Date, d.Computer, d.ComputerName, sec(d.ActiveMs), sec(d.NotGatheredMs)}
-		for _, ms := range d.HoursMs {
-			row = append(row, sec(ms))
-		}
-		days.rows = append(days.rows, row)
+		days.rows = append(days.rows, []string{d.Date, d.Computer, d.ComputerName, sec(d.ActiveMs), sec(d.NotGatheredMs)})
 	}
 	t := v.Totals
+	hours := statisticsFile{"hours.csv", [][]string{{"hour", "active_seconds"}}}
+	for h, ms := range t.HoursMs {
+		hours.rows = append(hours.rows, []string{strconv.Itoa(h), sec(ms)})
+	}
 	programs := statisticsFile{"programs.csv", [][]string{{"row", "program", "name", "kind", "app", "seconds"}}}
 	for _, x := range t.Programs {
 		programs.rows = append(programs.rows, []string{"listed", x.Program, x.Name, x.Kind, x.App, sec(x.Ms)})
@@ -117,5 +118,5 @@ func statisticsFiles(v activity.Viewed, p activity.Period) []statisticsFile {
 	if t.OtherNetwork.SentBytes > 0 || t.OtherNetwork.RecvBytes > 0 {
 		network.rows = append(network.rows, []string{"others", "", n(t.OtherNetwork.SentBytes), n(t.OtherNetwork.RecvBytes)})
 	}
-	return []statisticsFile{person, days, programs, titles, started, prints, network}
+	return []statisticsFile{person, days, hours, programs, titles, started, prints, network}
 }

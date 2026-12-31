@@ -69,26 +69,34 @@ func TestStatisticsExport(t *testing.T) {
 	if _, err := statements.SubmitState(ctx, e.panel.Store, "https://wm.example.com", me, acme, st, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	var jan string
+	var jan, ewa string
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Jan Kowalski', now()) RETURNING replace(id::text, '-', '')`, acme).Scan(&jan)
+		if err := tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Jan Kowalski', now()) RETURNING replace(id::text, '-', '')`, acme).Scan(&jan); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Ewa Nowak', now()) RETURNING replace(id::text, '-', '')`, acme).Scan(&ewa)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	today := now.UTC().Format(time.DateOnly)
 	yesterday := now.UTC().AddDate(0, 0, -1).Format(time.DateOnly)
-	day := func(pc, date string, active int64, sums string) {
+	day := func(pc, date string, active int64, sums string, emp ...string) {
 		t.Helper()
 		hours := make([]int64, 24)
 		hours[9] = active
+		who := jan
+		if len(emp) > 0 {
+			who = emp[0]
+		}
 		exec(`INSERT INTO activity_days (company_id, computer_id, employee_id, day, rev, received_at, active_ms, not_gathered_ms, hours_ms, sums)
-		      VALUES ($1, $2, $3::uuid, $4::date, 1, now(), $5, 1500, $6, $7::jsonb)`, acme, pc, jan, date, active, hours, sums)
+		      VALUES ($1, $2, $3::uuid, $4::date, 1, now(), $5, 1500, $6, $7::jsonb)`, acme, pc, who, date, active, hours, sums)
 	}
 	day(desk, today, 3_600_000, `{"programs":[{"program":"C:\\Windows\\notepad.exe","name":"Notepad","ms":3000000}],"other_programs_ms":600000,
 		"titles":[{"browser":"msedge","title":"=HYPERLINK(\"http://x\")","ms":60000}],"prints":[{"printer":"HP-2","jobs":1,"pages":3}],
 		"network":[{"program":"c:\\a.exe","sent_bytes":2500000,"recv_bytes":7}],"started":[{"program":"C:\\a.exe","windows":true,"count":4}],
 		"other_titles_ms":30000,"other_started":2,"other_prints":{"printer":"","jobs":1,"pages":5},"other_network":{"program":"","sent_bytes":10,"recv_bytes":20}}`)
 	day(lab, yesterday, 7_200_000, `{"programs":[{"program":"C:\\lab\\scope.exe","ms":7200000}]}`)
+	day(lab, today, 60_000, `{"other_prints":{"printer":"","jobs":0,"pages":4}}`, ewa)
 
 	files := func(body string) map[string][][]string {
 		t.Helper()
@@ -129,7 +137,7 @@ func TestStatisticsExport(t *testing.T) {
 		t.Fatalf("the export: %d %.2000s", code, body)
 	}
 	f := files(body)
-	if len(f) != 7 {
+	if len(f) != 8 {
 		t.Fatalf("the files: %v", f)
 	}
 	want := map[string][][]string{
@@ -146,11 +154,14 @@ func TestStatisticsExport(t *testing.T) {
 			t.Fatalf("%s: %q", name, got)
 		}
 	}
-	d := f["days.csv"]
-	if len(d) != 3 || len(d[0]) != 29 || d[0][5] != "h00_seconds" || d[0][28] != "h23_seconds" ||
-		strings.Join(d[1][:5], "|") != today+"|"+desk+"|DESK-07|3600|2" || d[1][14] != "3600" || d[1][5] != "0" ||
-		strings.Join(d[2][:5], "|") != yesterday+"|"+lab+"|LAB-01|7200|2" {
+	if d := f["days.csv"]; strings.Join(flat(d), "|") != "date,computer_id,computer,active_seconds,not_gathered_seconds|"+
+		today+","+desk+",DESK-07,3600,2|"+yesterday+","+lab+",LAB-01,7200,2" {
 		t.Fatalf("days.csv: %q", d)
+	}
+	// The hours as the page's bars: the period's, not each day's
+	if hs := f["hours.csv"]; len(hs) != 25 || strings.Join(hs[0], ",") != "hour,active_seconds" || strings.Join(hs[1], ",") != "0,0" ||
+		strings.Join(hs[10], ",") != "9,10800" || strings.Join(hs[24], ",") != "23,0" {
+		t.Fatalf("hours.csv: %q", hs)
 	}
 	if entries("activity.export") != 1 || entries("activity.view") != views || entries(`employee":"`+jan) != views+1 {
 		t.Fatal("the entries:", entries("activity.export"), entries("activity.view"))
@@ -164,8 +175,27 @@ func TestStatisticsExport(t *testing.T) {
 	if f := files(body); len(f["days.csv"]) != 2 || f["person.csv"][1][4] != lab || f["person.csv"][1][5] != "LAB-01" || len(f["titles.csv"]) != 1 {
 		t.Fatalf("one computer: %q", f)
 	}
-	// Refused: a bad period, an unknown person, a computer not the company's; no entry
+	// A computer with no days in the period: named still, its sums empty
+	_, body = owner.get("/c/" + acme + "/statistics/export/" + jan + "?from=" + today + "&to=" + today + "&computer=" + lab)
+	if f := files(body); len(f["days.csv"]) != 1 || f["person.csv"][1][5] != "LAB-01" || len(f["programs.csv"]) != 1 {
+		t.Fatalf("no days there: %q", f)
+	}
+	// Others printed with pages only: on the page as in the export
+	owner.get("/c/" + acme + "/statistics/" + ewa)
+	if !strings.Contains(owner.last, `<tr><td class="muted">Others</td><td>0</td><td>4</td></tr>`) {
+		t.Fatalf("Ewa's prints: %.8000s", owner.last)
+	}
+	if _, body := owner.get("/c/" + acme + "/statistics/export/" + ewa); strings.Join(flat(files(body)["prints.csv"]), "|") != "row,printer,jobs,pages|others,,0,4" {
+		t.Fatalf("Ewa's export: %q", files(body)["prints.csv"])
+	}
+	// HEAD: nothing given, no entry
 	n := entries("activity.export")
+	if req, _ := http.NewRequest(http.MethodHead, e.srv.URL+export, nil); req != nil {
+		if code, _ := owner.do(req); code != http.StatusMethodNotAllowed {
+			t.Fatal("HEAD:", code)
+		}
+	}
+	// Refused: a bad period, an unknown person, a computer not the company's; no entry
 	for path, want := range map[string]int{"/c/" + acme + "/statistics/export/" + jan + "?from=" + today + "&to=" + yesterday: http.StatusBadRequest,
 		"/c/" + acme + "/statistics/export/" + strings.Repeat("0", 32): http.StatusNotFound,
 		export + "&computer=" + strings.Repeat("ee", 32):               http.StatusNotFound} {
