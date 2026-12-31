@@ -137,18 +137,40 @@ func followGroups(ctx context.Context, tx pgx.Tx, companyID string, edits []Grou
 		})
 	}
 	// The people's rights, then the tokens', then the SSO rules', each row locked as it is read
-	people, err := collect(`SELECT account_id::text, groups FROM member_rights WHERE company_id = $1 ORDER BY account_id FOR UPDATE`)
+	// (a person's groups, and each right's of an SSO sign-in: right_groups)
+	prows, err := tx.Query(ctx, `SELECT account_id::text, groups, right_groups FROM member_rights WHERE company_id = $1 ORDER BY account_id FOR UPDATE`, companyID)
+	if err != nil {
+		return nil, err
+	}
+	type person struct {
+		id     string
+		groups []string
+		rights map[string][]string
+	}
+	people, err := pgx.CollectRows(prows, func(r pgx.CollectableRow) (person, error) {
+		var x person
+		return x, r.Scan(&x.id, &x.groups, &x.rights)
+	})
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range people {
-		if gs, took := follow(p.groups); len(took) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE member_rights SET groups = $3 WHERE account_id = $1 AND company_id = $2`,
-				p.id, companyID, gs); err != nil {
+		gs, took := follow(p.groups)
+		for right, rgs := range p.rights {
+			var t []*groupChange
+			if p.rights[right], t = follow(rgs); len(t) > 0 {
+				took = append(took, t...)
+			}
+		}
+		if len(took) > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE member_rights SET groups = $3, right_groups = $4 WHERE account_id = $1 AND company_id = $2`,
+				p.id, companyID, gs, p.rights); err != nil {
 				return nil, err
 			}
 			for _, c := range took {
-				c.Members = append(c.Members, p.id)
+				if !slices.Contains(c.Members, p.id) {
+					c.Members = append(c.Members, p.id)
+				}
 			}
 		}
 	}

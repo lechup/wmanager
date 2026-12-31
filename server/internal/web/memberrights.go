@@ -28,6 +28,15 @@ type MemberRightsPage struct {
 	Computers []verify.Computer // the computers the newest state lists
 	Saved     bool
 	Error     string
+	// PerRight are the person's rights each over its own groups, as an SSO sign-in gave them (none: every right
+	// over the units below), said before the form, whose saving gives every right its units
+	PerRight []RightGroups
+}
+
+// RightGroups is a right and the groups it is given over.
+type RightGroups struct {
+	Right  string
+	Groups []string
 }
 
 func (s *Server) memberRightsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -60,15 +69,19 @@ func (s *Server) showMemberRights(w http.ResponseWriter, r *http.Request, ses au
 	}
 	p := MemberRightsPage{Company: c, Member: members[i], Rights: statements.ServerRights, Error: errKey,
 		Saved: r.URL.Query().Get("saved") == "1" && errKey == ""}
-	if form != nil {
-		p.Form = *form
-	} else {
-		all, err := statements.MemberRightsOf(r.Context(), s.Store, ses.AccountID, c.ID)
-		if err != nil {
-			s.internal(w, r, err)
-			return
+	all, err := statements.MemberRightsOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	// The rights kept: each right's groups said (after a save refused too, nothing changed by it), the form as typed
+	if kept := all[p.Member.AccountID]; len(kept.RightGroups) > 0 {
+		for _, right := range kept.Rights {
+			p.PerRight = append(p.PerRight, RightGroups{Right: right, Groups: kept.GroupsOf(right)})
 		}
-		p.Form = all[p.Member.AccountID]
+	}
+	if p.Form = all[p.Member.AccountID]; form != nil {
+		p.Form = *form
 	}
 	st, err := s.newestState(r, ses, c.ID)
 	if err != nil {

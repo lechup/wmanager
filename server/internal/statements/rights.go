@@ -20,26 +20,39 @@ import (
 // The rights in the panel that only the server checks (requirement 24, docs/architecture.md "People and their
 // rights", decided 2026-12-01): a company's administrators may do everything in it; a person (a member who isn't
 // one) sees the data of the computers of their units (the inventory, the jobs' and actions' runs) with the right
-// "data", and starts the actions approved in advance there with "actions". Their units are groups and single
-// computers; a group's computers are those the company's newest state puts in it (its default groups too), and a
+// "data", and starts the actions approved in advance there with "actions"; with "statistics" (v1.5, part 44c-3) sees
+// the days people spent on them (the right "data" doesn't give it: no one sees them by a right given before). Their
+// units are groups and single computers; a group's computers are those the company's newest state puts in it (its default groups too), and a
 // computer the newest state doesn't list is in no one's units. Set in the panel by the company's administrators;
 // not signed, since a hacked server shows its data anyway. The rights the computers check (single jobs) are the
 // signed state's.
 
 // The rights only the server checks.
 const (
-	RightData    = "data"
-	RightActions = "actions"
+	RightData       = "data"
+	RightActions    = "actions"
+	RightStatistics = "statistics"
 )
 
 // ServerRights are the rights only the server checks, in the panel's order.
-var ServerRights = []string{RightData, RightActions}
+var ServerRights = []string{RightData, RightActions, RightStatistics}
 
-// MemberRights are a person's units and rights in the panel.
+// MemberRights are a person's units and rights in the panel. RightGroups names, for a right in it, the groups it is
+// given over in place of Groups (an SSO sign-in's, each right with the groups of the rules that give it; decided
+// 2026-12-31); the Computers count for every right. The panel's form sets none: its rights all over its units.
 type MemberRights struct {
-	Groups    []string
-	Computers []string
-	Rights    []string
+	Groups      []string
+	Computers   []string
+	Rights      []string
+	RightGroups map[string][]string
+}
+
+// GroupsOf are the groups a right is given over.
+func (mr MemberRights) GroupsOf(right string) []string {
+	if gs, ok := mr.RightGroups[right]; ok {
+		return gs
+	}
+	return mr.Groups
 }
 
 // Errors of a person's rights.
@@ -89,8 +102,8 @@ func scopeOf(ctx context.Context, tx pgx.Tx, accountID, companyID string) (Scope
 	}
 	sc := Scope{computers: map[string]map[string]bool{}}
 	var mr MemberRights
-	err = tx.QueryRow(ctx, `SELECT groups, computers, rights FROM member_rights WHERE account_id = $1 AND company_id = $2`,
-		accountID, companyID).Scan(&mr.Groups, &mr.Computers, &mr.Rights)
+	err = tx.QueryRow(ctx, `SELECT groups, computers, rights, right_groups FROM member_rights WHERE account_id = $1 AND company_id = $2`,
+		accountID, companyID).Scan(&mr.Groups, &mr.Computers, &mr.Rights, &mr.RightGroups)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(mr.Rights) == 0 {
 		return sc, nil
 	}
@@ -101,9 +114,8 @@ func scopeOf(ctx context.Context, tx pgx.Tx, accountID, companyID string) (Scope
 	if err != nil || st == nil {
 		return sc, err
 	}
-	in := UnitComputers(st, mr.Groups, mr.Computers)
 	for _, r := range mr.Rights {
-		sc.computers[r] = in
+		sc.computers[r] = UnitComputers(st, mr.GroupsOf(r), mr.Computers)
 	}
 	return sc, nil
 }
@@ -157,7 +169,7 @@ func MemberRightsOf(ctx context.Context, s *store.Store, accountID, companyID st
 		if err := member(ctx, tx, accountID, companyID, false); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT r.account_id, r.groups, r.computers, r.rights FROM member_rights r
+		rows, err := tx.Query(ctx, `SELECT r.account_id, r.groups, r.computers, r.rights, r.right_groups FROM member_rights r
 		                            JOIN memberships m ON m.account_id = r.account_id AND m.company_id = r.company_id
 		                            WHERE r.company_id = $1 AND m.role = 'person'`, companyID)
 		if err != nil {
@@ -167,7 +179,7 @@ func MemberRightsOf(ctx context.Context, s *store.Store, accountID, companyID st
 		for rows.Next() {
 			var id string
 			var mr MemberRights
-			if err := rows.Scan(&id, &mr.Groups, &mr.Computers, &mr.Rights); err != nil {
+			if err := rows.Scan(&id, &mr.Groups, &mr.Computers, &mr.Rights, &mr.RightGroups); err != nil {
 				return err
 			}
 			out[id] = mr
@@ -227,7 +239,7 @@ func SetMemberRights(ctx context.Context, s *store.Store, adminID, companyID, pe
 		if _, err := tx.Exec(ctx, `INSERT INTO member_rights (account_id, company_id, groups, computers, rights)
 		                           VALUES ($1, $2, $3, $4, $5)
 		                           ON CONFLICT (account_id, company_id) DO UPDATE
-		                           SET groups = excluded.groups, computers = excluded.computers, rights = excluded.rights`,
+		                           SET groups = excluded.groups, computers = excluded.computers, rights = excluded.rights, right_groups = '{}'`,
 			personID, companyID, mr.Groups, mr.Computers, mr.Rights); err != nil {
 			return err
 		}

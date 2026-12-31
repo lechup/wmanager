@@ -540,6 +540,18 @@ func TestCatalogs(t *testing.T) {
 			t.Errorf("the BIOS update's state %s has no words (fw.upd.s.%s)", s, s)
 		}
 	}
+	for k := range agentproto.ActivityKinds { // a program's kind on a person's statistics
+		if _, ok := en["stats.kind."+k]; k != "" && !ok {
+			t.Errorf("a program's kind %s has no words (stats.kind.%s)", k, k)
+		}
+	}
+	for _, r := range statements.ServerRights { // the rights in a person's form and an SSO rule's
+		for _, k := range []string{"memberrights.right." + r, "tokens.r." + r} {
+			if _, ok := en[k]; !ok {
+				t.Errorf("the right %s has no words (%s)", r, k)
+			}
+		}
+	}
 	for _, s := range invSections { // the computer page's headings of the sections it knows
 		if _, ok := en["inv.s."+s]; !ok {
 			t.Errorf("the inventory's section %s has no heading (inv.s.%s)", s, s)
