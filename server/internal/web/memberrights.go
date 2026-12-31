@@ -69,20 +69,19 @@ func (s *Server) showMemberRights(w http.ResponseWriter, r *http.Request, ses au
 	}
 	p := MemberRightsPage{Company: c, Member: members[i], Rights: statements.ServerRights, Error: errKey,
 		Saved: r.URL.Query().Get("saved") == "1" && errKey == ""}
-	if form != nil {
+	all, err := statements.MemberRightsOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	// The rights kept: each right's groups said (after a save refused too, nothing changed by it), the form as typed
+	if kept := all[p.Member.AccountID]; len(kept.RightGroups) > 0 {
+		for _, right := range kept.Rights {
+			p.PerRight = append(p.PerRight, RightGroups{Right: right, Groups: kept.GroupsOf(right)})
+		}
+	}
+	if p.Form = all[p.Member.AccountID]; form != nil {
 		p.Form = *form
-	} else {
-		all, err := statements.MemberRightsOf(r.Context(), s.Store, ses.AccountID, c.ID)
-		if err != nil {
-			s.internal(w, r, err)
-			return
-		}
-		p.Form = all[p.Member.AccountID]
-		if len(p.Form.RightGroups) > 0 {
-			for _, right := range p.Form.Rights {
-				p.PerRight = append(p.PerRight, RightGroups{Right: right, Groups: p.Form.GroupsOf(right)})
-			}
-		}
 	}
 	st, err := s.newestState(r, ses, c.ID)
 	if err != nil {

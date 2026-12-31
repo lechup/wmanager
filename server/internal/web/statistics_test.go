@@ -219,6 +219,11 @@ func TestStatisticsPages(t *testing.T) {
 		!strings.Contains(owner.last, "<li>Seeing the data: the inventory, and the jobs&#39; and actions&#39; runs: desks, labs</li>") {
 		t.Fatalf("the form, rights per group: %.8000s", owner.last)
 	}
+	// A save refused: said still
+	if code, _ := owner.post("/c/"+acme+"/member/"+personID, url.Values{"rights": {"statistics"}, "groups": {"bad group!"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "Their SSO sign-in gave each right over its own groups:") {
+		t.Fatalf("a save refused: %d %.8000s", code, owner.last)
+	}
 	// The entry names whose and the period, never the statistics; the company's page lists it
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "activity.view") || strings.Contains(owner.last, "notepad") {
