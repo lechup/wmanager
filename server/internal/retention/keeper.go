@@ -40,6 +40,16 @@ type Keeper struct {
 	State func(ctx context.Context, tx pgx.Tx, companyID string) (*verify.State, error)
 }
 
+// keepSums is whether a company's periods keep the sums past the days: theirs longer than the days (90 days).
+func keepSums(ps []Period) bool {
+	for _, p := range ps {
+		if p.Kind == ActivitySums {
+			return p.Days > activity.MaxPeriod
+		}
+	}
+	return false
+}
+
 // Deleted is what a company's deleting deleted, by what.
 type Deleted map[string]int64
 
@@ -141,15 +151,27 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 			deleted["company_events"] = n
 		}
 		// Each unit's and site's sum of each day of at least 5 people about to go (below), kept with no names (v1.5,
-		// part 44c-4b-2): before its own period's deleting, so a period of the least, 90 days, keeps none
-		var st *verify.State
-		if k.State != nil {
-			if st, err = k.State(ctx, tx, companyID); err != nil {
-				return fmt.Errorf("activity sums: %w", err)
+		// part 44c-4b-2), unless their period keeps none past the days. In a savepoint: one failing is logged, the
+		// days deleted at their time even so (the people's days aren't kept past their 90 days for the sums)
+		if keepSums(ps) {
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
 			}
-		}
-		if _, err := activity.Keep(ctx, tx, companyID, now, st); err != nil {
-			return fmt.Errorf("activity sums: %w", err)
+			var state func() (*verify.State, error)
+			if k.State != nil {
+				state = func() (*verify.State, error) { return k.State(ctx, sp, companyID) }
+			}
+			if _, err := activity.Keep(ctx, sp, companyID, now, state); err != nil {
+				if err := sp.Rollback(ctx); err != nil {
+					return err
+				}
+				if k.Log != nil {
+					k.Log.Error("retention: keeping the units' and sites' sums of the days past the 90", "company", companyID, "err", err)
+				}
+			} else if err := sp.Commit(ctx); err != nil {
+				return err
+			}
 		}
 		var devicesCut, checksCut time.Time // (none deleted without the kind)
 		for _, p := range ps {

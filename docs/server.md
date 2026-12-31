@@ -694,11 +694,13 @@ server](agent.md#the-days-to-the-server)); the server keeps, of each, the one th
 - **A computer's bounds:** 300 days kept an hour (each new or in place of one; past them, 429: to give again later),
   200 people's a date; each day fitted to the limits ([The days to the server](agent.md#the-days-to-the-server)).
 - **90 days:** deleted 90 days after their day, once a day for each company with its retention
-  ([Retention](#retention)); a day older than that isn't taken. Before, in the same transaction, each unit's and
-  site's sum of each such day of at least 5 people is kept with no names (`activity_sums`, part 44c-4b-2, decided
-  2026-12-31): the day's as a unit's or a site's page sums it (no browser's page title), its computers as they are
-  then, and how many people; for the company's period ([Retention](#retention): 730 days by default). A day kept
-  stays as it was: a day older than 90 days isn't taken again.
+  ([Retention](#retention)); a day older than that isn't taken (the days before a date go an hour after it turned, so
+  a day taken a moment before is never deleted unkept). Before, in the same transaction, each unit's and site's sum
+  of each such day of at least 5 people with active time is kept with no names (`activity_sums`, part 44c-4b-2,
+  decided 2026-12-31): the day's as a unit's or a site's page sums it (each list's 20 most; no browser's page title),
+  the ids of its computers as they are then, and how many people; for the company's period ([Retention](#retention):
+  730 days by default; one of 90 days or less keeps none). A day kept stays as it was: a day older than 90 days isn't
+  taken again. Keeping them failing is logged, and the days go at their time even so.
 - **Read by the server only:** the tables have no member's policy; the panel's pages read them through the server's
   own role after its check of the right "statistics". Neither the API's tokens nor the event receivers get them.
 
@@ -738,10 +740,12 @@ from an employee's form, and from a computer's page:
   `activity.view` entry naming everyone in the sum by their ids (`employees`, the unit or the site named, `page`:
   `unit` or `site`; decided 2026-12-31): a sum of many people less another, of another period or place, may be one
   person's days, so no sum is no one's. Its period reaches back 366 dates at most (decided 2026-12-31), within the
-  period the company keeps the sums: its dates past the 90 days are read from the sums kept (each of at least 5
-  people, its computers as they were then), added to the days still kept, and said apart: how many dates, at most how
-  many people a day, and the people's days. Whose they were isn't kept, so they are in no entry: a view of them alone
-  is none. Two sums kept of places sharing computers, of one date, may still differ by fewer than 5 people: the
+  period the company keeps the sums (the days still kept whatever it is): its dates past the 90 days are read from
+  the sums kept (each of at least 5 people, its computers as they were then), each only when every computer it was
+  summed of is the viewer's now (an administrator's all; how many not, said), added to the days still kept (each list
+  whole, then its 20 most: those of a date kept are its own 20 most), and said apart: how many dates, at most how many
+  people a day, and the people's days. Whose they were isn't kept, so they are in no entry: a view of them alone is
+  none. Two sums kept of places sharing computers, of one date, may still differ by fewer than 5 people: the
   threshold is a day's, as decided.
 - **Who sees what:** the company's administrators all of it, the days on removed computers too; a person with
   "statistics" the days on the computers of their units as they are now (the newest signed state's), the people with
@@ -802,12 +806,12 @@ sequenceDiagram
   participant W as The panel
   participant D as PostgreSQL
   M->>W: GET /c/{company}/statistics/unit/{group} (or site/{site})?from&to
-  W->>D: the member's scope, the newest state's groups, the records' sites
+  W->>D: the member's scope, the newest state's groups, the records' sites, the sums' retention
   alt a computer of it not theirs, a period out of its bounds
     W->>M: 404 or 400 (no entry)
   else
     W->>D: one transaction: its people, the sums of each day's 20 most, the power
-    W->>D: its sums kept of the period's dates past the 90 days, added
+    W->>D: its sums kept of the period's dates past the 90 days whose every computer is theirs, added
     opt anyone in the days still kept
       W->>D: one entry activity.view naming them all (the unit or site named)
     end
@@ -822,9 +826,13 @@ A day's sums kept, once a day for each company before its days past the 90 go:
 sequenceDiagram
   participant K as The retention
   participant D as PostgreSQL
-  K->>D: one transaction: the company's newest state (its groups), the records' sites, the computers listed
-  loop each unit and site, each day past the 90 of at least 5 people on its computers
-    K->>D: its sums of the day (as a page sums them), kept with how many people (activity_sums)
+  K->>D: one transaction: its periods (the sums' longer than 90 days?)
+  opt the sums kept, and days past the 90
+    K->>D: a savepoint: the company's newest state (its groups), the records' sites, the computers listed
+    loop each unit and site, each day past the 90 of at least 5 people with active time on its computers
+      K->>D: its sums of the day (as a page sums them), kept with how many people and its computers (activity_sums)
+    end
+    Note over K,D: failing: back to the savepoint, logged
   end
   K->>D: the sums kept past the company's period deleted
   K->>D: the days past the 90 deleted (activity_days, activity_power)

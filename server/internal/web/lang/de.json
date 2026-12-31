@@ -2132,5 +2132,6 @@
  "stats.sumpeople": "Personen: %d · Computer mit Tagen: %d · Tage: %d",
  "stats.sumsaudit": "Diese Ansicht ist ein Eintrag im Audit-Log des Unternehmens, der jede Person ihrer Tage der letzten 90 Tage nennt (nach ihren IDs): wer sie geöffnet hat, wann, für welchen Zeitraum.",
  "stats.sumkept": "Frühere Daten aus den aufbewahrten Summen (jedes mit mindestens %d Personen, mit den Computern von damals und ohne Namen): %d · höchstens %d Personen pro Tag · Tage: %d",
- "retention.k.activity_sums": "Die Statistiksummen von Einheiten und Standorten, aufbewahrt nach den 90 Tagen der Tage der Personen (jeder Tag mit mindestens 5 Personen, ohne Namen)"
+ "retention.k.activity_sums": "Die Statistiksummen von Einheiten und Standorten, aufbewahrt nach den 90 Tagen der Tage der Personen (jeder Tag mit mindestens 5 Personen, ohne Namen)",
+ "stats.sumkepthidden": "%d frühere aufbewahrte Daten nicht angezeigt: Ein Computer, aus dem sie summiert wurden, ist jetzt nicht Ihrer."
 }

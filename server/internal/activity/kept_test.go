@@ -21,6 +21,10 @@ func TestKeptAdd(t *testing.T) {
 	k.Network = []agentproto.ActivityNetwork{{Program: `c:\x.exe`, SentBytes: 5}}
 	k.HoursMs[3], k.ActiveMs, k.PowerDays = 7, 9, 2
 	v.add(k)
+	if len(v.Programs) != 30 {
+		t.Fatalf("merged whole: %d", len(v.Programs))
+	}
+	v.top()
 	if len(v.Programs) != SumRows || v.Programs[0] != (agentproto.ActivityProgram{Program: "a00", Name: "A", Ms: 1100}) ||
 		v.Programs[1].Program != "b14" || v.Programs[15].Program != "b00" || v.Programs[SumRows-1].Program != "a11" {
 		t.Fatalf("the programs: %+v", v.Programs)
@@ -28,7 +32,7 @@ func TestKeptAdd(t *testing.T) {
 	if len(v.Network) != 1 || v.Network[0].SentBytes != MaxBytes || v.Network[0].Program != `c:\x.exe` {
 		t.Fatalf("the network: %+v", v.Network)
 	}
-	if v.HoursMs[3] != 7 || v.ActiveMs != 9 || v.PowerDays != 2 {
+	if v.HoursMs[3] != 7 || v.ActiveMs != 9 || v.PowerDays != 2 || v.OtherProgramsMs != 0 {
 		t.Fatalf("the totals: %+v", v)
 	}
 	if plus(MaxBytes, MaxBytes) != MaxBytes || plus(3, 4) != 7 || plus(0, -1) != 0 {
@@ -51,5 +55,15 @@ func TestCheckSums(t *testing.T) {
 		if CheckSums(Period{From: c.from, To: c.to}, now, c.back) != c.ok {
 			t.Errorf("%+v", c)
 		}
+	}
+}
+
+// The days' cut an hour after the date turned: a day taken a moment before the turn goes with the next day's.
+func TestPruneCut(t *testing.T) {
+	if c := pruneCut(time.Date(2027, 3, 10, 0, 30, 0, 0, time.UTC)); c != "2026-12-09" {
+		t.Fatal("just after midnight:", c)
+	}
+	if c := pruneCut(time.Date(2027, 3, 10, 1, 30, 0, 0, time.UTC)); c != "2026-12-10" {
+		t.Fatal("after the margin:", c)
 	}
 }

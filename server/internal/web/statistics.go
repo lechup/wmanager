@@ -296,7 +296,7 @@ func (s *Server) siteStatisticsPage(w http.ResponseWriter, r *http.Request, ses 
 }
 
 func (s *Server) sumsStatisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session, kind string) {
-	c, _, shown, ok := s.statisticsScope(w, r, ses)
+	c, scope, shown, ok := s.statisticsScope(w, r, ses)
 	if !ok {
 		return
 	}
@@ -315,7 +315,8 @@ func (s *Server) sumsStatisticsPage(w http.ResponseWriter, r *http.Request, ses 
 		return
 	}
 	p := SumsStatisticsPage{Company: c, Kind: kind, Place: places[i], SumPeople: activity.SumPeople}
-	// The period: up to SumsBack dates back, within the sums' retention (decided 2026-12-31)
+	// The period: up to SumsBack dates back, within the sums' retention (decided 2026-12-31), the days still kept
+	// (MaxPeriod and today) whatever it is
 	var back int
 	if err := s.Store.Tx(r.Context(), store.System, func(tx pgx.Tx) (err error) {
 		back, err = retention.Days(r.Context(), tx, c.ID, retention.ActivitySums)
@@ -324,7 +325,7 @@ func (s *Server) sumsStatisticsPage(w http.ResponseWriter, r *http.Request, ses 
 		s.internal(w, r, err)
 		return
 	}
-	back = min(back, activity.SumsBack)
+	back = min(max(back, activity.MaxPeriod)+1, activity.SumsBack)
 	now := s.Auth.Now()
 	today := now.UTC().Truncate(24 * time.Hour)
 	q := r.URL.Query()
@@ -337,7 +338,7 @@ func (s *Server) sumsStatisticsPage(w http.ResponseWriter, r *http.Request, ses 
 		return
 	}
 	p.Oldest = today.AddDate(0, 0, -back+1).Format(time.DateOnly)
-	if p.Summed, err = activity.Sum(r.Context(), s.Store, ses.AccountID, c.ID, p.Place, p.Period); err != nil {
+	if p.Summed, err = activity.Sum(r.Context(), s.Store, ses.AccountID, c.ID, p.Place, p.Period, scope); err != nil {
 		s.internal(w, r, err)
 		return
 	}

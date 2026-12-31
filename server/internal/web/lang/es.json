@@ -2132,5 +2132,6 @@
  "stats.sumpeople": "Personas: %d · ordenadores con días: %d · días: %d",
  "stats.sumsaudit": "Esta vista es una entrada en el registro de auditoría de la empresa que nombra a cada persona de sus días de los últimos 90 días (por sus identificadores): quién la abrió, cuándo, para qué periodo.",
  "stats.sumkept": "Fechas anteriores de las sumas conservadas (cada una de al menos %d personas, con sus ordenadores de entonces y sin nombres): %d · como máximo %d personas al día · días: %d",
- "retention.k.activity_sums": "Las sumas de estadísticas de unidades y sedes conservadas tras los 90 días de las jornadas de las personas (cada día de al menos 5 personas, sin nombres)"
+ "retention.k.activity_sums": "Las sumas de estadísticas de unidades y sedes conservadas tras los 90 días de las jornadas de las personas (cada día de al menos 5 personas, sin nombres)",
+ "stats.sumkepthidden": "%d fechas anteriores conservadas no mostradas: un ordenador del que se sumaron no es suyo ahora."
 }

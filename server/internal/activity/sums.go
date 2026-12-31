@@ -54,9 +54,10 @@ type Summed struct {
 	Kept            Kept                         `json:"-"`
 }
 
-// Kept is the dates of a period read from the sums kept: how many, the most people of one, and the people's days.
+// Kept is the dates of a period read from the sums kept: how many, the most people of one, and the people's days;
+// and how many not read, a computer of theirs not the viewer's now.
 type Kept struct {
-	Dates, MostPeople, Days int
+	Dates, MostPeople, Days, Hidden int
 }
 
 // Place is a unit or a site whose sums are read: its kind ("unit" or "site"), its id (a unit: its group's name as the
@@ -158,10 +159,11 @@ func elements(member string) string {
 }
 
 // Sum reads a unit's or a site's sums in the period (its computers none: nothing): the days still kept on its
-// computers summed, and their power, with its sums kept of the period's earlier dates (Kept); and keeps one entry in
-// the company's audit log naming everyone in the days still kept, in the same transaction (activity.view: who, whose
-// ids, the period, where, e.g. {"unit": "Office"}, and the page, the place's kind); none for no one.
-func Sum(ctx context.Context, s *store.Store, accountID, companyID string, pl Place, p Period) (Summed, error) {
+// computers summed, and their power, with its sums kept of the period's earlier dates whose every computer is the
+// viewer's now (viewable, the ids; nil: all, an administrator's) (Kept); and keeps one entry in the company's audit log
+// naming everyone in the days still kept, in the same transaction (activity.view: who, whose ids, the period, where,
+// e.g. {"unit": "Office"}, and the page, the place's kind); none for no one.
+func Sum(ctx context.Context, s *store.Store, accountID, companyID string, pl Place, p Period, viewable []string) (Summed, error) {
 	var v Summed
 	if len(pl.Computers) == 0 {
 		return v, nil
@@ -172,12 +174,13 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, pl Pl
 		}
 		var people []string
 		var err error
-		if v, people, err = sumDays(ctx, tx, companyID, pl.Computers, p.From, p.To); err != nil {
+		if v, people, err = sumDays(ctx, tx, companyID, pl.Computers, p.From, p.To, MergeRows); err != nil {
 			return err
 		}
-		if err := v.keptOf(ctx, tx, companyID, pl, p); err != nil {
+		if err := v.keptOf(ctx, tx, companyID, pl, p, viewable); err != nil {
 			return err
 		}
+		v.top()
 		if len(people) == 0 {
 			return nil
 		}
@@ -192,9 +195,9 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, pl Pl
 	return v, nil
 }
 
-// sumDays sums the days still kept on the computers from to to, and their power; with the ids of the people (with no
-// dashes, the order of the text).
-func sumDays(ctx context.Context, tx pgx.Tx, companyID string, computers []string, from, to string) (v Summed, people []string, err error) {
+// sumDays sums the days still kept on the computers from to to, each list's most limit, and their power; with the
+// ids of the people (with no dashes, the order of the text).
+func sumDays(ctx context.Context, tx pgx.Tx, companyID string, computers []string, from, to string, limit int) (v Summed, people []string, err error) {
 	err = func() error {
 		args := []any{companyID, computers, from, to}
 		const where = `d.company_id = $1 AND d.computer_id = ANY($2) AND d.day BETWEEN $3::date AND $4::date`
@@ -208,7 +211,7 @@ func sumDays(ctx context.Context, tx pgx.Tx, companyID string, computers []strin
 		}
 		// The rest of the people read only (READ COMMITTED: a day taken meanwhile of someone else isn't summed unnamed)
 		named, in := append(slices.Clone(args), people), where+` AND d.employee_id = ANY($5::uuid[])`
-		lists := append(slices.Clone(named), SumDayRows, SumRows)
+		lists := append(slices.Clone(named), SumDayRows, limit)
 		if err := tx.QueryRow(ctx, `SELECT count(*), count(DISTINCT d.computer_id), sum(d.active_ms), sum(d.not_gathered_ms) FROM activity_days d WHERE `+in,
 			named...).Scan(&v.Days, &v.Computers, &v.ActiveMs, &v.NotGatheredMs); err != nil {
 			return err
