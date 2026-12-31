@@ -6,10 +6,13 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -47,7 +50,8 @@ type Sums struct {
 }
 
 // Take keeps a computer's day (agentproto.CheckActivityDay), in place of the one it gave before unless that one was
-// made later (its rev), fitted to the limits first (agentproto.NormalActivityDay): false when not kept, a day made
+// made later (its rev), fitted to the limits first (agentproto.NormalActivityDay) and each of its lists the most first
+// (sorted: a page may read each day's first ones only, ComputerDayPrograms): false when not kept, a day made
 // before the one kept, older than the server keeps, of an employee not on the computer's company's list, or of one
 // past MaxPeople on the date; ErrBusy past MaxHour. The computer's id and its company's, from its signed call.
 func Take(ctx context.Context, s *store.Store, companyID, computerID string, in agentproto.ActivitySend, now time.Time) (bool, error) {
@@ -55,6 +59,7 @@ func Take(ctx context.Context, s *store.Store, companyID, computerID string, in 
 		return false, fmt.Errorf("%w: its rev", ErrDay)
 	}
 	d := agentproto.NormalActivityDay(in.Day)
+	sorted(&d)
 	if err := agentproto.CheckActivityDay(d, now); errors.Is(err, agentproto.ErrActivityOld) {
 		return false, nil
 	} else if err != nil {
@@ -131,4 +136,24 @@ func Prune(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (int
 	n := tag.RowsAffected()
 	tag, err = tx.Exec(ctx, `DELETE FROM activity_power WHERE company_id = $1 AND day < $2`, companyID, cut)
 	return n + tag.RowsAffected(), err
+}
+
+// sorted puts each of a day's lists the most first (the programs and page titles by time, the programs started by
+// count, the prints by pages and jobs, the network by bytes), the same ones by their names.
+func sorted(d *agentproto.ActivityDay) {
+	slices.SortStableFunc(d.Programs, func(a, b agentproto.ActivityProgram) int {
+		return cmp.Or(cmp.Compare(b.Ms, a.Ms), strings.Compare(a.Program, b.Program), strings.Compare(a.Kind, b.Kind), strings.Compare(a.App, b.App))
+	})
+	slices.SortStableFunc(d.Titles, func(a, b agentproto.ActivityTitle) int {
+		return cmp.Or(cmp.Compare(b.Ms, a.Ms), strings.Compare(a.Title, b.Title), strings.Compare(a.Browser, b.Browser))
+	})
+	slices.SortStableFunc(d.Started, func(a, b agentproto.ActivityStarted) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Program, b.Program), cmp.Compare(btoi(a.Windows), btoi(b.Windows)))
+	})
+	slices.SortStableFunc(d.Prints, func(a, b agentproto.ActivityPrints) int {
+		return cmp.Or(cmp.Compare(b.Pages, a.Pages), cmp.Compare(b.Jobs, a.Jobs), strings.Compare(a.Printer, b.Printer))
+	})
+	slices.SortStableFunc(d.Network, func(a, b agentproto.ActivityNetwork) int {
+		return cmp.Or(cmp.Compare(b.SentBytes+b.RecvBytes, a.SentBytes+a.RecvBytes), strings.Compare(a.Program, b.Program))
+	})
 }

@@ -18,11 +18,15 @@ import (
 // the company's audit log, as a person's page is (decided 2026-12-31). The rights are the panel's to check.
 
 // The bounds of a computer's page: ComputerPeople people shown at most, the most active first (the rest counted, not
-// shown: each one shown is an entry in the audit log), ComputerPrograms programs of each, the most first (the rest
-// summed as others).
+// shown: each one shown is an entry in the audit log), ComputerPrograms programs of each, the most first, from the
+// first ComputerDayPrograms of each of their days (kept the most first, Take), the rest of their active time as others
+// (a day's programs and others are its active time); ComputerRead the longest its reading takes (a computer giving
+// days of many programs makes its page fail, never the server busy).
 const (
-	ComputerPeople   = 100
-	ComputerPrograms = 5
+	ComputerPeople      = 100
+	ComputerPrograms    = 5
+	ComputerDayPrograms = 10
+	ComputerRead        = "15s"
 )
 
 // Machine is a computer with days kept: its id, how many people have days on it, its latest date. No time: that is
@@ -61,7 +65,7 @@ func Machines(ctx context.Context, s *store.Store, companyID string, computers [
 }
 
 // User is a person's time on a computer in a period: their id (32 hex), name, days, active time, time not gathered,
-// their ComputerPrograms programs in the foreground the most first, and the rest of them summed.
+// their ComputerPrograms programs in the foreground the most first, and the rest of their active time.
 type User struct {
 	ID, Name        string
 	Days            int
@@ -91,13 +95,15 @@ func arrayOf(member string) string {
 }
 
 // ViewComputer reads a computer's days in the period: each person's time and programs on it (summed by the database,
-// ComputerPeople people at most), and its own power; and keeps an entry in the company's audit log for each person
-// shown, in the same transaction (activity.view: who, whose, the period, the computer), as a person's page does.
+// within the bounds above), and its own power; and keeps an entry in the company's audit log for each person shown,
+// in the same transaction (activity.view: who, whose, the period, the computer, the page), as a person's page does.
 func ViewComputer(ctx context.Context, s *store.Store, accountID, companyID, computerID string, p Period) (ComputerViewed, error) {
 	var v ComputerViewed
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT replace(e.id::text, '-', ''), e.name, count(*), sum(d.active_ms), sum(d.not_gathered_ms),
-		                                   sum(coalesce((d.sums->>'other_programs_ms')::bigint, 0)), count(*) OVER ()
+		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '`+ComputerRead+`'`); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT replace(e.id::text, '-', ''), e.name, count(*), sum(d.active_ms), sum(d.not_gathered_ms), count(*) OVER ()
 		                            FROM activity_days d JOIN employees e ON e.id = d.employee_id AND e.company_id = d.company_id
 		                            WHERE d.company_id = $1 AND d.computer_id = $2 AND d.day BETWEEN $3::date AND $4::date
 		                            GROUP BY e.id, e.name ORDER BY sum(d.active_ms) DESC, e.name, e.id LIMIT $5`,
@@ -109,7 +115,7 @@ func ViewComputer(ctx context.Context, s *store.Store, accountID, companyID, com
 		for rows.Next() {
 			var u User
 			var all int
-			if err := rows.Scan(&u.ID, &u.Name, &u.Days, &u.ActiveMs, &u.NotGatheredMs, &u.OtherProgramsMs, &all); err != nil {
+			if err := rows.Scan(&u.ID, &u.Name, &u.Days, &u.ActiveMs, &u.NotGatheredMs, &all); err != nil {
 				rows.Close()
 				return err
 			}
@@ -125,45 +131,48 @@ func ViewComputer(ctx context.Context, s *store.Store, accountID, companyID, com
 		if len(v.Users) == 0 {
 			return v.power(ctx, tx, companyID, computerID, p)
 		}
-		// Each person's programs, summed by the database: the first ComputerPrograms kept, the rest in the others
-		rows, err = tx.Query(ctx, `WITH p AS (SELECT replace(d.employee_id::text, '-', '') AS employee, coalesce(x->>'program', '') AS program,
-		                                             coalesce(x->>'kind', '') AS kind, coalesce(x->>'app', '') AS app, max(coalesce(x->>'name', '')) AS name,
-		                                             sum(coalesce((x->>'ms')::bigint, 0)) AS ms
-		                                      FROM activity_days d, `+arrayOf("programs")+` x
+		// Each person's programs, summed by the database from each day's first ones: the first ComputerPrograms
+		rows, err = tx.Query(ctx, `WITH p AS (SELECT replace(d.employee_id::text, '-', '') AS employee, coalesce(x.v->>'program', '') AS program,
+		                                             coalesce(x.v->>'kind', '') AS kind, coalesce(x.v->>'app', '') AS app, max(coalesce(x.v->>'name', '')) AS name,
+		                                             sum(coalesce((x.v->>'ms')::bigint, 0)) AS ms
+		                                      FROM activity_days d CROSS JOIN LATERAL `+arrayOf("programs")+` WITH ORDINALITY AS x(v, ord)
 		                                      WHERE d.company_id = $1 AND d.computer_id = $2 AND d.day BETWEEN $3::date AND $4::date
-		                                        AND d.employee_id = ANY($5::uuid[])
+		                                        AND d.employee_id = ANY($5::uuid[]) AND x.ord <= $7
 		                                      GROUP BY 1, 2, 3, 4),
 		                                r AS (SELECT *, row_number() OVER (PARTITION BY employee ORDER BY ms DESC, program, kind, app) AS n FROM p)
-		                           SELECT employee, program, kind, app, name, ms, n <= $6 FROM r ORDER BY employee, n`,
-			companyID, computerID, p.From, p.To, slices.Sorted(maps.Keys(index)), ComputerPrograms)
+		                           SELECT employee, program, kind, app, name, ms FROM r WHERE n <= $6 ORDER BY employee, n`,
+			companyID, computerID, p.From, p.To, slices.Sorted(maps.Keys(index)), ComputerPrograms, ComputerDayPrograms)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var employee string
 			var x agentproto.ActivityProgram
-			var top bool
-			if err := rows.Scan(&employee, &x.Program, &x.Kind, &x.App, &x.Name, &x.Ms, &top); err != nil {
+			if err := rows.Scan(&employee, &x.Program, &x.Kind, &x.App, &x.Name, &x.Ms); err != nil {
 				rows.Close()
 				return err
 			}
 			u := &v.Users[index[employee]]
-			if top {
-				u.Programs = append(u.Programs, x)
-			} else {
-				u.OtherProgramsMs += x.Ms
-			}
+			u.Programs = append(u.Programs, x)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
+		}
+		for i := range v.Users {
+			u := &v.Users[i]
+			u.OtherProgramsMs = u.ActiveMs
+			for _, x := range u.Programs {
+				u.OtherProgramsMs -= x.Ms
+			}
+			u.OtherProgramsMs = max(u.OtherProgramsMs, 0)
 		}
 		if err := v.power(ctx, tx, companyID, computerID, p); err != nil {
 			return err
 		}
 		for _, u := range v.Users {
 			if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "activity.view",
-				map[string]any{"employee": u.ID, "from": p.From, "to": p.To, "computer": computerID}); err != nil {
+				map[string]any{"employee": u.ID, "from": p.From, "to": p.To, "computer": computerID, "page": "computer"}); err != nil {
 				return err
 			}
 		}

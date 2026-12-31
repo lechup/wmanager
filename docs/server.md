@@ -685,6 +685,8 @@ server](agent.md#the-days-to-the-server)); the server keeps, of each, the one th
   day, the active time, its hours, the time not gathered, and the other sums in one JSON object: the programs in the
   foreground, the browsers' page titles, the programs started, the prints per printer, the network per program);
   `activity_power`, a computer's day (its sleeps, hibernations, time on the mains and on battery, its batteries).
+  Each of a day's lists is kept the most first (its programs and page titles by time, the programs started by count,
+  the prints by pages, the network by bytes), so a page may read each day's first ones only.
 - **Whose:** a day of an employee not on the computer's company's list (or no longer, or another company's) is not
   kept; an employee deleted from the list takes their days along. The computer's id has no reference, as the
   security events': the days outlive its removal until their 90 days. The company is in the keys: a computer
@@ -712,8 +714,9 @@ employee's form, and from a computer's page:
   others at once): a computer giving days of new names each can't fill the server's memory with one page.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
-  and the rest summed, summed by the database), the most active first, 100 people at most (the rest counted, not
-  shown); and its own days of power (sleeps, hibernations, the time asleep, on the mains and on battery) and its
+  and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
+  shown). The database sums them from each day's first 10 programs (each day's lists are kept the most first), in 15
+  seconds at most: a computer giving days of many programs makes its own page fail, never the server busy; and its own days of power (sleeps, hibernations, the time asleep, on the mains and on battery) and its
   batteries as the newest day in the period gives them (their wear: the share of the design's capacity no longer
   held), which are no person's. A person's name leads to their page for that computer, a day's computer on a
   person's page to the computer's.
@@ -722,8 +725,8 @@ employee's form, and from a computer's page:
   no day there not found; anyone else (the right "data" alone too) nothing, the pages not found.
 - **The audit log:** each opening of a person's page is an entry (`activity.view`: who, whose by their id, the period
   and the computer chosen), written in the transaction that reads the days: no day shown without it, none for a page
-  refused. A computer's page is one such entry for each person it shows (the computer named), none for its power
-  alone. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
+  refused. A computer's page is one such entry for each person it shows (the computer named, and `page`:
+  `computer`, as it shows less than a person's), none for its power alone. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
   statistics, nor the person's name.
 
 ```mermaid

@@ -258,7 +258,7 @@ func TestStatisticsPages(t *testing.T) {
 		var n int
 		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE company_id = $1 AND convert_from(entry, 'UTF8') LIKE '%"activity.view"%'
-			                         AND convert_from(entry, 'UTF8') LIKE '%"computer":"'||$2||'"%'`, acme, lab).Scan(&n)
+			                         AND convert_from(entry, 'UTF8') LIKE '%"computer":"'||$2||'"%' AND convert_from(entry, 'UTF8') LIKE '%"page":"computer"%'`, acme, lab).Scan(&n)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -290,12 +290,34 @@ func TestStatisticsPages(t *testing.T) {
 		t.Fatalf("the power alone: %d %.8000s", views()-before, owner.last)
 	}
 	// Past ComputerPrograms programs, the rest summed as others
-	day(lab, jan, today, 600_000, `{"programs":[{"program":"C:\\p1.exe","ms":420000},{"program":"C:\\p2.exe","ms":360000},{"program":"C:\\p3.exe","ms":300000},
+	day(lab, jan, today, 1_680_000, `{"programs":[{"program":"C:\\p1.exe","ms":420000},{"program":"C:\\p2.exe","ms":360000},{"program":"C:\\p3.exe","ms":300000},
 		{"program":"C:\\p4.exe","ms":240000},{"program":"C:\\p5.exe","ms":180000},{"program":"C:\\p6.exe","ms":120000}],"other_programs_ms":60000}`)
 	owner.get(labPage + "?from=" + yesterday + "&to=" + today)
 	if !strings.Contains(owner.last, `<code>C:\p4.exe</code> 0:04`) || strings.Contains(owner.last, "p5.exe") ||
 		!strings.Contains(owner.last, `<span class="muted">Others</span> 0:06`) {
 		t.Fatalf("the programs past the most: %.8000s", owner.last)
+	}
+	// Each day's first ComputerDayPrograms only: a program 11th on two days, more than any other in the period, not
+	// among the most; the rest of the active time the others
+	d3, d4 := now.UTC().AddDate(0, 0, -3).Format(time.DateOnly), now.UTC().AddDate(0, 0, -4).Format(time.DateOnly)
+	for _, d := range []string{d3, d4} {
+		var programs []string
+		for i := range activity.ComputerDayPrograms {
+			programs = append(programs, `{"program":"C:\\`+d+`-`+string(rune('a'+i))+`.exe","ms":600000}`)
+		}
+		programs = append(programs, `{"program":"C:\\eleventh.exe","ms":540000}`)
+		day(desk, jan, d, int64(activity.ComputerDayPrograms)*600_000+540_000, `{"programs":[`+strings.Join(programs, ",")+`]}`)
+	}
+	owner.get("/c/" + acme + "/computer/" + desk + "/statistics?from=" + d4 + "&to=" + d3)
+	if strings.Contains(owner.last, "eleventh") || !strings.Contains(owner.last, `<code>C:\`+d4+`-a.exe</code> 0:10`) ||
+		!strings.Contains(owner.last, `<span class="muted">Others</span> 2:48`) {
+		t.Fatalf("each day's first programs: %.8000s", owner.last)
+	}
+	// Programs past the active time (a computer's odd day): no others below none
+	day(lab, ewa, d3, 1000, `{"programs":[{"program":"C:\\odd.exe","ms":60000}]}`)
+	owner.get(labPage + "?from=" + d3 + "&to=" + d3)
+	if !strings.Contains(owner.last, `<code>C:\odd.exe</code> 0:01`) || strings.Contains(owner.last, "Others") {
+		t.Fatalf("others below none: %.8000s", owner.last)
 	}
 	// Bad periods refused, no entry; a computer not the company's not found
 	before = views()
