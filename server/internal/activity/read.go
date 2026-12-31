@@ -118,6 +118,16 @@ func ComputersOf(ctx context.Context, s *store.Store, companyID, employeeID stri
 // without its entry. ErrNoDays when there is no such employee, or, on the computers given (not all), the person has no
 // day there at all (the period aside): nothing shown, no entry.
 func View(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period) (Viewed, error) {
+	return read(ctx, s, accountID, companyID, employeeID, computers, p, "activity.view")
+}
+
+// Export reads a person's days as View does, for their export (v1.5, part 44c-4c): its entry activity.export.
+func Export(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period) (Viewed, error) {
+	return read(ctx, s, accountID, companyID, employeeID, computers, p, "activity.export")
+}
+
+// read is View's and Export's, the entry's action theirs.
+func read(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period, action string) (Viewed, error) {
 	var v Viewed
 	if computers != nil && len(computers) == 0 || len(employeeID) != 32 || strings.Trim(employeeID, "0123456789abcdef") != "" {
 		return v, ErrNoDays
@@ -167,7 +177,7 @@ func View(ctx context.Context, s *store.Store, accountID, companyID, employeeID 
 		if p.Computer != "" {
 			details["computer"] = p.Computer
 		}
-		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "activity.view", details)
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, action, details)
 		return err
 	})
 	if err != nil {

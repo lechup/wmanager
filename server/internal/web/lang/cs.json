@@ -2133,5 +2133,7 @@
  "stats.sumsaudit": "Toto zobrazení je záznam v auditním protokolu firmy, který jmenuje každou osobu z jeho dnů za posledních 90 dní (podle jejích identifikátorů): kdo ho otevřel, kdy, za jaké období.",
  "stats.sumkept": "Dřívější data z uchovaných součtů (každé nejméně %d osob, s tehdejšími počítači a bez jmen): %d · nejvýše %d osob denně · dny: %d",
  "retention.k.activity_sums": "Součty statistik jednotek a lokalit uchované po 90 dnech dnů osob (každý den nejméně 5 osob, bez jmen)",
- "stats.sumkepthidden": "Dřívější uchovaná data nezobrazena, protože počítač, ze kterého byla sečtena, teď není váš: %d."
+ "stats.sumkepthidden": "Dřívější uchovaná data nezobrazena, protože počítač, ze kterého byla sečtena, teď není váš: %d.",
+ "stats.export": "Exportovat období (ZIP se soubory CSV)",
+ "stats.exportnote": "Export je záznam v auditním protokolu firmy, stejně jako toto zobrazení."
 }

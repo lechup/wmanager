@@ -2133,5 +2133,7 @@
  "stats.sumsaudit": "This view is an entry in the company's audit log naming everyone in its days of the last 90 days (by their ids): who opened it, when, for which period.",
  "stats.sumkept": "Earlier dates from the sums kept (each of at least %d people, with its computers as they were then and no names): %d · at most %d people a day · days: %d",
  "retention.k.activity_sums": "A unit's and a site's statistics sums kept past the 90 days of the people's days (each day of at least 5 people, with no names)",
- "stats.sumkepthidden": "Earlier dates kept not shown, a computer they were summed of not yours now: %d."
+ "stats.sumkepthidden": "Earlier dates kept not shown, a computer they were summed of not yours now: %d.",
+ "stats.export": "Export the period (ZIP of CSV files)",
+ "stats.exportnote": "Its export is an entry in the company's audit log, as this view is."
 }
