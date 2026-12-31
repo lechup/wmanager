@@ -171,7 +171,7 @@ func TestStatisticsSums(t *testing.T) {
 	// A period with no days: no entry, nothing summed
 	before := views("")
 	owner.get(office + "?from=" + yesterday + "&to=" + yesterday)
-	if views("") != before || !strings.Contains(owner.last, "No days in the period.") {
+	if views("") != before || !strings.Contains(owner.last, "No days in the period.") || strings.Contains(owner.last, "naming everyone") {
 		t.Fatalf("no days: %.8000s", owner.last)
 	}
 	// Refused: a bad period, an unknown unit or site; no entry

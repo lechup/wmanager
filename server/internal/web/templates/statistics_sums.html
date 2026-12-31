@@ -10,6 +10,7 @@
   <button>{{t "events.show"}}</button>
 </form>
 {{if .People}}
+<p class="muted">{{t "stats.sumsaudit"}}</p>
 <p>{{t "stats.sumpeople" .People .Computers .Days}}</p>
 <p>{{t "stats.activetotal" (hm .ActiveMs)}}{{if .NotGatheredMs}} · {{t "stats.notgathered" (hm .NotGatheredMs)}}{{end}}</p>
 <figure><svg class="bars" width="{{.HoursWidth}}" height="60" viewBox="0 0 {{.HoursWidth}} 60" role="img" aria-label="{{t "stats.hours"}}">{{range .Hours}}{{if .H}}<rect x="{{.X}}" y="{{.Y}}" width="16" height="{{.H}}" fill="currentColor"><title>{{.Title}}</title></rect>{{end}}{{end}}</svg>
@@ -41,6 +42,5 @@
 <thead><tr><th>{{t "stats.days"}}</th><th>{{t "stats.sleeps"}}</th><th>{{t "stats.hibernations"}}</th><th>{{t "stats.slept"}}</th><th>{{t "stats.onmains"}}</th><th>{{t "stats.onbattery"}}</th></tr></thead>
 <tbody><tr><td>{{.PowerDays}}</td><td>{{.Power.Sleeps}}</td><td>{{.Power.Hibernations}}</td><td>{{hm .Power.SleptMs}}</td><td>{{hm .Power.OnMainsMs}}</td><td>{{hm .Power.OnBatteryMs}}</td></tr></tbody>
 </table>{{else}}<p class="muted">{{t "stats.nopower"}}</p>{{end}}
-<p class="muted">{{t "stats.sumsaudit"}}</p>
 {{end}}
 {{end}}

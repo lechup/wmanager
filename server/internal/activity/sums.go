@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -81,23 +82,26 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '`+SumRead+`'`); err != nil {
 			return err
 		}
-		args := []any{companyID, computers, p.From, p.To, SumDayRows, SumRows}
+		args := []any{companyID, computers, p.From, p.To}
 		const where = `d.company_id = $1 AND d.computer_id = ANY($2) AND d.day BETWEEN $3::date AND $4::date`
 		var people []string
 		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT replace(d.employee_id::text, '-', '') FROM activity_days d WHERE `+where+` ORDER BY 1)`,
-			args[:4]...).Scan(&people); err != nil {
+			args...).Scan(&people); err != nil {
 			return err
 		}
 		v.People = len(people)
 		if v.People == 0 {
-			return v.power(ctx, tx, args[:4])
+			return v.power(ctx, tx, args)
 		}
-		if err := tx.QueryRow(ctx, `SELECT count(*), count(DISTINCT d.computer_id), sum(d.active_ms), sum(d.not_gathered_ms) FROM activity_days d WHERE `+where,
-			args[:4]...).Scan(&v.Days, &v.Computers, &v.ActiveMs, &v.NotGatheredMs); err != nil {
+		// The rest of the people read only (READ COMMITTED: a day taken meanwhile of someone else isn't summed unnamed)
+		named, in := append(slices.Clone(args), people), where+` AND d.employee_id = ANY($5::uuid[])`
+		lists := append(slices.Clone(named), SumDayRows, SumRows)
+		if err := tx.QueryRow(ctx, `SELECT count(*), count(DISTINCT d.computer_id), sum(d.active_ms), sum(d.not_gathered_ms) FROM activity_days d WHERE `+in,
+			named...).Scan(&v.Days, &v.Computers, &v.ActiveMs, &v.NotGatheredMs); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT h.i, sum(h.v) FROM activity_days d CROSS JOIN LATERAL unnest(d.hours_ms) WITH ORDINALITY AS h(v, i)
-		                            WHERE `+where+` GROUP BY h.i`, args[:4]...)
+		                            WHERE `+in+` GROUP BY h.i`, named...)
 		if err != nil {
 			return err
 		}
@@ -118,8 +122,8 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 		// The lists, summed by the database from each day's first ones, their most
 		if err := collect(ctx, tx, `SELECT coalesce(x.v->>'program', ''), coalesce(x.v->>'kind', ''), coalesce(x.v->>'app', ''), max(coalesce(x.v->>'name', '')),
 		                                   sum(coalesce((x.v->>'ms')::bigint, 0)) AS m
-		                            FROM activity_days d `+elements("programs")+` WHERE `+where+` AND x.ord <= $5
-		                            GROUP BY 1, 2, 3 ORDER BY m DESC, 1, 2, 3 LIMIT $6`, args, func(r pgx.Rows) error {
+		                            FROM activity_days d `+elements("programs")+` WHERE `+in+` AND x.ord <= $6
+		                            GROUP BY 1, 2, 3 ORDER BY m DESC, 1, 2, 3 LIMIT $7`, lists, func(r pgx.Rows) error {
 			var x agentproto.ActivityProgram
 			err := r.Scan(&x.Program, &x.Kind, &x.App, &x.Name, &x.Ms)
 			v.Programs = append(v.Programs, x)
@@ -133,8 +137,8 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 		}
 		v.OtherProgramsMs = max(v.OtherProgramsMs, 0)
 		if err := collect(ctx, tx, `SELECT coalesce(x.v->>'program', ''), coalesce((x.v->>'windows')::boolean, false), sum(coalesce((x.v->>'count')::bigint, 0)) AS m
-		                            FROM activity_days d `+elements("started")+` WHERE `+where+` AND x.ord <= $5
-		                            GROUP BY 1, 2 ORDER BY m DESC, 1, 2 LIMIT $6`, args, func(r pgx.Rows) error {
+		                            FROM activity_days d `+elements("started")+` WHERE `+in+` AND x.ord <= $6
+		                            GROUP BY 1, 2 ORDER BY m DESC, 1, 2 LIMIT $7`, lists, func(r pgx.Rows) error {
 			var x agentproto.ActivityStarted
 			err := r.Scan(&x.Program, &x.Windows, &x.Count)
 			v.Started = append(v.Started, x)
@@ -143,8 +147,8 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 			return err
 		}
 		if err := collect(ctx, tx, `SELECT coalesce(x.v->>'printer', ''), sum(coalesce((x.v->>'jobs')::bigint, 0)), sum(coalesce((x.v->>'pages')::bigint, 0)) AS m
-		                            FROM activity_days d `+elements("prints")+` WHERE `+where+` AND x.ord <= $5
-		                            GROUP BY 1 ORDER BY m DESC, 1 LIMIT $6`, args, func(r pgx.Rows) error {
+		                            FROM activity_days d `+elements("prints")+` WHERE `+in+` AND x.ord <= $6
+		                            GROUP BY 1 ORDER BY m DESC, 1 LIMIT $7`, lists, func(r pgx.Rows) error {
 			var x agentproto.ActivityPrints
 			err := r.Scan(&x.Printer, &x.Jobs, &x.Pages)
 			v.Prints = append(v.Prints, x)
@@ -152,12 +156,12 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 		}); err != nil {
 			return err
 		}
-		if err := collect(ctx, tx, `SELECT max(coalesce(x.v->>'program', '')), least(sum(coalesce((x.v->>'sent_bytes')::bigint, 0)), $7)::bigint,
-		                                   least(sum(coalesce((x.v->>'recv_bytes')::bigint, 0)), $7)::bigint
-		                            FROM activity_days d `+elements("network")+` WHERE `+where+` AND x.ord <= $5
+		if err := collect(ctx, tx, `SELECT max(coalesce(x.v->>'program', '')), least(sum(coalesce((x.v->>'sent_bytes')::bigint, 0)), $8)::bigint,
+		                                   least(sum(coalesce((x.v->>'recv_bytes')::bigint, 0)), $8)::bigint
+		                            FROM activity_days d `+elements("network")+` WHERE `+in+` AND x.ord <= $6
 		                            GROUP BY lower(coalesce(x.v->>'program', ''))
-		                            ORDER BY sum(coalesce((x.v->>'sent_bytes')::bigint, 0)) + sum(coalesce((x.v->>'recv_bytes')::bigint, 0)) DESC, 1 LIMIT $6`,
-			append(args, MaxBytes), func(r pgx.Rows) error {
+		                            ORDER BY sum(coalesce((x.v->>'sent_bytes')::bigint, 0)) + sum(coalesce((x.v->>'recv_bytes')::bigint, 0)) DESC, 1 LIMIT $7`,
+			append(lists, MaxBytes), func(r pgx.Rows) error {
 				var x agentproto.ActivityNetwork
 				err := r.Scan(&x.Program, &x.SentBytes, &x.RecvBytes)
 				v.Network = append(v.Network, x)
@@ -165,7 +169,7 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 			}); err != nil {
 			return err
 		}
-		if err := v.power(ctx, tx, args[:4]); err != nil {
+		if err := v.power(ctx, tx, args); err != nil {
 			return err
 		}
 		// One entry naming them all
