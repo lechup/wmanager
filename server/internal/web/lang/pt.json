@@ -2121,5 +2121,15 @@
  "stats.full": "Capacidade total (mWh)",
  "stats.worn": "Desgaste",
  "stats.cycles": "Ciclos",
- "stats.computeraudited": "Esta vista é uma entrada no registo de auditoria da empresa para cada pessoa mostrada: quem abriu as estatísticas de quem, quando, para que período e computador."
+ "stats.computeraudited": "Esta vista é uma entrada no registo de auditoria da empresa para cada pessoa mostrada: quem abriu as estatísticas de quem, quando, para que período e computador.",
+ "stats.unit": "Unidade",
+ "stats.site": "Local",
+ "stats.units": "Unidades",
+ "stats.sites": "Locais",
+ "stats.sums": "Somas sem nomes",
+ "stats.sumslist": "As unidades e os locais de cujos computadores pode ver todas as estatísticas, com os seus computadores tal como estão agora.",
+ "stats.sumsintro": "Os dias que as pessoas passaram nos seus %d computadores (tal como estão agora) no período, somados sem nomes; cada lista somada a partir das 20 maiores entradas do dia de cada pessoa.",
+ "stats.sumpeople": "Pessoas: %d · computadores com dias: %d · dias: %d",
+ "stats.sumsfew": "Menos de %d pessoas: esta soma é delas, por isso esta vista é uma entrada no registo de auditoria da empresa para cada uma delas.",
+ "stats.sumsaudit": "Uma soma de menos de %d pessoas é uma entrada no registo de auditoria da empresa para cada uma delas; uma de mais pessoas não é."
 }

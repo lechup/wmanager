@@ -2121,5 +2121,15 @@
  "stats.full": "Pełna pojemność (mWh)",
  "stats.worn": "Zużycie",
  "stats.cycles": "Cykle",
- "stats.computeraudited": "Ten widok to wpis w dzienniku audytu firmy dla każdej pokazanej osoby: kto otworzył czyje statystyki, kiedy, za jaki okres i z którego komputera."
+ "stats.computeraudited": "Ten widok to wpis w dzienniku audytu firmy dla każdej pokazanej osoby: kto otworzył czyje statystyki, kiedy, za jaki okres i z którego komputera.",
+ "stats.unit": "Jednostka",
+ "stats.site": "Lokalizacja",
+ "stats.units": "Jednostki",
+ "stats.sites": "Lokalizacje",
+ "stats.sums": "Sumy bez nazwisk",
+ "stats.sumslist": "Jednostki i lokalizacje, do których każdego komputera możesz oglądać statystyki, z ich komputerami takimi, jakie są teraz.",
+ "stats.sumsintro": "Dni, które osoby spędziły na jej %d komputerach (takich, jakie są teraz) w okresie, zsumowane bez nazwisk; każda lista zsumowana z 20 największych pozycji dnia każdej osoby.",
+ "stats.sumpeople": "Osoby: %d · komputery z dniami: %d · dni: %d",
+ "stats.sumsfew": "Mniej niż %d osób: ta suma to ich dane, więc ten widok jest wpisem w dzienniku audytu firmy dla każdej z nich.",
+ "stats.sumsaudit": "Suma mniej niż %d osób to wpis w dzienniku audytu firmy dla każdej z nich; suma większej liczby osób nie jest wpisem."
 }

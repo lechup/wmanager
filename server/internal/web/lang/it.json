@@ -2121,5 +2121,15 @@
  "stats.full": "Capacità piena (mWh)",
  "stats.worn": "Usura",
  "stats.cycles": "Cicli",
- "stats.computeraudited": "Questa vista è una voce nel registro di audit dell'azienda per ogni persona mostrata: chi ha aperto le statistiche di chi, quando, per quale periodo e computer."
+ "stats.computeraudited": "Questa vista è una voce nel registro di audit dell'azienda per ogni persona mostrata: chi ha aperto le statistiche di chi, quando, per quale periodo e computer.",
+ "stats.unit": "Unità",
+ "stats.site": "Sede",
+ "stats.units": "Unità",
+ "stats.sites": "Sedi",
+ "stats.sums": "Somme senza nomi",
+ "stats.sumslist": "Le unità e le sedi di cui può vedere le statistiche di ogni computer, con i loro computer come sono ora.",
+ "stats.sumsintro": "I giorni che le persone hanno trascorso sui suoi %d computer (come sono ora) nel periodo, sommati senza nomi; ogni elenco sommato dalle 20 voci maggiori del giorno di ogni persona.",
+ "stats.sumpeople": "Persone: %d · computer con giorni: %d · giorni: %d",
+ "stats.sumsfew": "Meno di %d persone: questa somma è loro, quindi questa vista è una voce nel registro di audit dell'azienda per ciascuna di esse.",
+ "stats.sumsaudit": "Una somma di meno di %d persone è una voce nel registro di audit dell'azienda per ciascuna di esse; una di più persone non lo è."
 }

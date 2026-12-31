@@ -698,12 +698,13 @@ server](agent.md#the-days-to-the-server)); the server keeps, of each, the one th
 - **Read by the server only:** the tables have no member's policy; the panel's pages read them through the server's
   own role after its check of the right "statistics". Neither the API's tokens nor the event receivers get them.
 
-The panel's pages (parts 44c-3 and 44c-4a), linked from the company's page for those who may see them, from an
-employee's form, and from a computer's page:
+The panel's pages (parts 44c-3, 44c-4a and 44c-4b-1), linked from the company's page for those who may see them,
+from an employee's form, and from a computer's page:
 
 - **Statistics of use** (`/c/{company}/statistics`): the people with days kept, each with how many and the latest,
   and the computers listed now with days kept, each with how many people and the latest; no time of theirs (decided
-  2026-12-31): that is a person's or a computer's page's, which the audit log has.
+  2026-12-31): that is a person's or a computer's page's, which the audit log has. Then the units and the sites to
+  see the sums of, each with its computers' count.
 - **A person's page** (`/c/{company}/statistics/{employee}`, the id as the agents give it or as the list has it): their
   days in a period (from and to, the week to today at first, at most 90 days within the 90 kept, by the computers'
   dates), on all the computers or one (an administrator's choice has the removed ones the person has days on too);
@@ -722,13 +723,26 @@ employee's form, and from a computer's page:
   batteries as the newest day in the period gives them (their wear: the share of the design's capacity no longer
   held), which are no person's. A person's name leads to their page for that computer, a day's computer on a
   person's page to the computer's.
+- **A unit's or a site's sums** (`/c/{company}/statistics/unit/{group}`, `/c/{company}/statistics/site/{site}`,
+  decided 2026-12-31): the days people spent on its computers in a period, summed with no names: how many people,
+  computers with days and days, the active time and its hours, the time not gathered, the 20 programs most in the
+  foreground (the rest of the active time as others), the programs started, the prints, the network per program
+  (by its name in any case), and the computers' power summed; no browser's page title (they often name a person).
+  Its computers are as they are now (decided 2026-12-31): a unit's those of the newest signed state's group, a site's
+  those its records name, of the computers listed now. Each list is summed by the database from each person's day's
+  20 most (each day's lists are kept the most first), in 15 seconds at most, as a computer's page. A sum of fewer
+  than 5 people is theirs (decided 2026-12-31): its view is an `activity.view` entry for each of them (the unit or
+  the site named, `page`: `unit` or `site`), and the page says so; one of 5 or more people is no entry. Past the 90
+  days, part 44c-4b-2 keeps those of at least 5 people as the company's retention says.
 - **Who sees what:** the company's administrators all of it, the days on removed computers too; a person with
   "statistics" the days on the computers of their units as they are now (the newest signed state's), the people with
-  no day there not found; anyone else (the right "data" alone too) nothing, the pages not found.
+  no day there not found, a unit's or a site's sums only when each of its computers is theirs (decided 2026-12-31);
+  anyone else (the right "data" alone too) nothing, the pages not found.
 - **The audit log:** each opening of a person's page is an entry (`activity.view`: who, whose by their id, the period
   and the computer chosen), written in the transaction that reads the days: no day shown without it, none for a page
   refused. A computer's page is one such entry for each person it shows (the computer named, and `page`:
-  `computer`, as it shows less than a person's), none for its power alone. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
+  `computer`, as it shows less than a person's), none for its power alone; a sum of fewer than 5 people one for each
+  of them, a sum of more none. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
   statistics, nor the person's name.
 
 ```mermaid
@@ -768,6 +782,27 @@ sequenceDiagram
     W->>D: an entry activity.view for each person shown (whose, the period, the computer)
     D->>W: committed together
     W->>M: the page: the people's time and programs, the power and batteries
+  end
+```
+
+A unit's or a site's sums:
+
+```mermaid
+sequenceDiagram
+  participant M as A member (browser)
+  participant W as The panel
+  participant D as PostgreSQL
+  M->>W: GET /c/{company}/statistics/unit/{group} (or site/{site})?from&to
+  W->>D: the member's scope, the newest state's groups, the records' sites
+  alt a computer of it not theirs, a period out of its bounds
+    W->>M: 404 or 400 (no entry)
+  else
+    W->>D: one transaction: its people, the sums of each day's 20 most, the power
+    opt fewer than 5 people
+      W->>D: an entry activity.view for each of them (the unit or site named)
+    end
+    D->>W: committed together
+    W->>M: the page: the sums with no names
   end
 ```
 
