@@ -74,15 +74,17 @@ func InviteEmployee(ctx context.Context, s *store.Store, accountID, companyID, e
 		if err := by.check(ctx, tx, companyID, true); err != nil {
 			return err
 		}
-		// The company's invitations past their time go (each holds an e-mail of the list)
-		if _, err := tx.Exec(ctx, `DELETE FROM employee_invitations WHERE company_id = $1 AND expires_at <= $2`, companyID, now); err != nil {
-			return err
-		}
 		var left bool
 		if err := tx.QueryRow(ctx, `SELECT lower(trim(email)), left_on IS NOT NULL FROM employees WHERE company_id = $1 AND id = $2 FOR UPDATE`,
 			companyID, employeeID).Scan(&email, &left); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
+			return err
+		}
+		// The company's invitations past their time go (each holds an e-mail of the list), after the employee's lock
+		// and skipping those another transaction holds (an employee leaving, removed: theirs then)
+		if _, err := tx.Exec(ctx, `DELETE FROM employee_invitations WHERE employee_id IN (SELECT employee_id FROM employee_invitations
+		                           WHERE company_id = $1 AND expires_at <= $2 FOR UPDATE SKIP LOCKED)`, companyID, now); err != nil {
 			return err
 		}
 		if email == "" || left || !strings.Contains(email, "@") {

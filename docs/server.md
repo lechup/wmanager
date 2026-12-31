@@ -741,8 +741,10 @@ from an employee's form, and from a computer's page:
   again a new invitation is needed), when they are removed from the list, or when the company closes; and with the
   account, when the server deletes it (an account left a member of no company when one is deleted, an SSO account
   left with no role). A company that requires SSO opens to the bound account as to a member, through its connection
-  only ([SSO required](signin.md#what-a-session-opens-sso-required)). Their form says which account sees them and an
-  invitation waiting; the e-mail is in the language the administrator's panel is in.
+  only ([SSO required](signin.md#what-a-session-opens-sso-required)): until part 44d-3 binds by SSO, an account that
+  is no member of such a company can't sign in through its connection, so its employee's own page opens only to a
+  member bound. Their form says which account sees them and an invitation waiting; the e-mail is in the language the
+  administrator's panel is in.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
