@@ -251,9 +251,9 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 func (s *Server) employeeAgain(w http.ResponseWriter, r *http.Request, ses auth.Session, part string, key, why string) {
 	switch part {
 	case "give":
-		s.showEmployeeWith(w, r, ses, nil, nil, nil, &GiveInfo{Error: key, Why: why}, nil, nil)
+		s.showEmployeeWith(w, r, ses, nil, nil, nil, &GiveInfo{Error: key, Why: why}, nil, nil, nil)
 	default:
-		s.showEmployeeWith(w, r, ses, nil, nil, nil, nil, &AdoptInfo{Error: key, Why: why}, nil)
+		s.showEmployeeWith(w, r, ses, nil, nil, nil, nil, &AdoptInfo{Error: key, Why: why}, nil, nil)
 	}
 }
 

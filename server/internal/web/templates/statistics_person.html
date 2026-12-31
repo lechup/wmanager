@@ -1,17 +1,20 @@
 {{define "title"}}{{t "stats.title"}}: {{.Data.Name}} · {{.Data.Company.Name}} · wmanager{{end}}
 {{define "content"}}
-{{with .Data}}{{$id := .Company.ID}}{{$per := .Period}}
-<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/statistics">{{t "stats.title"}}</a></p>
+{{with .Data}}{{$id := .Company.ID}}{{$per := .Period}}{{$own := .Own}}
+{{if .Own}}<p><a href="/">{{t "home.title"}}</a> · {{.Company.Name}}</p>
+<h1>{{t "stats.owntitle"}}: {{.Name}}</h1>
+<p class="muted">{{t "stats.ownintro"}}</p>
+{{else}}<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/statistics">{{t "stats.title"}}</a></p>
 <h1>{{t "stats.title"}}: {{.Name}}</h1>
-<p class="muted">{{t "stats.personintro"}}{{if .IsAdmin}} <a href="/c/{{.Company.ID}}/employee/{{.EmployeeID}}">{{t "stats.employeeform"}}</a>{{end}}</p>
-<form method="get" action="/c/{{.Company.ID}}/statistics/{{.Employee}}">
+<p class="muted">{{t "stats.personintro"}}{{if .IsAdmin}} <a href="/c/{{.Company.ID}}/employee/{{.EmployeeID}}">{{t "stats.employeeform"}}</a>{{end}}</p>{{end}}
+<form method="get" action="/c/{{.Company.ID}}/statistics/{{.Ref}}">
   <label>{{t "stats.from"}} <input type="date" name="from" value="{{.Period.From}}" min="{{.Oldest}}" required></label>
   <label>{{t "stats.to"}} <input type="date" name="to" value="{{.Period.To}}" min="{{.Oldest}}" required></label>
   {{$pc := .Period.Computer}}<label>{{t "company.computer"}} <select name="computer"><option value="">{{t "events.allcomputers"}}</option>
   {{range .Computers}}<option value="{{.ID}}"{{if eq .ID $pc}} selected{{end}}>{{if .Name}}{{.Name}}{{else}}{{slice .ID 0 8}} ({{t "stats.removed"}}){{end}}</option>{{end}}</select></label>
   <button>{{t "events.show"}}</button>
 </form>
-{{if .Days}}<p><a href="/c/{{.Company.ID}}/statistics/export/{{.Employee}}?from={{.Period.From}}&amp;to={{.Period.To}}{{if .Period.Computer}}&amp;computer={{.Period.Computer}}{{end}}" download>{{t "stats.export"}}</a> <span class="muted">{{t "stats.exportnote"}}</span></p>{{end}}
+{{if .Days}}<p><a href="/c/{{.Company.ID}}/statistics/export/{{.Ref}}?from={{.Period.From}}&amp;to={{.Period.To}}{{if .Period.Computer}}&amp;computer={{.Period.Computer}}{{end}}" download>{{t "stats.export"}}</a> <span class="muted">{{t "stats.exportnote"}}</span></p>{{end}}
 {{with .Totals}}
 <p>{{t "stats.activetotal" (hm .ActiveMs)}}{{if .NotGatheredMs}} · {{t "stats.notgathered" (hm .NotGatheredMs)}}{{end}}</p>
 {{end}}
@@ -21,7 +24,7 @@
 <h2>{{t "stats.daystitle"}}</h2>
 <table>
 <thead><tr><th>{{t "stats.date"}}</th><th>{{t "company.computer"}}</th><th>{{t "stats.active"}}</th><th>{{t "stats.notgatheredcol"}}</th></tr></thead>
-<tbody>{{range .Days}}<tr><td>{{.Date}}</td><td>{{if .ComputerName}}<a href="/c/{{$id}}/computer/{{.Computer}}/statistics?from={{$per.From}}&amp;to={{$per.To}}">{{.ComputerName}}</a>{{else}}<code>{{slice .Computer 0 8}}</code> <span class="muted">({{t "stats.removed"}})</span>{{end}}</td><td>{{hm .ActiveMs}}</td><td>{{hm .NotGatheredMs}}</td></tr>{{end}}</tbody>
+<tbody>{{range .Days}}<tr><td>{{.Date}}</td><td>{{if and .ComputerName $own}}{{.ComputerName}}{{else if .ComputerName}}<a href="/c/{{$id}}/computer/{{.Computer}}/statistics?from={{$per.From}}&amp;to={{$per.To}}">{{.ComputerName}}</a>{{else}}<code>{{slice .Computer 0 8}}</code> <span class="muted">({{t "stats.removed"}})</span>{{end}}</td><td>{{hm .ActiveMs}}</td><td>{{hm .NotGatheredMs}}</td></tr>{{end}}</tbody>
 </table>
 {{with .Totals}}
 <h2>{{t "stats.programs"}}</h2>

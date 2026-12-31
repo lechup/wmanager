@@ -4,6 +4,14 @@
 <p><a href="/c/{{$id}}">{{.Company.Name}}</a> · <a href="/c/{{$id}}/employees">{{t "employees.title"}}</a></p>
 <h1>{{if $e.Name}}{{$e.Name}}{{else}}{{t "employees.new"}}{{end}}</h1>
 {{if $e.ID}}<p><a href="/c/{{$id}}/statistics/{{$e.ID}}">{{t "company.statistics"}}</a></p>{{end}}
+{{with .Invite}}<section id="own"><h2>{{t "invite.own"}}</h2>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if .Mailed}}<p class="ok" role="status">{{t "invite.mailed" .Mailed}}</p>{{end}}
+{{if .Link}}{{if .MailError}}<p class="error" role="alert">{{t "invite.mailfailed"}}</p>{{end}}<p class="ok" role="status">{{t "invite.link"}}</p><p><code>{{.Link}}</code></p>{{end}}
+{{with .Access}}<p>{{if .Account}}{{t "invite.bound" .Account (time .Bound)}}{{else}}{{t "invite.unbound"}}{{end}}{{if not .Invited.IsZero}} {{t "invite.invited" (time .Invited)}}{{end}}</p>{{end}}
+{{if and $e.Email (not $e.Left)}}<form method="post" action="/c/{{$id}}/employee/{{$e.ID}}/invite#own" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{if or .Access.Account (not .Access.Invited.IsZero)}}{{t "invite.again"}}{{else}}{{t "invite.send"}}{{end}}</button></form>
+<p class="muted">{{t "invite.help" $e.Email}}</p>{{else}}<p class="muted">{{t "invite.needemail"}}</p>{{end}}
+</section>{{end}}
 {{if .Error}}<p class="error" role="alert">{{if eq .Error "records.bad"}}{{t "records.bad" (t (print "records.field." .Field))}}{{else}}{{t .Error}}{{end}}</p>{{end}}
 {{if .Saved}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
 <form method="post" action="/c/{{$id}}/employee/{{if $e.ID}}{{$e.ID}}{{else}}new{{end}}" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">

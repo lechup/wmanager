@@ -98,6 +98,33 @@ type Viewed struct {
 	Totals           Totals
 }
 
+// Named is a computer by its id and its name ("" for one removed).
+type Named struct{ ID, Name string }
+
+// NamedComputersOf are the computers an employee of the company has days on, with their names (a removed one's ""),
+// by name then id: the employee's own choice of one (v1.5, part 44d).
+func NamedComputersOf(ctx context.Context, s *store.Store, companyID, employeeID string) ([]Named, error) {
+	var out []Named
+	if len(employeeID) != 32 || strings.Trim(employeeID, "0123456789abcdef") != "" {
+		return nil, nil
+	}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT d.computer_id, coalesce(c.name, '') FROM (SELECT DISTINCT computer_id FROM activity_days
+		                              WHERE company_id = $1 AND employee_id = $2::uuid) d
+		                            LEFT JOIN computers c ON c.id = d.computer_id AND c.company_id = $1
+		                            ORDER BY c.name IS NULL, c.name, d.computer_id`, companyID, employeeID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Named, error) {
+			var n Named
+			return n, r.Scan(&n.ID, &n.Name)
+		})
+		return err
+	})
+	return out, err
+}
+
 // ComputersOf are the computers an employee of the company has days on (the removed ones' too), by id: an
 // administrator's choice of one (no entry: the ids only).
 func ComputersOf(ctx context.Context, s *store.Store, companyID, employeeID string) ([]string, error) {
@@ -118,16 +145,28 @@ func ComputersOf(ctx context.Context, s *store.Store, companyID, employeeID stri
 // without its entry. ErrNoDays when there is no such employee, or, on the computers given (not all), the person has no
 // day there at all (the period aside): nothing shown, no entry.
 func View(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period) (Viewed, error) {
-	return read(ctx, s, accountID, companyID, employeeID, computers, p, "activity.view")
+	return read(ctx, s, accountID, companyID, employeeID, computers, p, "activity.view", false)
 }
 
 // Export reads a person's days as View does, for their export (v1.5, part 44c-4c): its entry activity.export.
 func Export(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period) (Viewed, error) {
-	return read(ctx, s, accountID, companyID, employeeID, computers, p, "activity.export")
+	return read(ctx, s, accountID, companyID, employeeID, computers, p, "activity.export", false)
 }
 
-// read is View's and Export's, the entry's action theirs.
-func read(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period, action string) (Viewed, error) {
+// ViewOwn and ExportOwn read the days of the employee the account is bound to (v1.5, part 44d), on all the company's
+// computers, as View and Export do: the binding checked in the same transaction (one bound no more, or who left,
+// ErrNoDays), the entry's "own" true.
+func ViewOwn(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, p Period) (Viewed, error) {
+	return read(ctx, s, accountID, companyID, employeeID, nil, p, "activity.view", true)
+}
+
+// ExportOwn is ViewOwn for the export.
+func ExportOwn(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, p Period) (Viewed, error) {
+	return read(ctx, s, accountID, companyID, employeeID, nil, p, "activity.export", true)
+}
+
+// read is View's and Export's, the entry's action theirs; own, the account's own (its binding to the employee).
+func read(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period, action string, own bool) (Viewed, error) {
 	var v Viewed
 	if computers != nil && len(computers) == 0 || len(employeeID) != 32 || strings.Trim(employeeID, "0123456789abcdef") != "" {
 		return v, ErrNoDays
@@ -137,7 +176,9 @@ func read(ctx context.Context, s *store.Store, accountID, companyID, employeeID 
 		var held bool
 		if err := tx.QueryRow(ctx, `SELECT e.name, e.id::text, EXISTS (SELECT 1 FROM activity_days d WHERE d.company_id = e.company_id AND d.employee_id = e.id
 		                                                               AND ($3::text[] IS NULL OR d.computer_id = ANY($3)))
-		                            FROM employees e WHERE e.id = $1::uuid AND e.company_id = $2`, employeeID, companyID, computers).Scan(&v.Name, &v.EmployeeID, &held); err != nil {
+		                            FROM employees e WHERE e.id = $1::uuid AND e.company_id = $2
+		                              AND (NOT $4 OR e.left_on IS NULL AND EXISTS (SELECT 1 FROM employee_accounts b
+		                                   WHERE b.employee_id = e.id AND b.company_id = e.company_id AND b.account_id::text = $5))`, employeeID, companyID, computers, own, accountID).Scan(&v.Name, &v.EmployeeID, &held); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoDays
 			}
@@ -176,6 +217,9 @@ func read(ctx context.Context, s *store.Store, accountID, companyID, employeeID 
 		details := map[string]any{"employee": employeeID, "from": p.From, "to": p.To}
 		if p.Computer != "" {
 			details["computer"] = p.Computer
+		}
+		if own {
+			details["own"] = true
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, action, details)
 		return err

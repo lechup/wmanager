@@ -39,6 +39,11 @@ func (s *Server) personStatisticsExport(w http.ResponseWriter, r *http.Request, 
 		s.internal(w, r, err)
 		return
 	}
+	s.sendStatistics(w, v, p)
+}
+
+// sendStatistics writes a person's period's export: its ZIP of CSV files.
+func (s *Server) sendStatistics(w http.ResponseWriter, v activity.Viewed, p PersonStatisticsPage) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="statistics-`+p.Employee[:8]+"-"+p.Period.From+"-"+p.Period.To+`.zip"`)
 	w.Header().Set("Cache-Control", "no-store")

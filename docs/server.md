@@ -727,6 +727,17 @@ from an employee's form, and from a computer's page:
   most first and its others last (`row`: `listed` or `others`): `programs.csv`, `titles.csv`, `started.csv`,
   `prints.csv`, `network.csv`. Linked from the page when it has days; who may see the page may export it, the same
   checks first.
+- **The employee's own** (`/c/{company}/statistics/me` and `/c/{company}/statistics/export/me`, part 44d-1, decided
+  2026-12-31): an administrator invites an employee from their form, by the e-mail on the list: a link valid 7 days
+  and once (only its hash kept; a newer one replacing it), sent by the server's e-mail when it has one, else shown
+  once for the administrator to pass on. Its page, signed in as the account of that e-mail (an account the panel has
+  already: a member's, of this company or another), takes it: the employee is bound to that account, in place of an
+  account bound before; one account an employee in a company. Signed out, the page asks to sign in, and the home page
+  leads back to it once signed in (a cookie of the link's token for an hour: the session's cookie isn't sent to a page
+  opened from an e-mail). The account then sees, from its home page, the employee's own page and export: all their
+  days on the company's computers, the removed ones' too, and nothing else of the company (its pages not found unless
+  it is a member too). Lost on the employee's leaving date (decided 2026-12-31: the administrator exports for them
+  then), or when they are removed from the list; their form says which account sees them and an invitation waiting.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
@@ -765,7 +776,10 @@ from an employee's form, and from a computer's page:
   refused; each export of it one so (`activity.export`). A computer's page is one such entry for each person it shows
   (the computer named, and `page`: `computer`, as it shows less than a person's), none for its power alone; a unit's
   or a site's sums one naming everyone in them, none for no one. The list of people and computers is none. The log
-  being every member's to read, it shows who looked, never the statistics, nor the person's name.
+  being every member's to read, it shows who looked, never the statistics, nor the person's name. The employee's own
+  page and export are such entries too, `own` true, the binding checked in the same transaction; an invitation is
+  `employee.invite` (the e-mail, its expiry), its taking `employee.bind` (the account, by its e-mail, and the one it
+  replaced).
 
 ```mermaid
 sequenceDiagram
@@ -804,6 +818,35 @@ sequenceDiagram
     D->>W: the days (committed with the entry)
     W->>M: a ZIP of CSV files: the person and period, the days, the period's sums
   end
+```
+
+The employee's own, from the invitation:
+
+```mermaid
+sequenceDiagram
+  actor A as An administrator
+  participant W as The panel
+  participant D as PostgreSQL
+  actor E as The employee (browser)
+  A->>W: POST /c/{company}/employee/{id}/invite
+  W->>D: the employee's e-mail on the list (none, or left: refused); the invitation's hash, 7 days, entry employee.invite
+  alt the server has e-mail
+    W->>E: the link, by e-mail to the list's address
+  else
+    W->>A: the link, shown once (passed on by the administrator)
+  end
+  E->>W: GET /invite/{token}
+  alt signed out
+    W->>E: sign in as that e-mail (the home page leads back)
+  else signed in as another e-mail
+    W->>E: refused: sign out first
+  else signed in as that e-mail
+    E->>W: POST /invite/{token} (accept)
+    W->>D: one transaction: the invitation good (the list's e-mail unchanged, not left), bound in place of any, entry employee.bind
+    W->>E: their own page
+  end
+  E->>W: GET /c/{company}/statistics/me
+  W->>D: one transaction: still bound and not left; their days on all the company's computers; entry activity.view, own
 ```
 
 A computer's page, the same scope checked first:
