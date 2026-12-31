@@ -61,11 +61,39 @@ func TestActivitySend(t *testing.T) {
 	if got = srv.ActivityDays(pc); len(got) != 3 || got[date(1)+" "+anna] != 2000 {
 		t.Fatalf("at 02:01: %v", got)
 	}
-	// Not given again unchanged (the server's answer would be kept false: its rows' times unchanged)
-	before := srv.ActivityReceived(pc)
+	// Not given again unchanged: no rev used
+	revNow := func(ag *Agent) int64 {
+		t.Helper()
+		var k activityKept
+		if err := read(ag.Dir, ActivityFile, &k); err != nil {
+			t.Fatal(err)
+		}
+		return k.Rev
+	}
+	rev := revNow(a)
 	round(midnight.Add(3 * time.Hour))
-	if after := srv.ActivityReceived(pc); after != before {
-		t.Fatalf("given again unchanged: %s, %s", before, after)
+	if revNow(a) != rev {
+		t.Fatal("given again unchanged")
+	}
+	// No answer (a call cut): the round ends, the day given at the next
+	save(1, person(2400))
+	cut, cancel := context.WithCancel(ctx)
+	cancel()
+	clock, a.activityAt = midnight.Add(3*time.Hour+5*time.Minute), time.Time{}
+	a.shipActivity(cut)
+	if got = srv.ActivityDays(pc); got[date(1)+" "+anna] != 2000 {
+		t.Fatalf("a cut call: %v", got)
+	}
+	round(midnight.Add(3*time.Hour + 10*time.Minute))
+	if got = srv.ActivityDays(pc); got[date(1)+" "+anna] != 2400 {
+		t.Fatalf("after a cut call: %v", got)
+	}
+	// Not looked at again within 10 minutes
+	save(1, person(2450))
+	clock = midnight.Add(3*time.Hour + 15*time.Minute)
+	a.shipActivity(ctx)
+	if got = srv.ActivityDays(pc); got[date(1)+" "+anna] != 2400 {
+		t.Fatalf("within 10 minutes: %v", got)
 	}
 	// Changed (a late source): given again whole, the server's in its place; across a restart too
 	save(1, person(2500))
@@ -96,12 +124,12 @@ func TestActivitySend(t *testing.T) {
 	// employee not on the list answered, not given again
 	save(2, activity.Day{Employee: activity.Computer}, activity.Day{Employee: "0123456789abcdef0123456789abcdef", ActiveMs: 5})
 	round2(midnight.Add(5 * time.Hour))
-	before = srv.ActivityReceived(pc)
+	before := srv.ActivityReceived(pc)
 	var k activityKept
 	if err := read(b.Dir, ActivityFile, &k); err != nil || len(k.Sent[date(2)]) != 2 {
 		t.Fatalf("the refused one kept as given: %+v %v", k, err)
 	}
-	rev := k.Rev
+	rev = k.Rev
 	round2(midnight.Add(6 * time.Hour))
 	if err := read(b.Dir, ActivityFile, &k); err != nil || k.Rev != rev || srv.ActivityReceived(pc) != before {
 		t.Fatal("given again:", k.Rev, rev)
@@ -135,5 +163,21 @@ func TestActivitySend(t *testing.T) {
 	k = activityKept{}
 	if err := read(b.Dir, ActivityFile, &k); err != nil || k.Sent[date(3)] != nil || len(k.Sent) != 2 {
 		t.Fatal("a date gone kept:", k.Sent)
+	}
+	// The server's clock ahead with the computer's, both set right since: the revs after the latest answered
+	save(1, person(2800))
+	round2(midnight.Add(10 * time.Hour))
+	save(1, person(2900))
+	round2(midnight.Add(7*time.Hour + 15*time.Minute))
+	if got = srv.ActivityDays(pc); got[date(1)+" "+anna] != 2900 {
+		t.Fatalf("after the clocks ahead: %v", got)
+	}
+	// A round past its time gives no more (the polls not kept waiting)
+	defer func(f time.Duration) { ActivityFor = f }(ActivityFor)
+	ActivityFor = -time.Second
+	save(1, person(3100))
+	round2(midnight.Add(7*time.Hour + 30*time.Minute))
+	if got = srv.ActivityDays(pc); got[date(1)+" "+anna] != 2900 {
+		t.Fatalf("past its time: %v", got)
 	}
 }

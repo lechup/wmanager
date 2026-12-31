@@ -66,7 +66,7 @@ func TestActivityCall(t *testing.T) {
 	if code, out := call(pc, send(1, 1000)); code != http.StatusOK || out != `{"kept":false}` {
 		t.Fatalf("again: %d %s", code, out)
 	}
-	if code, out := call(pc, send(2, -1)); code != http.StatusBadRequest {
+	if code, out := call(pc, []byte(`{"rev":2,"day":{"date":"`+date+`","employee":"`+emp+`","power":{}}}`)); code != http.StatusBadRequest {
 		t.Fatalf("a bad day: %d %s", code, out)
 	}
 	if code, out := call(pc, []byte(`{"rev":3,"day":{"date":"`+date+`","employee":"`+emp+`","active_ms":1000,"newer":[1]},"extra":1}`)); code != http.StatusOK || out != `{"kept":true}` {

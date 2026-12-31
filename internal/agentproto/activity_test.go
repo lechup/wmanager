@@ -228,6 +228,20 @@ func TestNormalActivityDay(t *testing.T) {
 		len(own.Power.Batteries) != 8 {
 		t.Fatalf("%+v %v", n.Power, err)
 	}
+	// The day's own times brought within their bounds, the day kept
+	hours := ActivityDay{Date: "2027-03-01", Employee: strings.Repeat("a", 32), ActiveMs: dayMs + 1, NotGathered: 2 * dayMs,
+		OtherPrograms: -1, OtherTitles: dayMs + 5, OtherStarted: maxCount + 1}
+	hours.HoursMs[3], hours.HoursMs[4] = hourMs+1, -7
+	if n := NormalActivityDay(hours); CheckActivityDay(n, now) != nil || n.ActiveMs != dayMs || n.NotGathered != dayMs ||
+		n.OtherPrograms != 0 || n.OtherTitles != dayMs || n.OtherStarted != maxCount || n.HoursMs[3] != hourMs || n.HoursMs[4] != 0 {
+		t.Fatalf("a person's times: %+v", n)
+	}
+	own = ActivityDay{Date: "2027-03-01", Power: &ActivityPower{Sleeps: -1, Hibernations: maxCount + 1, SleptMs: dayMs + 1,
+		OnMainsMs: 2 * dayMs, OnBatteryMs: -3}}
+	if n := NormalActivityDay(own); CheckActivityDay(n, now) != nil || n.Power.Sleeps != 0 || n.Power.Hibernations != maxCount ||
+		n.Power.SleptMs != dayMs || n.Power.OnMainsMs != dayMs || n.Power.OnBatteryMs != 0 || own.Power.Sleeps != -1 {
+		t.Fatalf("the power's: %+v", n.Power)
+	}
 	if ActivityFit("a\xffb", 5) != "ab" || ActivityFit("żółw", 2) != "żó" {
 		t.Fatal("fit")
 	}

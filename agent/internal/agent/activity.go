@@ -29,19 +29,30 @@ import (
 const ActivityFile = "activity-sent.json"
 
 // ActivityEvery is how often the days are looked at; ActivityFrom how long after midnight the day before is given;
-// ActivityBatch the most days given in a round (the rest at the next).
+// ActivityBatch the most days given in a round, and ActivityFor the longest a round gives (the rest at the next: the
+// polls aren't kept waiting, as the logs' shipFor).
 var (
 	ActivityEvery = 10 * time.Minute
 	ActivityFrom  = 2 * time.Hour
 	ActivityBatch = 50
+	ActivityFor   = time.Minute
 )
 
-// activityKept is ActivityFile: Rev the last rev given (each one later than it, whatever the clock did), Sent each
-// date's days answered, by employee ("" the computer's own), the hash of the day as given.
+// activityKept is ActivityFile: Rev the last rev given (each one later than it, whatever the clock did), Answered the
+// latest the server answered, Sent each date's days answered, by employee ("" the computer's own), the hash of the
+// day as given.
 type activityKept struct {
-	Rev  int64                        `json:"rev"`
-	Sent map[string]map[string]string `json:"sent"`
+	Rev      int64                        `json:"rev"`
+	Answered int64                        `json:"answered,omitempty"`
+	Sent     map[string]map[string]string `json:"sent"`
 }
+
+// activityAhead is how far ahead of the clock a rev may be before it starts from the clock again (a clock that was
+// ahead, set right since), and activityBack the most it starts ahead of the clock (the server takes 24 hours).
+const (
+	activityAhead = time.Hour
+	activityBack  = 12 * time.Hour
+)
 
 // shipActivity gives the server the days due that it hasn't the day of as kept here, at most once ActivityEvery.
 func (a *Agent) shipActivity(ctx context.Context) {
@@ -78,12 +89,14 @@ func (a *Agent) shipActivity(ctx context.Context) {
 	midnight := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.Local)
 	today, yesterday := midnight.Format(time.DateOnly), midnight.AddDate(0, 0, -1).Format(time.DateOnly)
 	enrolled := a.Identity.EnrolledAt.Local().Format(time.DateOnly)
-	// A rev past the clock by more than a server takes (a clock that was ahead, set right since): from now again. No
-	// day given with one was kept: the server takes a signed call within 5 minutes of its time only
-	if kept.Rev > now.Add(time.Hour).UnixMilli() {
-		kept.Rev = now.UnixMilli()
+	// A rev ahead of the clock (a clock that was ahead, set right since): from the clock again, or after the latest the
+	// server answered, when its clock was ahead too (they keep the same time: a signed call is taken within 5 minutes of
+	// its), up to 12 hours ahead (a day given with a rev ahead by more is kept false after: one changed later, a late
+	// source's, not given)
+	if kept.Rev > now.Add(activityAhead).UnixMilli() {
+		kept.Rev = max(now.UnixMilli(), min(kept.Answered, now.Add(activityBack).UnixMilli()))
 	}
-	given := 0
+	given, until := 0, time.Now().Add(ActivityFor)
 	for _, date := range dates {
 		if date >= today || date < enrolled || date == yesterday && now.Sub(midnight) < ActivityFrom {
 			continue
@@ -105,7 +118,7 @@ func (a *Agent) shipActivity(ctx context.Context) {
 			if kept.Sent[date][d.Employee] == hash {
 				continue
 			}
-			if given >= ActivityBatch {
+			if given >= ActivityBatch || time.Now().After(until) {
 				return
 			}
 			given++
@@ -118,6 +131,7 @@ func (a *Agent) shipActivity(ctx context.Context) {
 			_, err = a.Client.SendActivity(ctx, agentproto.ActivitySend{Rev: kept.Rev, Day: w})
 			switch status := client.Status(err); {
 			case err == nil:
+				kept.Answered = max(kept.Answered, kept.Rev)
 			case status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge:
 				a.Log.Warn("the server didn't take a day of the statistics: not given again unless it changes", "date", date,
 					"err", err)

@@ -1804,24 +1804,29 @@ time refused). The limits are `agentproto`'s: the agent's own (500 programs, pag
 network's programs, 100 printers, 4 batteries), a path of 1,040 characters, a name, title or printer of 200, no
 control character. A day is fitted to them, by the agent before it gives one and by the server as it takes one
 (`NormalActivityDay`): each text without its control characters, cut to its length; an item whose counts are out of
-their bounds, or that names nothing, left out; a list past its most cut; so an odd program doesn't cost the day. A
-member the call doesn't know is left out, not refused (a newer agent's day kept by an older server). A body is 8 MB
-at most, 2 calls at once on the server. 400 is a day the server will never take (its date, its employee, its own
-times out of their bounds: the computer drops it); 429 one to give again later (the computer past 300 days kept in
+their bounds, or that names nothing, left out; a list past its most cut; the day's own times and counts (its active
+time, each hour's, the time not gathered, the power's) brought within their bounds (a person's time not gathered
+counted in two sessions at once past the day's, say); so an odd program or count doesn't cost the day. A member the
+call doesn't know is left out, not refused (a newer agent's day kept by an older server). A body is 8 MB at most, 2
+calls at once on the server. 400 is a day the server will never take (its date, its employee, a computer's own day
+holding more than its power or a person's holding power: the computer drops it); 429 one to give again later (the computer past 300 days kept in
 the hour); 200 with `kept` false one it has a later of, one older than it keeps (90 days), an employee's not on the
 company's list, or one past 200 people on the computer that date.
 
 The agent gives them (part 44c-2) from the days its gathering keeps (`activity\`): each date once it is over, the
 day before from 02:00 (a late source's change given again after), today's never; the oldest dates first; a day once,
 and again whole whenever it changed since the server answered it (`activity-sent.json` keeps each day's hash as
-answered, and the last `rev`). It looks every 10 minutes and gives at most 50 days a round, the rest at the next: 300
-an hour, as the server takes. A day stays on the computer its 14 days, given or not (decided 2026-12-31): a late
+answered, and the last `rev`). It looks every 10 minutes and gives at most 50 days a round, for a minute at most
+(the polls aren't kept waiting, as with the logs), the rest at the next: 300 an hour, as the server takes. A day stays on the computer its 14 days, given or not (decided 2026-12-31): a late
 source that changes it, SRUM's network read from 04:00 say, is given whole in place of the one before, never a part of
 one over a whole. A day the server refuses (400, 413) isn't given again unless it changes; one it can't take now (429,
 an older server's 404, no answer) is given again at the next round, the rest of the round with it. A date before the
-computer's enrollment isn't given. A `rev` is later than the one before, whatever the clock did: one left ahead by a
-clock that was more than an hour ahead, set right since, starts from the clock again (no day given with it was kept:
-the server takes a signed call within 5 minutes of its time).
+computer's enrollment isn't given. A `rev` is later than the one before, whatever the clock did. One left more than
+an hour ahead of the clock (a clock that was ahead, set right since) starts again from the clock, or from after the
+latest the server answered when that is later: the server's clock was ahead with the computer's then (it takes a
+signed call within 5 minutes of its time), up to 12 hours ahead (a day given with a rev ahead by more is kept false
+after, a late source's change of it not given). The gathering's write of a date the agent is reading (Windows
+refuses to rename over a file open) is tried again for half a second.
 
 ```mermaid
 sequenceDiagram
