@@ -105,6 +105,7 @@ type API struct {
 	secretsNow  int                // answers of the secrets being worked out, on the whole server
 	workSends   int                // networks' work given back being taken, on the whole server
 	outageSends int                // sends of outages being taken, on the whole server
+	daySends    int                // days of activity being taken, on the whole server
 	failed      map[string]*window // failed enrollments, by address
 	badUploads  map[string]*window // uploads whose body or signature failed, by address
 	failSwp     time.Time
@@ -144,6 +145,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"events", a.upload(place{"sends of security events", &a.eventSends, MaxEventSends,
 		"the server is taking many computers' security events: ask again later"}, a.securityEvents))
 	mux.HandleFunc("POST "+Prefix+"held", a.upload(a.heldPlace(), a.held))
+	mux.HandleFunc("POST "+Prefix+"activity", a.upload(place{"days of activity", &a.daySends, MaxActivitySends,
+		"the server is taking many computers' days of activity: ask again later"}, a.activityDay))
 	mux.HandleFunc("POST "+Prefix+"outages", a.upload(place{"sends of outages", &a.outageSends, MaxOutageSends,
 		"the server is taking many computers' outages: ask again later"}, a.outages))
 	mux.HandleFunc("POST "+Prefix+"work/{id}", a.upload(place{"work results", &a.workSends, MaxWorkSends,
@@ -173,6 +176,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"events" { // a send of security events
 			limit = MaxEventsBody
+		}
+		if pattern == "POST "+Prefix+"activity" { // a day of activity
+			limit = agentproto.MaxActivityBody
 		}
 		if pattern == "POST "+Prefix+"outages" { // the outages a computer kept
 			limit = MaxOutagesBody

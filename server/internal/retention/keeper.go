@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/activity"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/feed"
@@ -223,7 +224,12 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		if err != nil {
 			return fmt.Errorf("%s: %w", Checks, err)
 		}
-		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings, "computer_macs": macs, "network_work": work,
+		// The people's days on the computers and the computers' own, 90 days after their day (v1.5, part 44c-1)
+		activityDays, err := activity.Prune(ctx, tx, companyID, now)
+		if err != nil {
+			return fmt.Errorf("activity: %w", err)
+		}
+		for what, n := range map[string]int64{"activity_days": activityDays, "networks": nets, "network_computers": sightings, "computer_macs": macs, "network_work": work,
 			"network_devices": devices, "network_random": days, "device_checks": checks, "link_checks": links,
 			"network_addresses": addresses, "network_reached": reached, "network_outages": outages} {
 			if n > 0 {
