@@ -74,12 +74,16 @@ type PersonStatisticsPage struct {
 	Employee   string // their id as the agents give it (32 hex)
 	EmployeeID string // and as the list has it (a UUID), for the link to their form
 	Name       string
-	IsAdmin    bool                 // a link to the employee's form
-	Computers  []computers.Computer // those the account may see the days on, to choose one (an administrator's, the removed ones the person has days on too: no name)
-	Period     activity.Period
-	Oldest     string // the first date to choose (the days kept)
-	Days       []activity.Day
-	Totals     activity.Totals
+	IsAdmin    bool // a link to the employee's form
+	// Own is the employee's own page (v1.5, part 44d): no link to the company's pages; Ref is the page's address's
+	// part after statistics/ (their id, or "me" for their own)
+	Own       bool
+	Ref       string
+	Computers []computers.Computer // those the account may see the days on, to choose one (an administrator's, the removed ones the person has days on too: no name)
+	Period    activity.Period
+	Oldest    string // the first date to choose (the days kept)
+	Days      []activity.Day
+	Totals    activity.Totals
 	// Hours are the period's active time by the hour, as bars (the most the highest), for its shape
 	Hours []HourBar
 }
@@ -200,7 +204,7 @@ func (s *Server) personStatistics(w http.ResponseWriter, r *http.Request, ses au
 	}
 	// The employee's id as the agents give it (32 hex), or as the list's form has it (a UUID)
 	employee := strings.ReplaceAll(strings.ToLower(r.PathValue("employee")), "-", "")
-	p := PersonStatisticsPage{Company: c, Employee: employee, IsAdmin: c.Role == "admin", Computers: shown}
+	p := PersonStatisticsPage{Company: c, Employee: employee, IsAdmin: c.Role == "admin", Computers: shown, Ref: employee}
 	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
 		return p, nil, false
 	}

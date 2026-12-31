@@ -442,7 +442,9 @@ account).
 ### What a session opens: SSO required
 
 A company's administrators may require SSO. Its members then open it, in the panel and in `wmanager-sign` (a token
-opens it as the session its code came from), only after a sign-in through a connection that covers it:
+opens it as the session its code came from), only after a sign-in through a connection that covers it; so does an
+account an employee of it is bound to, for their own statistics (v1.5, part 44d), and a closed company opens to
+neither:
 
 ```mermaid
 flowchart TD
@@ -450,7 +452,7 @@ flowchart TD
   required -- "no" --> open["Opens (the page's own rights apply)"]
   required -- "yes" --> owner{"The server's owner?"}
   owner -- "yes" --> open
-  owner -- "no" --> member{"A member of C?"}
+  owner -- "no" --> member{"A member of C, or an employee<br/>of C bound to the account?"}
   member -- "no" --> open
   member -- "yes" --> conn{"Signed in through a connection<br/>covering C (C's own, or the owner's<br/>whose rules name C)?"}
   conn -- "yes" --> open

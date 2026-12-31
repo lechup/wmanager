@@ -44,6 +44,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/notify"
 	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/receivers"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/signapi"
@@ -65,10 +66,12 @@ type Server struct {
 	Auth      *auth.Service
 	Log       *slog.Logger
 	PublicURL string // e.g. https://wm.example.com; "" means the request's host
-	FilesDir  string // where files added with wmanager-sign add-file are kept; "" refuses them
-	AgentDir  string // where the release's signed wmanager-agent.exe is, for installers; "" makes none
-	LokiURL   string // where the computers' logs go, each company in its tenant (its id); "" passes none on
-	LokiKeep  int    // how long that Loki keeps them, in days (WMANAGER_LOKI_KEEP): a company's period of logs at most
+	// Mail is the server's e-mail, for the employees' invitations (v1.5, part 44d); nil: their links shown instead
+	Mail     Mailer
+	FilesDir string // where files added with wmanager-sign add-file are kept; "" refuses them
+	AgentDir string // where the release's signed wmanager-agent.exe is, for installers; "" makes none
+	LokiURL  string // where the computers' logs go, each company in its tenant (its id); "" passes none on
+	LokiKeep int    // how long that Loki keeps them, in days (WMANAGER_LOKI_KEEP): a company's period of logs at most
 	// LokiClient is the client the logs and a company's own Loki's test line go with (http.DefaultClient when nil)
 	LokiClient *http.Client
 	// InventoryEvery is how often at most a computer's inventory is taken (inventory.Every when 0; tests shorten it)
@@ -292,6 +295,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/statistics", s.full(s.statisticsPage))
 	mux.HandleFunc("GET /c/{company}/statistics/{employee}", s.full(s.personStatisticsPage))
 	mux.HandleFunc("GET /c/{company}/statistics/export/{employee}", s.full(s.personStatisticsExport))
+	// The employee's own (v1.5, part 44d): an invitation from their form, its link's page, their page and export
+	mux.HandleFunc("POST /c/{company}/employee/{employee}/invite", s.full(s.inviteEmployee))
+	mux.HandleFunc("GET /invite/{token}", s.invitePage)
+	mux.HandleFunc("POST /invite/{token}", s.full(s.takeInvite))
+	mux.HandleFunc("GET /c/{company}/statistics/me", s.full(s.ownStatisticsPage))
+	mux.HandleFunc("GET /c/{company}/statistics/export/me", s.full(s.ownStatisticsExport))
 	mux.HandleFunc("GET /c/{company}/computer/{computer}/statistics", s.full(s.computerStatisticsPage))
 	mux.HandleFunc("GET /c/{company}/statistics/unit/{unit}", s.full(s.unitStatisticsPage))
 	mux.HandleFunc("GET /c/{company}/statistics/site/{site}", s.full(s.siteStatisticsPage))
@@ -508,10 +517,12 @@ func (s *Server) logged(next http.Handler) http.Handler {
 	})
 }
 
-// redact hides the token of a setup link in a path, wherever it is in it.
+// redact hides the token of a setup link or an employee's invitation in a path, wherever it is in it.
 func redact(path string) string {
-	if i := strings.Index(path, "/setup/"); i >= 0 {
-		return path[:i] + "/setup/…"
+	for _, p := range []string{"/setup/", "/invite/"} {
+		if i := strings.Index(path, p); i >= 0 {
+			return path[:i] + p + "…"
+		}
 	}
 	return path
 }
@@ -970,7 +981,27 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request, ses auth.Session) 
 		s.internal(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "home", &ses, Page{Data: cs})
+	p := HomePage{Companies: cs}
+	if p.Own, err = records.BoundCompanies(r.Context(), s.Store, ses.AccountID); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	// An invitation opened while signed out, led back to (v1.5, part 44d)
+	if c, err := r.Cookie(inviteCookie); err == nil && c.Value != "" {
+		if i, err := records.InvitationOf(r.Context(), s.Store, c.Value, s.Auth.Now()); err == nil && i.Email == ses.Email {
+			p.Invitation, p.InviteToken = &i, c.Value
+		}
+	}
+	s.render(w, r, http.StatusOK, "home", &ses, Page{Data: p})
+}
+
+// HomePage is the home page: the account's companies, those it sees its own statistics in (v1.5, part 44d), and an
+// invitation opened while signed out.
+type HomePage struct {
+	Companies   []accounts.Company
+	Own         []records.Bound
+	Invitation  *records.Invitation
+	InviteToken string
 }
 
 // CompanyPage is the data of a company's page.

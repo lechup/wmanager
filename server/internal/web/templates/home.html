@@ -1,10 +1,15 @@
 {{define "title"}}{{t "home.title"}} · wmanager{{end}}
 {{define "content"}}
 <h1>{{t "home.title"}}</h1>
-{{if .Data}}
-<ul>{{range .Data}}{{if .Closed}}<li>{{.Name}} <span class="muted">{{t (print "role." .Role)}}</span> <strong>{{t "home.closed" (time .Removal.DeleteAt)}}</strong></li>
+{{with .Data}}
+{{with .Invitation}}<p class="ok" role="status">{{t "invite.waiting" .Company}} <a href="/invite/{{$.Data.InviteToken}}">{{t "invite.continue"}}</a></p>{{end}}
+{{if .Companies}}
+<ul>{{range .Companies}}{{if .Closed}}<li>{{.Name}} <span class="muted">{{t (print "role." .Role)}}</span> <strong>{{t "home.closed" (time .Removal.DeleteAt)}}</strong></li>
 {{- else}}<li><a href="/c/{{.ID}}">{{.Name}}</a> <span class="muted">{{t (print "role." .Role)}}</span>{{with .Removal}} <strong>{{t "home.removal" .CloseDate}}</strong>{{end}}</li>{{end}}{{end}}</ul>
-{{else}}
+{{else if not .Own}}
 <p>{{t "home.none"}}</p>
+{{end}}
+{{if .Own}}<h2>{{t "stats.owntitle"}}</h2>
+<ul>{{range .Own}}<li><a href="/c/{{.CompanyID}}/statistics/me">{{.Company}}</a></li>{{end}}</ul>{{end}}
 {{end}}
 {{end}}

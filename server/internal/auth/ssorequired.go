@@ -27,14 +27,17 @@ var ErrClosed = errors.New("auth: the company is closed")
 
 // opensSQL says whether a sign-in ($1 the account, $2 its connection or NULL, $3 its second factor) opens a company
 // ($4, its id as the panel writes it): freely (one that doesn't require SSO, the owner, a connection covering it; one
-// not a member of it is the pages' to refuse, a company that doesn't require SSO not told apart), or as one of its
-// accounts for a provider that is down; and whether it is closed, to one of its members.
+// neither a member of it nor an employee of it bound to the account, v1.5 part 44d, is the pages' to refuse, a company
+// that doesn't require SSO not told apart), or as one of its accounts for a provider that is down; and whether it is
+// closed, to one of its members or bound employees.
 const opensSQL = `SELECT NOT c.sso_required OR a.is_owner
-	OR NOT EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id = c.id)
+	OR NOT (EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id = c.id)
+	        OR EXISTS (SELECT 1 FROM employee_accounts e WHERE e.account_id = a.id AND e.company_id = c.id))
 	OR ($2::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM sso_connections k WHERE k.id = $2::uuid
 	        AND (k.company_id = c.id OR (k.company_id IS NULL AND k.mapping @> jsonb_build_array(jsonb_build_object('company', c.id::text)))))),
 	$2::uuid IS NULL AND $3 = 'passkey' AND EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.company_id = c.id AND b.account_id = a.id),
-	c.closed_at IS NOT NULL AND EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id = c.id)
+	c.closed_at IS NOT NULL AND (EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id = c.id)
+	        OR EXISTS (SELECT 1 FROM employee_accounts e WHERE e.account_id = a.id AND e.company_id = c.id))
 	FROM companies c, accounts a WHERE c.id::text = $4 AND a.id = $1`
 
 // OpensTx says, in a transaction, whether a sign-in opens a company (true for one that doesn't require SSO, or no

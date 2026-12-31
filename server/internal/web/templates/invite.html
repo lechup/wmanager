@@ -1,0 +1,17 @@
+{{define "title"}}{{t "invite.title"}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "invite.title"}}</h1>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{with .Invitation}}
+<p>{{t "invite.intro" .Company .Email}}</p>
+<p class="muted">{{t "invite.what"}}</p>
+{{if eq $.Data.SignedIn .Email}}<form method="post" action="/invite/{{$.Data.Token}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "invite.take"}}</button></form>
+{{else if $.Data.SignedIn}}<p class="error">{{t "invite.signedother" $.Data.SignedIn .Email}}</p>
+<form method="post" action="/signout" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "nav.signout"}}</button></form>
+{{else if .HasAccount}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
+{{else}}<p class="muted">{{t "invite.noaccount" .Email}}</p>{{end}}
+<p class="muted">{{t "invite.expires" (time .Expires)}}</p>
+{{else}}<p class="error" role="alert">{{t "invite.bad"}}</p>{{end}}
+{{end}}
+{{end}}

@@ -249,6 +249,9 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 		sender.Mail = cfg.SMTP
 	}
 	panel.Alerts, panel.PrivateTargets = sender, cfg.PrivateTargets
+	if cfg.SMTP != nil { // the employees' invitations (v1.5, part 44d)
+		panel.Mail = cfg.SMTP
+	}
 	go alerts.Loop(ctx, s, cfg.AlertsEvery, time.Now, sender, log)
 	// The monthly compliance reports, kept and sent to the companies' alert addresses (v1.2, requirement 14)
 	monthly := &compliance.Monthly{Store: s, Files: web.ComplianceFiles, Words: web.Words, PanelURL: cfg.PublicURL, Log: log}

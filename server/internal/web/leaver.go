@@ -194,7 +194,7 @@ func (s *Server) resetComputer(w http.ResponseWriter, r *http.Request, ses auth.
 		return
 	}
 	fail := func(key, why string) {
-		s.showEmployeeWith(w, r, ses, nil, nil, nil, nil, nil, &AfterInfo{Error: key, Why: why})
+		s.showEmployeeWith(w, r, ses, nil, nil, nil, nil, nil, &AfterInfo{Error: key, Why: why}, nil)
 	}
 	if e.Left == nil {
 		fail("after.notleaver", "")
