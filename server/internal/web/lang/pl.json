@@ -2133,5 +2133,5 @@
  "stats.sumsaudit": "Ten widok jest wpisem w dzienniku audytu firmy z każdą osobą z jego dni z ostatnich 90 dni (po identyfikatorach): kto go otworzył, kiedy, za jaki okres.",
  "stats.sumkept": "Wcześniejsze daty z zachowanych sum (każda co najmniej %d osób, z komputerami takimi, jakie były wtedy, bez nazwisk): %d · najwyżej %d osób dziennie · dni: %d",
  "retention.k.activity_sums": "Sumy statystyk jednostek i lokalizacji zachowane po 90 dniach dni osób (każdy dzień co najmniej 5 osób, bez nazwisk)",
- "stats.sumkepthidden": "Nie pokazano %d wcześniejszych zachowanych dat: komputer, z którego je zsumowano, nie jest teraz Twój."
+ "stats.sumkepthidden": "Wcześniejsze zachowane daty niepokazane, bo komputer, z którego je zsumowano, nie jest teraz Twój: %d."
 }

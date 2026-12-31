@@ -211,7 +211,7 @@ func TestStatisticsSumsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code, _ := person.get(hqDay); code != http.StatusOK || strings.Contains(person.last, "at most 5 people a day") ||
-		!strings.Contains(person.last, "1 earlier dates kept not shown: a computer they were summed of isn&#39;t yours now.") {
+		!strings.Contains(person.last, "Earlier dates kept not shown, a computer they were summed of not yours now: 1.") {
 		t.Fatalf("a person's site, the lab not theirs: %d %.10000s", code, person.last)
 	}
 	if owner.get(hqDay); !strings.Contains(owner.last, "at most 5 people a day") || strings.Contains(owner.last, "not shown") {

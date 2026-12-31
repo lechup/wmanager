@@ -742,8 +742,9 @@ from an employee's form, and from a computer's page:
   person's days, so no sum is no one's. Its period reaches back 366 dates at most (decided 2026-12-31), within the
   period the company keeps the sums (the days still kept whatever it is): its dates past the 90 days are read from
   the sums kept (each of at least 5 people, its computers as they were then), each only when every computer it was
-  summed of is the viewer's now (an administrator's all; how many not, said), added to the days still kept (each list
-  whole, then its 20 most: those of a date kept are its own 20 most), and said apart: how many dates, at most how many
+  summed of is the viewer's now (an administrator's all; how many not, said; one of a computer removed since, so
+  to administrators only), added to the days still kept (each list merged, the days still kept giving their 100 most
+  and each date kept its own 20 most, then its 20 most), and said apart: how many dates, at most how many
   people a day, and the people's days. Whose they were isn't kept, so they are in no entry: a view of them alone is
   none. Two sums kept of places sharing computers, of one date, may still differ by fewer than 5 people: the
   threshold is a day's, as decided.

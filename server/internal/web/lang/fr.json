@@ -2133,5 +2133,5 @@
  "stats.sumsaudit": "Cette vue est une entrée dans le journal d'audit de l'entreprise nommant chaque personne de ses jours des 90 derniers jours (par ses identifiants) : qui l'a ouverte, quand, pour quelle période.",
  "stats.sumkept": "Dates antérieures tirées des sommes conservées (chacune d'au moins %d personnes, avec ses ordinateurs d'alors et sans noms) : %d · au plus %d personnes par jour · jours : %d",
  "retention.k.activity_sums": "Les sommes des statistiques des unités et des sites conservées après les 90 jours des journées des personnes (chaque jour d'au moins 5 personnes, sans noms)",
- "stats.sumkepthidden": "%d dates antérieures conservées non affichées : un ordinateur dont elles ont été sommées n'est plus le vôtre."
+ "stats.sumkepthidden": "Dates antérieures conservées non affichées, un ordinateur dont elles ont été sommées n'étant plus le vôtre : %d."
 }

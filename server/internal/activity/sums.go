@@ -174,7 +174,7 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, pl Pl
 		}
 		var people []string
 		var err error
-		if v, people, err = sumDays(ctx, tx, companyID, pl.Computers, p.From, p.To, MergeRows); err != nil {
+		if v, people, _, err = sumDays(ctx, tx, companyID, pl.Computers, p.From, p.To, MergeRows); err != nil {
 			return err
 		}
 		if err := v.keptOf(ctx, tx, companyID, pl, p, viewable); err != nil {
@@ -196,13 +196,14 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, pl Pl
 }
 
 // sumDays sums the days still kept on the computers from to to, each list's most limit, and their power; with the
-// ids of the people (with no dashes, the order of the text).
-func sumDays(ctx context.Context, tx pgx.Tx, companyID string, computers []string, from, to string, limit int) (v Summed, people []string, err error) {
+// ids of the people (with no dashes, the order of the text), and how many of them have active time (read together).
+func sumDays(ctx context.Context, tx pgx.Tx, companyID string, computers []string, from, to string, limit int) (v Summed, people []string, active int, err error) {
 	err = func() error {
 		args := []any{companyID, computers, from, to}
 		const where = `d.company_id = $1 AND d.computer_id = ANY($2) AND d.day BETWEEN $3::date AND $4::date`
-		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT replace(d.employee_id::text, '-', '') FROM activity_days d WHERE `+where+` ORDER BY 1)`,
-			args...).Scan(&people); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT replace(d.employee_id::text, '-', '') FROM activity_days d WHERE `+where+` ORDER BY 1),
+		                                   (SELECT count(DISTINCT d.employee_id) FROM activity_days d WHERE `+where+` AND d.active_ms > 0)`,
+			args...).Scan(&people, &active); err != nil {
 			return err
 		}
 		v.People = len(people)
@@ -287,7 +288,7 @@ func sumDays(ctx context.Context, tx pgx.Tx, companyID string, computers []strin
 		}
 		return v.power(ctx, tx, args)
 	}()
-	return v, people, err
+	return v, people, active, err
 }
 
 // collect reads a query's rows, each by row.

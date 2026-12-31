@@ -56,39 +56,31 @@ func Keep(ctx context.Context, tx pgx.Tx, companyID string, now time.Time, state
 	}
 	var n int64
 	for _, pl := range append(units, sites...) {
-		type due struct {
-			day    string
-			people int
-		}
-		rows, err := tx.Query(ctx, `SELECT day::text, count(DISTINCT employee_id) FILTER (WHERE active_ms > 0) FROM activity_days
-		                            WHERE company_id = $1 AND computer_id = ANY($2) AND day < $3
+		// The days of enough people (read again with the sum: an employee deleted meanwhile takes their days along)
+		rows, err := tx.Query(ctx, `SELECT day::text FROM activity_days WHERE company_id = $1 AND computer_id = ANY($2) AND day < $3
 		                            GROUP BY day HAVING count(DISTINCT employee_id) FILTER (WHERE active_ms > 0) >= $4 ORDER BY 1`,
 			companyID, pl.Computers, cut, SumPeople)
 		if err != nil {
 			return n, err
 		}
-		days, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
-			var d due
-			err := r.Scan(&d.day, &d.people)
-			return d, err
-		})
+		days, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
 			return n, err
 		}
-		for _, d := range days {
-			v, _, err := sumDays(ctx, tx, companyID, pl.Computers, d.day, d.day, SumRows)
+		for _, day := range days {
+			v, _, active, err := sumDays(ctx, tx, companyID, pl.Computers, day, day, SumRows)
 			if err != nil {
 				return n, err
 			}
-			if v.People < d.people {
-				continue // (an employee deleted meanwhile, their days with them)
+			if active < SumPeople {
+				continue
 			}
 			raw, err := json.Marshal(v)
 			if err != nil {
 				return n, err
 			}
 			tag, err := tx.Exec(ctx, `INSERT INTO activity_sums (company_id, kind, place, day, people, computers, sums) VALUES ($1, $2, $3, $4, $5, $6, $7)
-			                          ON CONFLICT DO NOTHING`, companyID, pl.Kind, pl.Key(), d.day, d.people, pl.Computers, raw)
+			                          ON CONFLICT DO NOTHING`, companyID, pl.Kind, pl.Key(), day, active, pl.Computers, raw)
 			if err != nil {
 				return n, err
 			}
