@@ -1799,12 +1799,17 @@ v1.5, part 44c-1 ([How it reaches the server](v1.5.md#how-it-reaches-the-server)
 summed, one a call: a person's (`employee` their id on the company's list) with its sums as kept on the computer
 (their marks left out), or the computer's own (`employee` empty) with its `power` only. `rev` is when the computer
 made the call (Unix milliseconds): a day changed since it was given (a late source's) is given again whole, and the
-server keeps the one made last, whatever the order they reach it in. The limits are `agentproto`'s
-(`CheckActivityDay`): the agent's own (500 programs, page titles, programs started and network's programs, 100
-printers, 4 batteries), a path of 1,040 characters, a name, title or printer of 200, no control character; a body of
-8 MB at most, 4 calls at once on the server. 400 is a day the server will never take (the computer drops it); 200
-with `kept` false one it has a later of, one older than it keeps (90 days), or an employee's not on the company's
-list. The agent gives its days from part 44c-2.
+server keeps the one made last, whatever the order they reach it in (a `rev` more than a day after the server's
+time refused). The limits are `agentproto`'s: the agent's own (500 programs, page titles, programs started and
+network's programs, 100 printers, 4 batteries), a path of 1,040 characters, a name, title or printer of 200, no
+control character. A day is fitted to them, by the agent before it gives one and by the server as it takes one
+(`NormalActivityDay`): each text without its control characters, cut to its length; an item whose counts are out of
+their bounds, or that names nothing, left out; a list past its most cut; so an odd program doesn't cost the day. A
+member the call doesn't know is left out, not refused (a newer agent's day kept by an older server). A body is 8 MB
+at most, 2 calls at once on the server. 400 is a day the server will never take (its date, its employee, its own
+times out of their bounds: the computer drops it); 429 one to give again later (the computer past 300 days kept in
+the hour); 200 with `kept` false one it has a later of, one older than it keeps (90 days), an employee's not on the
+company's list, or one past 200 people on the computer that date. The agent gives its days from part 44c-2.
 
 ```mermaid
 sequenceDiagram

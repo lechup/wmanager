@@ -676,7 +676,10 @@ server](agent.md#the-days-to-the-server)); the server keeps, of each, the one th
   `activity_power`, a computer's day (its sleeps, hibernations, time on the mains and on battery, its batteries).
 - **Whose:** a day of an employee not on the computer's company's list (or no longer, or another company's) is not
   kept; an employee deleted from the list takes their days along. The computer's id has no reference, as the
-  security events': the days outlive its removal until their 90 days.
+  security events': the days outlive its removal until their 90 days. The company is in the keys: a computer
+  enrolled again in another company (its key the same) adds to that company's days, never moves the first one's.
+- **A computer's bounds:** 300 days kept an hour (each new or in place of one; past them, 429: to give again later),
+  200 people's a date; each day fitted to the limits ([The days to the server](agent.md#the-days-to-the-server)).
 - **90 days:** deleted 90 days after their day, once a day for each company with its retention
   ([Retention](#retention)); a day older than that isn't taken.
 - **Read by the server only:** the tables have no member's policy; the panel's pages (part 44c-3) read them through

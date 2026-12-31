@@ -21,6 +21,17 @@ import (
 // ErrDay is a day the server doesn't take: not as the computers give it.
 var ErrDay = errors.New("activity: not a computer's day")
 
+// ErrBusy is a computer past MaxHour days kept in the last hour: to give again later.
+var ErrBusy = errors.New("activity: the computer gave many days this hour: give it again later")
+
+// The bounds of a computer's days: MaxHour kept (each new or in place of one) an hour, MaxPeople people's a date, a
+// rev at most MaxAhead after the server's time (else the day it names would stay as it is).
+const (
+	MaxHour   = 300
+	MaxPeople = 200
+	MaxAhead  = 24 * time.Hour
+)
+
 // Sums is what a person's day holds besides its active time, its hours and its time not gathered (the column sums).
 type Sums struct {
 	Programs      []agentproto.ActivityProgram `json:"programs"`
@@ -36,13 +47,14 @@ type Sums struct {
 }
 
 // Take keeps a computer's day (agentproto.CheckActivityDay), in place of the one it gave before unless that one was
-// made later (its rev): false when not kept, a day made before the one kept, older than the server keeps, or of an
-// employee not on the computer's company's list. The computer's id and its company's, from its signed call.
+// made later (its rev), fitted to the limits first (agentproto.NormalActivityDay): false when not kept, a day made
+// before the one kept, older than the server keeps, of an employee not on the computer's company's list, or of one
+// past MaxPeople on the date; ErrBusy past MaxHour. The computer's id and its company's, from its signed call.
 func Take(ctx context.Context, s *store.Store, companyID, computerID string, in agentproto.ActivitySend, now time.Time) (bool, error) {
-	if in.Rev <= 0 {
+	if in.Rev <= 0 || in.Rev > now.Add(MaxAhead).UnixMilli() {
 		return false, fmt.Errorf("%w: its rev", ErrDay)
 	}
-	d := in.Day
+	d := agentproto.NormalActivityDay(in.Day)
 	if err := agentproto.CheckActivityDay(d, now); errors.Is(err, agentproto.ErrActivityOld) {
 		return false, nil
 	} else if err != nil {
@@ -50,6 +62,15 @@ func Take(ctx context.Context, s *store.Store, companyID, computerID string, in 
 	}
 	kept := false
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var hour int
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM activity_days WHERE company_id = $1 AND computer_id = $2 AND received_at > $3)
+		                                 + (SELECT count(*) FROM activity_power WHERE company_id = $1 AND computer_id = $2 AND received_at > $3)`,
+			companyID, computerID, now.Add(-time.Hour)).Scan(&hour); err != nil {
+			return err
+		}
+		if hour >= MaxHour {
+			return ErrBusy
+		}
 		if d.Employee == "" {
 			power, err := json.Marshal(d.Power)
 			if err != nil {
@@ -57,7 +78,7 @@ func Take(ctx context.Context, s *store.Store, companyID, computerID string, in 
 			}
 			tag, err := tx.Exec(ctx, `INSERT INTO activity_power (company_id, computer_id, day, rev, received_at, power)
 			                          VALUES ($1, $2, $3, $4, $5, $6)
-			                          ON CONFLICT (computer_id, day) DO UPDATE SET company_id = EXCLUDED.company_id,
+			                          ON CONFLICT (company_id, computer_id, day) DO UPDATE SET
 			                            rev = EXCLUDED.rev, received_at = EXCLUDED.received_at, power = EXCLUDED.power
 			                          WHERE activity_power.rev < EXCLUDED.rev`,
 				companyID, computerID, d.Date, in.Rev, now, power)
@@ -72,6 +93,14 @@ func Take(ctx context.Context, s *store.Store, companyID, computerID string, in 
 		if err != nil {
 			return err
 		}
+		var people int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM activity_days WHERE company_id = $1 AND computer_id = $2 AND day = $3 AND employee_id <> $4`,
+			companyID, computerID, d.Date, d.Employee).Scan(&people); err != nil {
+			return err
+		}
+		if people >= MaxPeople {
+			return nil
+		}
 		sums, err := json.Marshal(Sums{Programs: d.Programs, OtherPrograms: d.OtherPrograms, Titles: d.Titles,
 			OtherTitles: d.OtherTitles, Started: d.Started, OtherStarted: d.OtherStarted, Prints: d.Prints,
 			OtherPrints: d.OtherPrints, Network: d.Network, OtherNetwork: d.OtherNetwork}) // none: [] (json/v2)
@@ -81,8 +110,7 @@ func Take(ctx context.Context, s *store.Store, companyID, computerID string, in 
 		tag, err := tx.Exec(ctx, `INSERT INTO activity_days (company_id, computer_id, employee_id, day, rev, received_at,
 		                            active_ms, not_gathered_ms, hours_ms, sums)
 		                          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		                          ON CONFLICT (computer_id, employee_id, day) DO UPDATE SET company_id = EXCLUDED.company_id,
-		                            rev = EXCLUDED.rev, received_at = EXCLUDED.received_at, active_ms = EXCLUDED.active_ms,
+		                          ON CONFLICT (company_id, computer_id, employee_id, day) DO UPDATE SET rev = EXCLUDED.rev, received_at = EXCLUDED.received_at, active_ms = EXCLUDED.active_ms,
 		                            not_gathered_ms = EXCLUDED.not_gathered_ms, hours_ms = EXCLUDED.hours_ms, sums = EXCLUDED.sums
 		                          WHERE activity_days.rev < EXCLUDED.rev`,
 			companyID, computerID, d.Employee, d.Date, in.Rev, now, d.ActiveMs, d.NotGathered, d.HoursMs[:], sums)

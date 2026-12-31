@@ -3,7 +3,8 @@
 -- computer made last kept (rev, its Unix milliseconds); deleted 90 days after their day (activity.Prune, by the
 -- retention keeper). No member's policy: read only by the server's own code after its check of the right
 -- "statistics" (part 44c-3). The computer's id without a reference, as the security events': the days outlive its
--- removal until their 90 days.
+-- removal until their 90 days; the company in the keys, so a computer enrolled again in another company (its key
+-- the same) adds to that company's days and never moves the first one's.
 
 -- +goose Up
 CREATE TABLE activity_days (
@@ -17,7 +18,7 @@ CREATE TABLE activity_days (
     not_gathered_ms bigint NOT NULL CHECK (not_gathered_ms >= 0),
     hours_ms        bigint[] NOT NULL CHECK (cardinality(hours_ms) = 24),
     sums            jsonb NOT NULL CHECK (jsonb_typeof(sums) = 'object'),
-    PRIMARY KEY (computer_id, employee_id, day)
+    PRIMARY KEY (company_id, computer_id, employee_id, day)
 );
 CREATE INDEX activity_days_employee ON activity_days (company_id, employee_id, day);
 CREATE INDEX activity_days_day ON activity_days (company_id, day);
@@ -29,7 +30,7 @@ CREATE TABLE activity_power (
     rev         bigint NOT NULL CHECK (rev > 0),
     received_at timestamptz NOT NULL,
     power       jsonb NOT NULL CHECK (jsonb_typeof(power) = 'object'),
-    PRIMARY KEY (computer_id, day)
+    PRIMARY KEY (company_id, computer_id, day)
 );
 CREATE INDEX activity_power_day ON activity_power (company_id, day);
 

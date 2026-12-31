@@ -96,6 +96,70 @@ func TestTake(t *testing.T) {
 	if _, err := activity.Take(ctx, s, acme, pc, agentproto.ActivitySend{Rev: 0, Day: day(1)}, now); !errors.Is(err, activity.ErrDay) {
 		t.Fatal("no rev taken:", err)
 	}
+	if _, err := activity.Take(ctx, s, acme, pc, agentproto.ActivitySend{Rev: now.Add(activity.MaxAhead + time.Minute).UnixMilli(), Day: day(1)},
+		now); !errors.Is(err, activity.ErrDay) {
+		t.Fatal("a rev far ahead taken:", err)
+	}
+	// An odd program fitted, not the day refused
+	odd := day(3000)
+	odd.Programs = append(odd.Programs, agentproto.ActivityProgram{Program: "C:\\b\x7f.exe", Ms: 1})
+	if !take(40, odd) {
+		t.Fatal("an odd program's day")
+	}
+	if _, sums := active(); !strings.Contains(sums, `C:\\b.exe`) {
+		t.Fatal(sums)
+	}
+	// Enrolled again in another company, the same key: its own rows, the first company's left
+	if kept, err := activity.Take(ctx, s, other, pc, agentproto.ActivitySend{Rev: 50, Day: own}, now); err != nil || !kept {
+		t.Fatal("the other company's own day:", kept, err)
+	}
+	var companies int
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(DISTINCT company_id) FROM activity_power WHERE computer_id = $1`, pc).Scan(&companies)
+	}); err != nil || companies != 2 {
+		t.Fatal("the first company's day moved:", companies, err)
+	}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM activity_power WHERE company_id = $1`, other)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Past MaxPeople on a date: not kept; past MaxHour in the hour: to give again later
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `WITH e AS (INSERT INTO employees (company_id, name, created_at) SELECT $1, 'E' || n, $2 FROM generate_series(1, $3::int) n RETURNING id)
+		                        INSERT INTO activity_days (company_id, computer_id, employee_id, day, rev, received_at, active_ms, not_gathered_ms, hours_ms, sums)
+		                        SELECT $1, $4, id, '2027-02-28', 1, $5, 0, 0, array_fill(0::bigint, ARRAY[24]), '{}' FROM e`,
+			acme, now, activity.MaxPeople, pc, now.Add(-2*time.Hour))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	crowded := day(1)
+	crowded.Date = "2027-02-28"
+	if take(60, crowded) || !take(61, day(4000)) {
+		t.Fatal("past MaxPeople")
+	}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE activity_days SET received_at = $1 WHERE company_id = $2 AND day = '2027-02-28'`, now, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO activity_days (company_id, computer_id, employee_id, day, rev, received_at, active_ms, not_gathered_ms, hours_ms, sums)
+		                        SELECT company_id, computer_id, employee_id, '2027-02-27', 1, $1, 0, 0, hours_ms, '{}' FROM activity_days
+		                        WHERE company_id = $2 AND day = '2027-02-28' LIMIT $3`, now, acme, activity.MaxHour-activity.MaxPeople)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := activity.Take(ctx, s, acme, pc, agentproto.ActivitySend{Rev: 70, Day: day(5000)}, now); !errors.Is(err, activity.ErrBusy) {
+		t.Fatal("past MaxHour:", err)
+	}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM activity_days WHERE day IN ('2027-02-27', '2027-02-28')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// Pruned: 90 days after their day, not before
 	count := func() (n int) {
 		t.Helper()

@@ -18,8 +18,8 @@ import (
 )
 
 // A computer's day of activity through the agents' call (v1.5, part 44c-1): kept, then not again (no later one); a
-// day not as the computers give it, a member the call doesn't take, or a body past its size refused; another key under
-// the computer's id refused.
+// newer agent's members left out; a day not as the computers give it, or a body past its size refused; another key
+// under the computer's id refused.
 func TestActivityCall(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
@@ -69,8 +69,8 @@ func TestActivityCall(t *testing.T) {
 	if code, out := call(pc, send(2, -1)); code != http.StatusBadRequest {
 		t.Fatalf("a bad day: %d %s", code, out)
 	}
-	if code, out := call(pc, []byte(`{"rev":3,"day":{"date":"`+date+`","employee":"`+emp+`"},"extra":1}`)); code != http.StatusBadRequest {
-		t.Fatalf("a member it doesn't take: %d %s", code, out)
+	if code, out := call(pc, []byte(`{"rev":3,"day":{"date":"`+date+`","employee":"`+emp+`","active_ms":1000,"newer":[1]},"extra":1}`)); code != http.StatusOK || out != `{"kept":true}` {
+		t.Fatalf("a newer agent's members: %d %s", code, out)
 	}
 	if code, out := call(pc, bytes.Repeat([]byte(" "), agentproto.MaxActivityBody+1)); code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("past its size: %d %s", code, out)

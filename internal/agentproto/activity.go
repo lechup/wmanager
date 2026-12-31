@@ -14,7 +14,8 @@ import (
 // computer gives the server each day it summed, one a call, a person's day on it or its own (its power); given again
 // whole whenever it changed since (a late source's), the server keeping the newest made (Rev).
 
-// The limits of a day as the server takes it (the agent's sums keep within them: agent/internal/activity).
+// The limits of a day as the server keeps it (NormalActivityDay fits a day to them: the agent before it gives one, the
+// server as it takes one).
 const (
 	MaxActivityPrograms  = 500  // the programs in the foreground, the programs started, the network's programs
 	MaxActivityTitles    = 500  // the browsers' page titles
@@ -128,6 +129,84 @@ const (
 	maxBytes    = 1 << 50
 	maxCapacity = 10_000_000 // mWh
 )
+
+// NormalActivityDay is a day fitted to the limits: each text without its control characters and invalid UTF-8, cut
+// to its length; an item whose counts are out of their bounds, or that names nothing, left out; a list past its most
+// cut. So an odd program (a path with a control character in it, a battery's count past reason) doesn't cost the
+// day. The day's own times and counts aren't fitted: CheckActivityDay refuses a day with one out of its bounds.
+func NormalActivityDay(d ActivityDay) ActivityDay {
+	var programs []ActivityProgram
+	for _, p := range d.Programs {
+		p.Program, p.Name, p.App = ActivityFit(p.Program, MaxActivityPath), ActivityFit(p.Name, MaxActivityText), ActivityFit(p.App, MaxActivityText)
+		if ActivityKinds[p.Kind] && between(p.Ms, dayMs) && (p.Program != "" || p.Kind != "") {
+			programs = append(programs, p)
+		}
+	}
+	var titles []ActivityTitle
+	for _, t := range d.Titles {
+		t.Browser, t.Title = ActivityFit(t.Browser, MaxActivityBrowser), ActivityFit(t.Title, MaxActivityText)
+		if t.Browser != "" && between(t.Ms, dayMs) {
+			titles = append(titles, t)
+		}
+	}
+	var started []ActivityStarted
+	for _, s := range d.Started {
+		s.Program = ActivityFit(s.Program, MaxActivityPath)
+		if s.Program != "" && between(s.Count, maxCount) {
+			started = append(started, s)
+		}
+	}
+	var prints []ActivityPrints
+	for _, p := range d.Prints {
+		p.Printer = ActivityFit(p.Printer, MaxActivityText)
+		if p.Printer != "" && between(p.Jobs, maxCount) && between(p.Pages, maxCount) {
+			prints = append(prints, p)
+		}
+	}
+	var network []ActivityNetwork
+	for _, n := range d.Network {
+		n.Program = ActivityFit(n.Program, MaxActivityPath)
+		if n.Program != "" && between(n.SentBytes, maxBytes) && between(n.RecvBytes, maxBytes) {
+			network = append(network, n)
+		}
+	}
+	d.Programs, d.Titles, d.Started = programs[:min(len(programs), MaxActivityPrograms)], titles[:min(len(titles), MaxActivityTitles)],
+		started[:min(len(started), MaxActivityPrograms)]
+	d.Prints, d.Network = prints[:min(len(prints), MaxActivityPrinters)], network[:min(len(network), MaxActivityPrograms)]
+	if d.OtherPrints.Printer = ""; !between(d.OtherPrints.Jobs, maxCount) || !between(d.OtherPrints.Pages, maxCount) {
+		d.OtherPrints = ActivityPrints{}
+	}
+	if d.OtherNetwork.Program = ""; !between(d.OtherNetwork.SentBytes, maxBytes) || !between(d.OtherNetwork.RecvBytes, maxBytes) {
+		d.OtherNetwork = ActivityNetwork{}
+	}
+	if d.Power != nil {
+		p := *d.Power
+		p.Batteries = nil
+		for _, b := range d.Power.Batteries {
+			b.Name = ActivityFit(b.Name, MaxActivityText)
+			if between(b.DesignMWh, maxCapacity) && between(b.FullMWh, maxCapacity) && between(b.Cycles, maxCount) {
+				p.Batteries = append(p.Batteries, b)
+			}
+		}
+		p.Batteries = p.Batteries[:min(len(p.Batteries), MaxActivityBatteries)]
+		d.Power = &p
+	}
+	return d
+}
+
+// ActivityFit is a text without its control characters and invalid UTF-8, cut to most characters.
+func ActivityFit(s string, most int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	if utf8.RuneCountInString(s) > most {
+		s = string([]rune(s)[:most])
+	}
+	return s
+}
 
 // ErrActivityOld is a day older than the server keeps (ActivityKeep): not taken, nothing wrong with it.
 var ErrActivityOld = errors.New("a day older than the server keeps")

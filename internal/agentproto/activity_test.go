@@ -157,3 +157,78 @@ func TestActivityLimits(t *testing.T) {
 	}
 	t.Logf("%d bytes of %d, %d tokens of %d", len(b), MaxActivityBody, n, MaxActivityTokens)
 }
+
+// An odd item fitted or left out, not the day refused.
+func TestNormalActivityDay(t *testing.T) {
+	now := time.Date(2027, 3, 2, 3, 0, 0, 0, time.UTC)
+	d := activityDay()
+	d.Programs = append(d.Programs, ActivityProgram{Program: "C:\\a\x7fb\u0085.exe", Name: strings.Repeat("n", 300), Ms: 1},
+		ActivityProgram{Program: `C:\x.exe`, Kind: "odd", Ms: 1}, ActivityProgram{Program: `C:\y.exe`, Ms: -1},
+		ActivityProgram{Program: "\x01", Ms: 1})
+	d.Titles = append(d.Titles, ActivityTitle{Browser: "\x01", Title: "t", Ms: 1}, ActivityTitle{Browser: "b", Title: "a\nb", Ms: 1})
+	d.Started = append(d.Started, ActivityStarted{Program: "C:\\s\x7f.exe", Count: 1}, ActivityStarted{Program: `C:\z.exe`, Count: -1})
+	d.Prints = append(d.Prints, ActivityPrints{Printer: "\x01"}, ActivityPrints{Printer: "P", Pages: -1})
+	d.OtherPrints = ActivityPrints{Printer: "x", Jobs: 2}
+	d.Network = append(d.Network, ActivityNetwork{Program: strings.Repeat("p", MaxActivityPath+5), SentBytes: 1},
+		ActivityNetwork{Program: "q", RecvBytes: -1})
+	d.OtherNetwork = ActivityNetwork{Program: "x", SentBytes: 5}
+	n := NormalActivityDay(d)
+	if err := CheckActivityDay(n, now); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Programs) != 3 || n.Programs[2].Program != `C:\ab.exe` || len([]rune(n.Programs[2].Name)) != MaxActivityText {
+		t.Fatalf("programs: %+v", n.Programs)
+	}
+	if len(n.Titles) != 2 || n.Titles[1].Title != "ab" || len(n.Started) != 2 || n.Started[1].Program != `C:\s.exe` ||
+		len(n.Prints) != 1 || n.OtherPrints != (ActivityPrints{Jobs: 2}) || len(n.Network) != 2 ||
+		len([]rune(n.Network[1].Program)) != MaxActivityPath || n.OtherNetwork != (ActivityNetwork{SentBytes: 5}) {
+		t.Fatalf("%+v", n)
+	}
+	if len(d.Programs) != 6 || d.Programs[2].Program != "C:\\a\x7fb\u0085.exe" {
+		t.Fatal("the day given changed")
+	}
+	d.OtherPrints, d.OtherNetwork = ActivityPrints{Jobs: -1, Pages: 3}, ActivityNetwork{SentBytes: 4, RecvBytes: -1}
+	if n := NormalActivityDay(d); n.OtherPrints != (ActivityPrints{}) || n.OtherNetwork != (ActivityNetwork{}) {
+		t.Fatalf("the others out of their bounds: %+v %+v", n.OtherPrints, n.OtherNetwork)
+	}
+	// Past its most: cut
+	d = activityDay()
+	d.Programs = make([]ActivityProgram, MaxActivityPrograms+3)
+	for i := range d.Programs {
+		d.Programs[i] = ActivityProgram{Program: "p", Ms: 1}
+	}
+	d.Titles = make([]ActivityTitle, MaxActivityTitles+1)
+	for i := range d.Titles {
+		d.Titles[i] = ActivityTitle{Browser: "b"}
+	}
+	d.Started = make([]ActivityStarted, MaxActivityPrograms+1)
+	for i := range d.Started {
+		d.Started[i] = ActivityStarted{Program: "s"}
+	}
+	d.Prints = make([]ActivityPrints, MaxActivityPrinters+1)
+	for i := range d.Prints {
+		d.Prints[i] = ActivityPrints{Printer: "p"}
+	}
+	d.Network = make([]ActivityNetwork, MaxActivityPrograms+1)
+	for i := range d.Network {
+		d.Network[i] = ActivityNetwork{Program: "n"}
+	}
+	if n := NormalActivityDay(d); len(n.Programs) != MaxActivityPrograms || len(n.Titles) != MaxActivityTitles ||
+		len(n.Started) != MaxActivityPrograms || len(n.Prints) != MaxActivityPrinters || len(n.Network) != MaxActivityPrograms {
+		t.Fatal("not cut")
+	}
+	// The computer's own: an odd battery left out, a long name cut
+	own := ActivityDay{Date: "2027-03-01", Power: &ActivityPower{Batteries: []ActivityBattery{{Name: "B", DesignMWh: 1 << 40},
+		{Name: strings.Repeat("b", 300), FullMWh: -1}, {Name: strings.Repeat("c", 300), Cycles: 1 << 40}, {Name: "\x01ok", Cycles: 3}}}}
+	for range 4 {
+		own.Power.Batteries = append(own.Power.Batteries, ActivityBattery{Name: "more"})
+	}
+	n = NormalActivityDay(own)
+	if err := CheckActivityDay(n, now); err != nil || len(n.Power.Batteries) != MaxActivityBatteries || n.Power.Batteries[0].Name != "ok" ||
+		len(own.Power.Batteries) != 8 {
+		t.Fatalf("%+v %v", n.Power, err)
+	}
+	if ActivityFit("a\xffb", 5) != "ab" || ActivityFit("żółw", 2) != "żó" {
+		t.Fatal("fit")
+	}
+}
