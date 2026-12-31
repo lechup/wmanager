@@ -2121,5 +2121,14 @@
  "stats.full": "Volle capaciteit (mWh)",
  "stats.worn": "Slijtage",
  "stats.cycles": "Cycli",
- "stats.computeraudited": "Deze weergave is een vermelding in het auditlogboek van het bedrijf voor elke getoonde persoon: wie wiens statistieken opende, wanneer, voor welke periode en computer."
+ "stats.computeraudited": "Deze weergave is een vermelding in het auditlogboek van het bedrijf voor elke getoonde persoon: wie wiens statistieken opende, wanneer, voor welke periode en computer.",
+ "stats.unit": "Eenheid",
+ "stats.site": "Locatie",
+ "stats.units": "Eenheden",
+ "stats.sites": "Locaties",
+ "stats.sums": "Sommen zonder namen",
+ "stats.sumslist": "De eenheden en locaties van wier elke computer u de statistieken mag zien, met hun computers zoals ze nu zijn.",
+ "stats.sumsintro": "De dagen die personen in de periode op de %d computers (zoals ze nu zijn) doorbrachten, opgeteld zonder namen; elke lijst opgeteld uit de 20 grootste posten van de dag van elke persoon.",
+ "stats.sumpeople": "Personen: %d · computers met dagen: %d · dagen: %d",
+ "stats.sumsaudit": "Deze weergave is een vermelding in het auditlogboek van het bedrijf die iedereen in de som noemt (op hun id's): wie hem opende, wanneer, voor welke periode."
 }

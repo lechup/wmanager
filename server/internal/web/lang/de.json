@@ -2121,5 +2121,14 @@
  "stats.full": "Volle Kapazität (mWh)",
  "stats.worn": "Verschleiß",
  "stats.cycles": "Zyklen",
- "stats.computeraudited": "Diese Ansicht ist ein Eintrag im Audit-Log des Unternehmens für jede gezeigte Person: wer wessen Statistik wann geöffnet hat, für welchen Zeitraum und Computer."
+ "stats.computeraudited": "Diese Ansicht ist ein Eintrag im Audit-Log des Unternehmens für jede gezeigte Person: wer wessen Statistik wann geöffnet hat, für welchen Zeitraum und Computer.",
+ "stats.unit": "Einheit",
+ "stats.site": "Standort",
+ "stats.units": "Einheiten",
+ "stats.sites": "Standorte",
+ "stats.sums": "Summen ohne Namen",
+ "stats.sumslist": "Die Einheiten und Standorte, auf deren jedem Computer Sie die Statistik sehen dürfen, mit ihren Computern, wie sie jetzt sind.",
+ "stats.sumsintro": "Die Tage, die Personen im Zeitraum auf ihren %d Computern (wie sie jetzt sind) verbracht haben, ohne Namen summiert; jede Liste aus den 20 größten Einträgen des Tages jeder Person summiert.",
+ "stats.sumpeople": "Personen: %d · Computer mit Tagen: %d · Tage: %d",
+ "stats.sumsaudit": "Diese Ansicht ist ein Eintrag im Audit-Log des Unternehmens, der jede Person der Summe nennt (nach ihren IDs): wer sie geöffnet hat, wann, für welchen Zeitraum."
 }

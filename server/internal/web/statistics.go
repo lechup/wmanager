@@ -13,6 +13,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/activity"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/statements"
 )
 
@@ -31,6 +32,85 @@ type StatisticsPage struct {
 	Company   accounts.Company
 	People    []activity.Person
 	Computers []StatisticsComputer
+	Units     []StatisticsPlace // the newest state's groups whose every computer the account may see the statistics on
+	Sites     []StatisticsPlace // the records' sites so
+}
+
+// StatisticsPlace is a unit or a site to see the sums of: its name (a site's id too), its computers now.
+type StatisticsPlace struct {
+	ID, Name  string
+	Computers []string
+}
+
+// statisticsPlaces are the units (the newest state's groups) and the sites (their records') of the company's
+// computers listed now, each with its computers, those whose every computer is shown only (decided 2026-12-31: a
+// site's sums a person's with the right over each of its computers; its computers as they are now).
+func (s *Server) statisticsPlaces(r *http.Request, ses auth.Session, c accounts.Company, shown []computers.Computer) (units, sites []StatisticsPlace, err error) {
+	list, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	listed, may := map[string]bool{}, map[string]bool{}
+	for _, pc := range list {
+		listed[pc.ID] = true
+	}
+	for _, pc := range shown {
+		may[pc.ID] = true
+	}
+	every := func(pcs []string) bool {
+		return len(pcs) > 0 && !slices.ContainsFunc(pcs, func(id string) bool { return !may[id] })
+	}
+	st, err := s.newestState(r, ses, c.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if st != nil {
+		byGroup, names := map[string][]string{}, map[string]string{}
+		for _, pc := range st.Computers {
+			if !listed[pc.ID] {
+				continue
+			}
+			for _, g := range st.ViewOf(pc.ID).Groups {
+				k := strings.ToLower(g)
+				if _, ok := names[k]; !ok {
+					names[k] = g
+				}
+				if !slices.Contains(byGroup[k], pc.ID) {
+					byGroup[k] = append(byGroup[k], pc.ID)
+				}
+			}
+		}
+		for k, pcs := range byGroup {
+			if every(pcs) {
+				units = append(units, StatisticsPlace{ID: names[k], Name: names[k], Computers: pcs})
+			}
+		}
+	}
+	all, err := records.Sites(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	bySite, err := activity.SiteComputers(r.Context(), s.Store, c.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, site := range all {
+		var pcs []string
+		for _, id := range bySite[site.ID] {
+			if listed[id] {
+				pcs = append(pcs, id)
+			}
+		}
+		if every(pcs) {
+			sites = append(sites, StatisticsPlace{ID: site.ID, Name: site.Name, Computers: pcs})
+		}
+	}
+	byName := func(a, b StatisticsPlace) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	}
+	slices.SortFunc(units, byName)
+	slices.SortFunc(sites, byName)
+	return units, sites, nil
 }
 
 // StatisticsComputer is a computer with days kept on the list: its name, and how many people and the latest date.
@@ -136,6 +216,10 @@ func (s *Server) statisticsPage(w http.ResponseWriter, r *http.Request, ses auth
 			p.Computers = append(p.Computers, StatisticsComputer{pc, machines[i]})
 		}
 	}
+	if p.Units, p.Sites, err = s.statisticsPlaces(r, ses, c, shown); err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "statistics", &ses, Page{Data: p})
 }
 
@@ -176,18 +260,7 @@ func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, se
 		return
 	}
 	p.Name, p.EmployeeID, p.Days, p.Totals = v.Name, v.EmployeeID, v.Days, v.Totals
-	var most int64
-	for _, h := range p.Totals.HoursMs {
-		most = max(most, h)
-	}
-	for i, h := range p.Totals.HoursMs {
-		bar := HourBar{X: i * HourBarStep, Title: strconv.Itoa(i) + ":00 " + hoursMinutes(h)}
-		if most > 0 && h > 0 {
-			bar.H = max(1, int(h*HourBarHeight/most))
-		}
-		bar.Y = HourBarHeight - bar.H
-		p.Hours = append(p.Hours, bar)
-	}
+	p.Hours = hourBars(p.Totals.HoursMs)
 	s.render(w, r, http.StatusOK, "statistics_person", &ses, Page{Data: p})
 }
 
@@ -247,6 +320,79 @@ func (s *Server) computerStatisticsPage(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	s.render(w, r, http.StatusOK, "statistics_computer", &ses, Page{Data: p})
+}
+
+// SumsStatisticsPage is a unit's or a site's sums in a period, with no names.
+type SumsStatisticsPage struct {
+	Company accounts.Company
+	Kind    string // "unit" or "site"
+	Place   StatisticsPlace
+	Period  activity.Period
+	Oldest  string
+	activity.Summed
+	Hours []HourBar
+}
+
+// HoursWidth is the hours' chart's width.
+func (SumsStatisticsPage) HoursWidth() int { return 24 * HourBarStep }
+
+func (s *Server) unitStatisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.sumsStatisticsPage(w, r, ses, "unit")
+}
+
+func (s *Server) siteStatisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.sumsStatisticsPage(w, r, ses, "site")
+}
+
+func (s *Server) sumsStatisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session, kind string) {
+	c, _, shown, ok := s.statisticsScope(w, r, ses)
+	if !ok {
+		return
+	}
+	units, sites, err := s.statisticsPlaces(r, ses, c, shown)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	places := units
+	if kind == "site" {
+		places = sites
+	}
+	i := slices.IndexFunc(places, func(pl StatisticsPlace) bool { return strings.EqualFold(pl.ID, r.PathValue(kind)) })
+	if i < 0 {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	p := SumsStatisticsPage{Company: c, Kind: kind, Place: places[i]}
+	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
+		return
+	}
+	p.Period.Computer = ""
+	what := map[string]any{kind: p.Place.ID}
+	if p.Summed, err = activity.Sum(r.Context(), s.Store, ses.AccountID, c.ID, p.Place.Computers, p.Period, what, kind); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	p.Hours = hourBars(p.HoursMs)
+	s.render(w, r, http.StatusOK, "statistics_sums", &ses, Page{Data: p})
+}
+
+// hourBars are a period's active time by the hour, as bars (the most the highest).
+func hourBars(hours [24]int64) []HourBar {
+	var most int64
+	for _, h := range hours {
+		most = max(most, h)
+	}
+	var out []HourBar
+	for i, h := range hours {
+		bar := HourBar{X: i * HourBarStep, Title: strconv.Itoa(i) + ":00 " + hoursMinutes(h)}
+		if most > 0 && h > 0 {
+			bar.H = max(1, int(h*HourBarHeight/most))
+		}
+		bar.Y = HourBarHeight - bar.H
+		out = append(out, bar)
+	}
+	return out
 }
 
 // hoursMinutes is a time in milliseconds as hours and minutes (7:05).

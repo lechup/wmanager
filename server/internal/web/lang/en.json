@@ -2121,5 +2121,14 @@
  "stats.full": "Full capacity (mWh)",
  "stats.worn": "Worn",
  "stats.cycles": "Cycles",
- "stats.computeraudited": "This view is an entry in the company's audit log for each person shown: who opened whose statistics, when, for which period and computer."
+ "stats.computeraudited": "This view is an entry in the company's audit log for each person shown: who opened whose statistics, when, for which period and computer.",
+ "stats.unit": "Unit",
+ "stats.site": "Site",
+ "stats.units": "Units",
+ "stats.sites": "Sites",
+ "stats.sums": "Sums with no names",
+ "stats.sumslist": "The units and sites whose every computer you may see the statistics on, with their computers as they are now.",
+ "stats.sumsintro": "The days people spent on its %d computers (as they are now) in the period, summed with no names; each list summed from each person's day's 20 most.",
+ "stats.sumpeople": "People: %d · computers with days: %d · days: %d",
+ "stats.sumsaudit": "This view is an entry in the company's audit log naming everyone in the sum (by their ids): who opened it, when, for which period."
 }

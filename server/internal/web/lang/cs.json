@@ -2121,5 +2121,14 @@
  "stats.full": "Plná kapacita (mWh)",
  "stats.worn": "Opotřebení",
  "stats.cycles": "Cykly",
- "stats.computeraudited": "Toto zobrazení je záznam v auditním protokolu firmy pro každou zobrazenou osobu: kdo otevřel čí statistiky, kdy, za jaké období a pro který počítač."
+ "stats.computeraudited": "Toto zobrazení je záznam v auditním protokolu firmy pro každou zobrazenou osobu: kdo otevřel čí statistiky, kdy, za jaké období a pro který počítač.",
+ "stats.unit": "Jednotka",
+ "stats.site": "Pobočka",
+ "stats.units": "Jednotky",
+ "stats.sites": "Pobočky",
+ "stats.sums": "Součty bez jmen",
+ "stats.sumslist": "Jednotky a pobočky, na jejichž každém počítači smíte vidět statistiky, s jejich počítači, jak jsou nyní.",
+ "stats.sumsintro": "Dny, které lidé v období strávili na jejích %d počítačích (jak jsou nyní), sečtené bez jmen; každý seznam sečtený z 20 největších položek dne každé osoby.",
+ "stats.sumpeople": "Lidé: %d · počítače s dny: %d · dny: %d",
+ "stats.sumsaudit": "Toto zobrazení je záznam v auditním protokolu firmy, který jmenuje každou osobu v součtu (podle jejích identifikátorů): kdo ho otevřel, kdy, za jaké období."
 }

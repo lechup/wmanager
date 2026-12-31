@@ -2121,5 +2121,14 @@
  "stats.full": "Pleine capacité (mWh)",
  "stats.worn": "Usure",
  "stats.cycles": "Cycles",
- "stats.computeraudited": "Cette vue est une entrée dans le journal d'audit de l'entreprise pour chaque personne affichée : qui a ouvert les statistiques de qui, quand, pour quelle période et quel ordinateur."
+ "stats.computeraudited": "Cette vue est une entrée dans le journal d'audit de l'entreprise pour chaque personne affichée : qui a ouvert les statistiques de qui, quand, pour quelle période et quel ordinateur.",
+ "stats.unit": "Unité",
+ "stats.site": "Site",
+ "stats.units": "Unités",
+ "stats.sites": "Sites",
+ "stats.sums": "Sommes sans noms",
+ "stats.sumslist": "Les unités et les sites dont vous pouvez voir les statistiques de chaque ordinateur, avec leurs ordinateurs tels qu'ils sont maintenant.",
+ "stats.sumsintro": "Les jours que les personnes ont passés sur ses %d ordinateurs (tels qu'ils sont maintenant) pendant la période, additionnés sans noms ; chaque liste additionnée à partir des 20 plus grandes entrées du jour de chaque personne.",
+ "stats.sumpeople": "Personnes : %d · ordinateurs avec des jours : %d · jours : %d",
+ "stats.sumsaudit": "Cette vue est une entrée dans le journal d'audit de l'entreprise nommant chaque personne de la somme (par ses identifiants) : qui l'a ouverte, quand, pour quelle période."
 }
