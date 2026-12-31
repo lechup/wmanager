@@ -3,16 +3,17 @@
 {{define "content"}}
 <h1>{{t "account.title"}}</h1>
 <h2>{{t "account.passkeys"}}</h2>
-<p>{{t "account.passkeystext"}}</p>
+<p>{{if .Session.PasskeyOnly}}{{t "account.alonetext"}}{{else}}{{t "account.passkeystext"}}{{end}}</p>
 {{with .Data.Passkeys}}
 <table>
   <thead><tr><th>{{t "admin.name"}}</th><th>{{t "account.added"}}</th><th>{{t "account.used"}}</th><th></th></tr></thead>
   <tbody>{{range .}}<tr><td>{{.Name}}{{if .Synced}} <span class="muted">({{t "account.synced"}})</span>{{end}}{{with .Code}}<br><span class="muted">{{t "account.vouchcode"}} <code>{{.}}</code></span>{{end}}</td>
     <td>{{time .Created}}</td><td>{{with .LastUsed}}{{time .}}{{else}}—{{end}}</td>
-    <td><form method="post" action="/account/passkey/remove" class="inline">
+    <td>{{if and $.Session.PasskeyOnly (eq (len $.Data.Passkeys) 1)}}<span class="muted">{{t "account.onlykey"}}</span>{{else}}<form method="post" action="/account/passkey/remove" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{b64 .ID}}">
-      <button type="submit">{{t "account.remove"}}</button></form></td></tr>{{end}}</tbody>
+      <button type="submit">{{t "account.remove"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
 </table>
+{{with $.Data.KeyError}}<p class="error" role="alert">{{t .}}</p>{{end}}
 {{if $.Data.CanAdd}}{{with $.Session}}{{if .SSO}}
 <p class="muted">{{t "account.codetext"}}</p>
 <p><button type="button" data-passkey="signin" data-begin="/account/passkey/check/begin" data-finish="/account/passkey/check/finish?next=%2Faccount"
@@ -24,7 +25,7 @@
   <label>{{t "account.passkeyname"}} <input id="passkey-name" maxlength="60" placeholder="{{t "account.passkeyexample"}}"></label>
   <button type="button" data-passkey="register" data-begin="/account/passkey/begin" data-finish="/account/passkey/finish"
     data-name-field="passkey-name" data-csrf="{{.CSRF}}" data-status="passkey-status"
-    data-failed="{{t "passkey.failed"}}" data-stale="{{t "passkey.stale"}}">{{t "account.addpasskey"}}</button>
+    data-failed="{{if $.Session.PasskeyOnly}}{{t "passkey.alonefailed"}}{{else}}{{t "passkey.failed"}}{{end}}" data-stale="{{t "passkey.stale"}}">{{t "account.addpasskey"}}</button>
 </div>
 <p id="passkey-status" class="error" role="status"></p>
 {{else}}<p class="muted">{{t "account.nopublicurl"}}</p>{{end}}
@@ -41,6 +42,7 @@
   <button type="submit">{{t "account.ssolink" .}}</button></form>
 {{end}}
 
+{{if not .Session.PasskeyOnly}}
 <h2>wmanager-sign</h2>
 <p>{{t "account.signtext"}}</p>
 {{if .Data.SignStale}}<p class="error" role="alert">{{t "account.signstale"}}{{with $.Session}}{{if .SSO}} <a href="/signin/sso/{{.SSO}}?fresh=1">{{t "account.ssofresh"}}</a>{{end}}{{end}}</p>{{end}}
@@ -53,4 +55,5 @@
   <form method="post" action="/account/sign-revoke" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit">{{t "account.signrevoke"}}</button></form>
 </div>
+{{end}}
 {{end}}

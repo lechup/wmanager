@@ -1,4 +1,5 @@
 {{define "title"}}{{t "signin.title"}} · wmanager{{end}}
+{{define "scripts"}}{{if .PasskeyAlone}}<script src="/static/passkey.js" defer></script>{{end}}{{end}}
 {{define "content"}}
 <h1>{{t "signin.title"}}</h1>
 <form method="post" action="/signin" class="stack">
@@ -7,4 +8,9 @@
   <p class="muted">{{t "signin.ssohint"}}</p>
   <button type="submit">{{t "signin.submit"}}</button>
 </form>
+{{if .PasskeyAlone}}<h2>{{t "signin.alonetitle"}}</h2>
+<p class="muted">{{t "signin.alonetext"}}</p>
+<p><button type="button" data-passkey="signin" data-begin="/signin/passkey-alone/begin" data-finish="/signin/passkey-alone/finish"
+  data-csrf="" data-status="alone-status" data-failed="{{t "passkey.alonefailed"}}" data-msg-second="{{t "signin.alonesecond"}}">{{t "signin.alone"}}</button></p>
+<p id="alone-status" class="error" role="alert"></p>{{end}}
 {{end}}

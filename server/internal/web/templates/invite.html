@@ -1,4 +1,5 @@
 {{define "title"}}{{t "invite.title"}} · wmanager{{end}}
+{{define "scripts"}}{{with .Data.Invitation}}{{if and .Passkey (not $.Session) $.Data.CanPasskey}}<script src="/static/passkey.js" defer></script>{{end}}{{end}}{{end}}
 {{define "content"}}
 {{with .Data}}
 <h1>{{t "invite.title"}}</h1>
@@ -9,7 +10,22 @@
 {{if eq $.Data.SignedIn .Email}}<form method="post" action="/invite/{{$.Data.Token}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "invite.take"}}</button></form>
 {{else if $.Data.SignedIn}}<p class="error">{{t "invite.signedother" $.Data.SignedIn .Email}}</p>
 <form method="post" action="/signout" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "nav.signout"}}</button></form>
-{{else if .HasAccount}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
+{{else if eq .Account "panel"}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
+{{else if eq .Account "disabled"}}<p class="error">{{t "invite.disabled" .Email}}</p>
+{{else if .Passkey}}{{if $.Data.CanPasskey}}
+{{if eq .Account "passkey"}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
+<h2>{{t "invite.replacetitle"}}</h2>
+<p>{{t "invite.replacetext"}}</p>{{else}}<h2>{{t "invite.passkeytitle"}}</h2>
+<p>{{t "invite.passkeytext" .Email}}</p>{{end}}
+<div class="row">
+  <label>{{t "account.passkeyname"}} <input id="passkey-name" maxlength="60" placeholder="{{t "account.passkeyexample"}}"></label>
+  <button type="button" data-passkey="register" data-begin="/invite/{{$.Data.Token}}/passkey/begin" data-finish="/invite/{{$.Data.Token}}/passkey/finish"
+    data-name-field="passkey-name" data-csrf="" data-status="passkey-status" data-failed="{{t "passkey.alonefailed"}}"
+    data-msg-invalid="{{t "invite.bad"}}" data-msg-account="{{t "invite.changed"}}">{{if eq .Account "passkey"}}{{t "invite.replace"}}{{else}}{{t "invite.passkey"}}{{end}}</button>
+</div>
+<p id="passkey-status" class="error" role="status"></p>
+{{else}}<p class="muted">{{t "account.nopublicurl"}}</p>{{end}}
+{{else if eq .Account "passkey"}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
 {{else}}<p class="muted">{{t "invite.noaccount" .Email}}</p>{{end}}
 <p class="muted">{{t "invite.expires" (time .Expires)}}</p>
 {{else}}<p class="error" role="alert">{{t "invite.bad"}}</p>{{end}}

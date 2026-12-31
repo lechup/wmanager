@@ -236,6 +236,8 @@ type Session struct {
 	AuthTime time.Time
 	// SecondFactor is how the session gave its second factor ("totp", "passkey", "recovery code", "the provider")
 	SecondFactor string
+	// PasskeyOnly: an employee's account of a passkey alone (v1.5, part 44d-2), signed in by it, never a member
+	PasskeyOnly bool
 }
 
 // SSOSessionMax is how long a session from SSO lasts at most: an employee removed at the provider loses the panel
@@ -646,8 +648,8 @@ func (s *Service) Lookup(ctx context.Context, token string) (Session, error) {
 		}
 		var disabled bool
 		var totp []byte
-		if err := tx.QueryRow(ctx, `SELECT email, is_owner, disabled, totp_secret FROM accounts WHERE id = $1`,
-			r.accountID).Scan(&out.Email, &out.IsOwner, &disabled, &totp); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT email, is_owner, disabled, totp_secret, passkey_only FROM accounts WHERE id = $1`,
+			r.accountID).Scan(&out.Email, &out.IsOwner, &disabled, &totp, &out.PasskeyOnly); err != nil {
 			return err
 		}
 		if disabled {

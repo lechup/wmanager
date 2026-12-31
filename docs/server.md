@@ -744,7 +744,11 @@ from an employee's form, and from a computer's page:
   only ([SSO required](signin.md#what-a-session-opens-sso-required)): until part 44d-3 binds by SSO, an account that
   is no member of such a company can't sign in through its connection, so its employee's own page opens only to a
   member bound. Their form says which account sees them and an invitation waiting; the e-mail is in the language the
-  administrator's panel is in.
+  administrator's panel is in. An e-mail with no account here, in a company with no SSO connection of its own (part
+  44d-2): the invitation's page, signed out, makes an employee's account of a passkey alone, its passkey made there
+  (resident, verifying the person) all it signs in with; never a member of a company, it goes with its last binding;
+  its passkey lost, a new invitation's page makes another in place of all of them, ending its sessions and its
+  bindings to other employees ([An employee's passkey alone](signin.md#an-employees-passkey-alone)).
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
@@ -836,15 +840,19 @@ sequenceDiagram
   participant D as PostgreSQL
   actor E as The employee (browser)
   A->>W: POST /c/{company}/employee/{id}/invite
-  W->>D: the employee's e-mail on the list (none, or left: refused); the invitation's hash, 7 days, entry employee.invite
+  W->>D: the employee's e-mail on the list (none, or left: refused), the invitation's hash, 7 days, entry employee.invite
   alt the server has e-mail
     W->>E: the link, by e-mail to the list's address
   else
     W->>A: the link, shown once (passed on by the administrator)
   end
   E->>W: GET /invite/{token}
-  alt signed out
+  alt signed out, an account of a password
     W->>E: sign in as that e-mail (the home page leads back)
+  else signed out, no account or one of a passkey alone, no SSO connection of the company's
+    E->>W: the passkey made at the page (signin.md, An employee's passkey alone)
+    W->>D: one transaction: the account made, or its passkeys replaced, bound, entry employee.bind
+    W->>E: signed in, their own page
   else signed in as another e-mail
     W->>E: refused: sign out first
   else signed in as that e-mail
@@ -853,7 +861,7 @@ sequenceDiagram
     W->>E: their own page
   end
   E->>W: GET /c/{company}/statistics/me
-  W->>D: one transaction: still bound and not left; their days on all the company's computers; entry activity.view, own
+  W->>D: one transaction: still bound and not left, their days on all the company's computers, entry activity.view, own
 ```
 
 A computer's page, the same scope checked first:

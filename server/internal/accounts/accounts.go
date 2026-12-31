@@ -29,12 +29,14 @@ var (
 	ErrNotOwner = errors.New("accounts: only the owner of the server can do that")
 	// ErrSSOAccount is an account of a company's SSO connection put into another company.
 	ErrSSOAccount = errors.New("accounts: an account of a company's SSO connection is that company's only")
-	ErrExists     = errors.New("accounts: it exists already")
-	ErrBadEmail   = errors.New("accounts: not an e-mail address")
-	ErrBadName    = errors.New("accounts: a name of 1 to 100 printable characters")
-	ErrBadRole    = errors.New("accounts: the role is admin or person")
-	ErrNoAccount  = errors.New("accounts: no such account")
-	ErrNoCompany  = errors.New("accounts: no such company")
+	// ErrPasskeyOnly: an employee's account of a passkey alone is never a member (v1.5, part 44d-2)
+	ErrPasskeyOnly = errors.New("accounts: an employee's account of a passkey alone is no company's member")
+	ErrExists      = errors.New("accounts: it exists already")
+	ErrBadEmail    = errors.New("accounts: not an e-mail address")
+	ErrBadName     = errors.New("accounts: a name of 1 to 100 printable characters")
+	ErrBadRole     = errors.New("accounts: the role is admin or person")
+	ErrNoAccount   = errors.New("accounts: no such account")
+	ErrNoCompany   = errors.New("accounts: no such company")
 )
 
 // Actor is who makes a change: "system" for the server's own commands, or an account.
@@ -176,19 +178,22 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 		}
 		var email string
 		var ssoCompany, ssoConn *string
-		var isSSO bool
+		var isSSO, alone bool
 		// The account locked first, then read by a statement of its own (read committed: a link to SSO committed while
 		// this waited is seen), as a link checks the account's other companies with it locked (v1.3, requirement 20a)
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE`, accountID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT a.email, a.sso, a.sso_connection::text, c.company_id::text FROM accounts a
+		if err := tx.QueryRow(ctx, `SELECT a.email, a.sso, a.sso_connection::text, c.company_id::text, a.passkey_only FROM accounts a
 		                            LEFT JOIN sso_connections c ON c.id = a.sso_connection
-		                            WHERE a.id = $1`, accountID).Scan(&email, &isSSO, &ssoConn, &ssoCompany); err != nil {
+		                            WHERE a.id = $1`, accountID).Scan(&email, &isSSO, &ssoConn, &ssoCompany, &alone); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoAccount
 			}
 			return err
+		}
+		if alone {
+			return ErrPasskeyOnly
 		}
 		// An account of a company's SSO connection is that company's only: its provider taken over opens no other
 		// (v1.3, requirement 20)
@@ -339,6 +344,7 @@ type AccountInfo struct {
 	ID, Email, Name          string
 	Owner, Disabled, HasTOTP bool
 	Pending                  bool       // no password yet: the setup link hasn't been used
+	PasskeyOnly              bool       // an employee's account of a passkey alone (v1.5, part 44d-2)
 	LinkExpires              *time.Time // when its setup link stops working, if it has one
 	Locked                   bool       // locked now after wrong codes
 	// SSO: an account of SSO's; LinkVia the connection (its name) it may be linked to (v1.3, requirement 20a: its
@@ -357,17 +363,18 @@ func List(ctx context.Context, s *store.Store, by Actor) ([]AccountInfo, error) 
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, email, name, is_owner, disabled, totp_secret IS NOT NULL,
-		                                   password_hash IS NULL AND NOT sso,
+		                                   password_hash IS NULL AND NOT sso AND NOT passkey_only,
 		                                   (SELECT max(expires_at) FROM setup_links l WHERE l.account_id = a.id),
 		                                   coalesce(locked_until > now(), false), a.sso,
-		                                   CASE WHEN NOT a.is_owner AND NOT a.disabled
+		                                   CASE WHEN NOT a.is_owner AND NOT a.disabled AND NOT a.passkey_only
 		                                             AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)
 		                                        THEN (SELECT c.name FROM sso_domains d JOIN sso_connections c ON c.id = d.connection_id
 		                                              WHERE d.domain = substring(a.email from '@([^@]*)$') AND d.approved_at IS NOT NULL
 		                                                AND (NOT a.sso OR a.sso_connection IS NULL OR a.sso_connection = c.id)
 		                                                AND (c.company_id IS NULL OR NOT EXISTS (SELECT 1 FROM memberships m
 		                                                     WHERE m.account_id = a.id AND m.company_id <> c.company_id))) END,
-		                                   (SELECT k.expires_at FROM sso_link_consents k WHERE k.account_id = a.id AND k.expires_at > now())
+		                                   (SELECT k.expires_at FROM sso_link_consents k WHERE k.account_id = a.id AND k.expires_at > now()),
+		                                   a.passkey_only
 		                            FROM accounts a ORDER BY email`)
 		if err != nil {
 			return err
@@ -376,7 +383,7 @@ func List(ctx context.Context, s *store.Store, by Actor) ([]AccountInfo, error) 
 			var a AccountInfo
 			var via *string
 			err := r.Scan(&a.ID, &a.Email, &a.Name, &a.Owner, &a.Disabled, &a.HasTOTP, &a.Pending, &a.LinkExpires,
-				&a.Locked, &a.SSO, &via, &a.LinkAllowed)
+				&a.Locked, &a.SSO, &via, &a.LinkAllowed, &a.PasskeyOnly)
 			if via != nil {
 				a.LinkVia = *via
 			}
@@ -741,7 +748,7 @@ func NewLink(ctx context.Context, s *store.Store, by Actor, accountID string, no
 			return err
 		}
 		var pending bool
-		err := tx.QueryRow(ctx, `SELECT email, password_hash IS NULL AND NOT sso FROM accounts WHERE id = $1 FOR UPDATE`, accountID).
+		err := tx.QueryRow(ctx, `SELECT email, password_hash IS NULL AND NOT sso AND NOT passkey_only FROM accounts WHERE id = $1 FOR UPDATE`, accountID).
 			Scan(&email, &pending)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoAccount

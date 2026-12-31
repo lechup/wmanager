@@ -23,6 +23,9 @@ type Passkey struct {
 	counter      uint32
 	// NoUV answers with the user's presence only, not their verification (a security key without its PIN)
 	NoUV bool
+	// handle is the account's id the panel gave at the registration: a resident passkey gives it back when asked
+	// with no passkeys listed (a passkey alone, no e-mail typed)
+	handle string
 }
 
 // NewPasskey makes a passkey for the relying party id and origin.
@@ -45,16 +48,29 @@ func (p *Passkey) WithOrigin(origin string) *Passkey {
 
 var b64 = base64.RawURLEncoding
 
-func challenge(options []byte) (string, error) {
+type publicKey struct {
+	Challenge string `json:"challenge"`
+	User      struct {
+		ID string `json:"id"`
+	} `json:"user"`
+	AllowCredentials []struct {
+		ID string `json:"id"`
+	} `json:"allowCredentials"`
+}
+
+func parse(options []byte) (publicKey, error) {
 	var o struct {
-		PublicKey struct {
-			Challenge string `json:"challenge"`
-		} `json:"publicKey"`
+		PublicKey publicKey `json:"publicKey"`
 	}
 	if err := jsonv1.Unmarshal(options, &o); err != nil || o.PublicKey.Challenge == "" {
-		return "", fmt.Errorf("no challenge in %s: %v", options, err)
+		return o.PublicKey, fmt.Errorf("no challenge in %s: %v", options, err)
 	}
-	return o.PublicKey.Challenge, nil
+	return o.PublicKey, nil
+}
+
+func challenge(options []byte) (string, error) {
+	pk, err := parse(options)
+	return pk.Challenge, err
 }
 
 func (p *Passkey) clientData(typ, challenge string) []byte {
@@ -82,12 +98,18 @@ func (p *Passkey) authData(flags byte, attested bool) []byte {
 
 // Register answers the options of navigator.credentials.create.
 func (p *Passkey) Register(options []byte) ([]byte, error) {
-	ch, err := challenge(options)
+	pk, err := parse(options)
 	if err != nil {
 		return nil, err
 	}
+	ch := pk.Challenge
+	p.handle = pk.User.ID
+	flags := byte(0x45) // present, verified, attested
+	if p.NoUV {
+		flags = 0x41
+	}
 	enc, _ := cbor.CoreDetEncOptions().EncMode()
-	att, err := enc.Marshal(map[string]any{"fmt": "none", "attStmt": map[string]any{}, "authData": p.authData(0x45, true)})
+	att, err := enc.Marshal(map[string]any{"fmt": "none", "attStmt": map[string]any{}, "authData": p.authData(flags, true)})
 	if err != nil {
 		return nil, err
 	}
@@ -102,10 +124,11 @@ func (p *Passkey) Register(options []byte) ([]byte, error) {
 
 // Assert answers the options of navigator.credentials.get.
 func (p *Passkey) Assert(options []byte) ([]byte, error) {
-	ch, err := challenge(options)
+	pk, err := parse(options)
 	if err != nil {
 		return nil, err
 	}
+	ch := pk.Challenge
 	flags := byte(0x05) // the user present and verified
 	if p.NoUV {
 		flags = 0x01
@@ -118,15 +141,21 @@ func (p *Passkey) Assert(options []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	response := map[string]string{
+		"authenticatorData": b64.EncodeToString(ad),
+		"clientDataJSON":    b64.EncodeToString(cd),
+		"signature":         b64.EncodeToString(sig),
+	}
+	if len(pk.AllowCredentials) == 0 && p.handle != "" { // asked with none listed: it says whose it is
+		response["userHandle"] = p.handle
+	}
 	return jsonv1.Marshal(map[string]any{
-		"id": b64.EncodeToString(p.id), "rawId": b64.EncodeToString(p.id), "type": "public-key",
-		"response": map[string]string{
-			"authenticatorData": b64.EncodeToString(ad),
-			"clientDataJSON":    b64.EncodeToString(cd),
-			"signature":         b64.EncodeToString(sig),
-		},
+		"id": b64.EncodeToString(p.id), "rawId": b64.EncodeToString(p.id), "type": "public-key", "response": response,
 	})
 }
+
+// SetHandle sets the account's id the passkey gives back (to play one registered for another account), base64url.
+func (p *Passkey) SetHandle(h string) { p.handle = h }
 
 // SetCounter sets the signature counter the next answer counts from (to play a cloned authenticator).
 func (p *Passkey) SetCounter(n uint32) { p.counter = n }

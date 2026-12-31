@@ -59,7 +59,9 @@
         location.assign(res?.redirect ?? location.pathname);
       } catch (e) {
         if (status && e.message !== "signin") {
-          status.textContent = (e.message === "stale" && el.dataset.stale) || el.dataset.failed;
+          // a message of its own for an answer's error ("second" → data-msg-second), else stale's, else failed's
+          const own = el.dataset["msg" + e.message.charAt(0).toUpperCase() + e.message.slice(1)];
+          status.textContent = own || (e.message === "stale" && el.dataset.stale) || el.dataset.failed;
         }
         el.disabled = false;
       }

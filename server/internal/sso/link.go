@@ -39,13 +39,13 @@ var errLinkNoRole = errors.New("sso: a link leaving no membership")
 // linkableSQL selects an account that may be linked ($1 its id): not the owner, not of SSO, not disabled, not kept by
 // a company for a provider that is down.
 const linkableSQL = `SELECT a.email FROM accounts a
-	WHERE a.id::text = $1 AND NOT a.is_owner AND NOT a.sso AND NOT a.disabled
+	WHERE a.id::text = $1 AND NOT a.is_owner AND NOT a.sso AND NOT a.disabled AND NOT a.passkey_only
 	  AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)`
 
 // consentableSQL selects an account the owner may consent to link ($1 its id), locked: one to link, or one of SSO's
 // (to be taken by another of the provider's accounts of its e-mail), and its connection.
 const consentableSQL = `SELECT a.email, a.sso, a.sso_connection::text FROM accounts a
-	WHERE a.id::text = $1 AND NOT a.is_owner AND NOT a.disabled
+	WHERE a.id::text = $1 AND NOT a.is_owner AND NOT a.disabled AND NOT a.passkey_only
 	  AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)
 	FOR UPDATE`
 
@@ -246,7 +246,7 @@ const candidatesSQL = `SELECT a.id::text, a.email, c.id::text, c.name, c.issuer 
 const candidatesFrom = `FROM accounts a
 	JOIN sso_domains d ON d.domain = lower(substring(a.email from '@([^@]*)$')) AND d.approved_at IS NOT NULL
 	JOIN sso_connections c ON c.id = d.connection_id
-	WHERE NOT a.is_owner AND NOT a.sso AND NOT a.disabled
+	WHERE NOT a.is_owner AND NOT a.sso AND NOT a.disabled AND NOT a.passkey_only
 	  AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)
 	  AND (c.company_id IS NULL OR NOT EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id <> c.company_id))
 	  AND ($1 = '' OR d.domain = $1)

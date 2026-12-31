@@ -45,6 +45,7 @@ type InvitePage struct {
 	Token      string
 	SignedIn   string
 	Error      string
+	CanPasskey bool // the panel knows its address, which a passkey alone needs (v1.5, part 44d-2)
 }
 
 // inviteOf is how an employee's invitation stands, for their form (nil for a new one).
@@ -103,7 +104,8 @@ func (s *Server) inviteEmployee(w http.ResponseWriter, r *http.Request, ses auth
 // invitePage is GET /invite/{token}: the invitation, and what its taking needs (to sign in as its e-mail).
 func (s *Server) invitePage(w http.ResponseWriter, r *http.Request) {
 	tok := r.PathValue("token")
-	p := InvitePage{Token: tok}
+	_, rpErr := s.rp()
+	p := InvitePage{Token: tok, CanPasskey: rpErr == nil}
 	i, err := records.InvitationOf(r.Context(), s.Store, tok, s.Auth.Now())
 	if err != nil && !errors.Is(err, records.ErrNoInvitation) {
 		s.internal(w, r, err)

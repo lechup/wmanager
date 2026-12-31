@@ -278,6 +278,10 @@ func (s *Server) passkeyRemove(w http.ResponseWriter, r *http.Request, ses auth.
 		s.render(w, r, http.StatusForbidden, "stepup", &ses, Page{Data: StepUp{Next: "/account", HasPasskeys: true}})
 		return
 	}
+	if errors.Is(err, auth.ErrLastPasskey) {
+		s.accountPage(w, r, ses, AccountPage{KeyError: "account.lastpasskey"}, http.StatusConflict)
+		return
+	}
 	if err != nil && !errors.Is(err, auth.ErrNoSuchKey) {
 		s.internal(w, r, err)
 		return
