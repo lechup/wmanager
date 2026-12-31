@@ -2130,5 +2130,7 @@
  "stats.sumslist": "Jednostki i lokalizacje, do których każdego komputera możesz oglądać statystyki, z ich komputerami takimi, jakie są teraz.",
  "stats.sumsintro": "Dni, które osoby spędziły na jej %d komputerach (takich, jakie są teraz) w okresie, zsumowane bez nazwisk; każda lista zsumowana z 20 największych pozycji dnia każdej osoby.",
  "stats.sumpeople": "Osoby: %d · komputery z dniami: %d · dni: %d",
- "stats.sumsaudit": "Ten widok jest wpisem w dzienniku audytu firmy z każdą osobą w sumie (po identyfikatorach): kto go otworzył, kiedy, za jaki okres."
+ "stats.sumsaudit": "Ten widok jest wpisem w dzienniku audytu firmy z każdą osobą z jego dni z ostatnich 90 dni (po identyfikatorach): kto go otworzył, kiedy, za jaki okres.",
+ "stats.sumkept": "Wcześniejsze daty z zachowanych sum (każda co najmniej %d osób, z komputerami takimi, jakie były wtedy, bez nazwisk): %d · najwyżej %d osób dziennie · dni: %d",
+ "retention.k.activity_sums": "Sumy statystyk jednostek i lokalizacji zachowane po 90 dniach dni osób (każdy dzień co najmniej 5 osób, bez nazwisk)"
 }

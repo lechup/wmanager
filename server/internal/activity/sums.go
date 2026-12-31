@@ -1,21 +1,26 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // The sums of a unit's or a site's computers in the panel (v1.5, part 44c-4b-1; docs/server.md, "Statistics of the
 // computers' use"): the days people spent on them in a period summed with no names, and their power. Their computers
 // are the unit's or the site's as they are now (decided 2026-12-31), the panel's to give, as are the rights. Each
 // opening of a sum is one entry in the audit log naming everyone in it (decided 2026-12-31: a sum of many people less
-// another, of another period or place, may be one person's days, so no sum is no one's).
+// another, of another period or place, may be one person's days, so no sum is no one's). Past the days kept, a unit's
+// or a site's sums of each day of at least SumPeople people are kept with no names (part 44c-4b-2, kept.go), read
+// with the days still kept in a period up to SumsBack dates back; no entry for them, whose they were not kept.
 
 // The bounds of the sums: SumRows of each list shown (the most first), from each person's day's first SumDayRows
 // (kept the most first, Take), read in SumRead at most; MaxBytes the most bytes a network's sum shows (a larger one
@@ -30,39 +35,121 @@ const (
 // Summed is a unit's or a site's sums in a period: how many people and computers have days, the days, the active time
 // and its hours, the time not gathered; the programs in the foreground (the rest of the active time their others),
 // the programs started, the prints, the network (their most only: the rest isn't read); and the computers' power.
+// People, Computers and Days are the days still kept's (the people named), the rest with those of the sums kept
+// (Kept). A day's sum kept is one (its Kept none).
 type Summed struct {
-	People, Computers, Days int
-	ActiveMs, NotGatheredMs int64
-	HoursMs                 [24]int64
-	Programs                []agentproto.ActivityProgram
-	OtherProgramsMs         int64
-	Started                 []agentproto.ActivityStarted
-	Prints                  []agentproto.ActivityPrints
-	Network                 []agentproto.ActivityNetwork
-	PowerDays               int
-	Power                   agentproto.ActivityPower
+	People          int                          `json:"people"`
+	Computers       int                          `json:"computers"`
+	Days            int                          `json:"days"`
+	ActiveMs        int64                        `json:"active_ms"`
+	NotGatheredMs   int64                        `json:"not_gathered_ms"`
+	HoursMs         [24]int64                    `json:"hours_ms"`
+	Programs        []agentproto.ActivityProgram `json:"programs"`
+	OtherProgramsMs int64                        `json:"other_programs_ms"`
+	Started         []agentproto.ActivityStarted `json:"started"`
+	Prints          []agentproto.ActivityPrints  `json:"prints"`
+	Network         []agentproto.ActivityNetwork `json:"network"`
+	PowerDays       int                          `json:"power_days"`
+	Power           agentproto.ActivityPower     `json:"power"`
+	Kept            Kept                         `json:"-"`
 }
 
-// SiteComputers are the company's sites' computers as their records name them now, by site id.
-func SiteComputers(ctx context.Context, s *store.Store, companyID string) (map[string][]string, error) {
-	out := map[string][]string{}
-	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT site_id::text, computer_id FROM records
-		                            WHERE company_id = $1 AND site_id IS NOT NULL AND computer_id IS NOT NULL ORDER BY 1, 2`, companyID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var site, pc string
-			if err := rows.Scan(&site, &pc); err != nil {
-				return err
-			}
-			out[site] = append(out[site], pc)
-		}
-		return rows.Err()
+// Kept is the dates of a period read from the sums kept: how many, the most people of one, and the people's days.
+type Kept struct {
+	Dates, MostPeople, Days int
+}
+
+// Place is a unit or a site whose sums are read: its kind ("unit" or "site"), its id (a unit: its group's name as the
+// state first names it; a site: the site's id) and name, and its computers now (those listed).
+type Place struct {
+	Kind, ID, Name string
+	Computers      []string
+}
+
+// Key is how a place's sums kept are found: a unit's by its name in lower case (its group's in any case), a site's by
+// its id.
+func (pl Place) Key() string {
+	if pl.Kind == "unit" {
+		return strings.ToLower(pl.ID)
+	}
+	return pl.ID
+}
+
+// PlacesOf is Places in the server's own transaction (the account's right checked).
+func PlacesOf(ctx context.Context, s *store.Store, companyID string, st *verify.State) (units, sites []Place, err error) {
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		units, sites, err = Places(ctx, tx, companyID, st)
+		return err
 	})
-	return out, err
+	return units, sites, err
+}
+
+// Places are the company's units and sites as they are now, each with its computers listed, by name: the units the
+// groups of the state's computers (st; nil: none), in any case; the sites the records', with the computers their
+// records name. One with no computer listed is none.
+func Places(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State) (units, sites []Place, err error) {
+	listed := map[string]bool{}
+	rows, err := tx.Query(ctx, `SELECT id FROM computers WHERE company_id = $1`, companyID)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, id := range ids {
+		listed[id] = true
+	}
+	if st != nil {
+		byGroup, names := map[string][]string{}, map[string]string{}
+		var order []string
+		for _, pc := range st.Computers {
+			if !listed[pc.ID] {
+				continue
+			}
+			for _, g := range st.ViewOf(pc.ID).Groups {
+				k := strings.ToLower(g)
+				if _, ok := names[k]; !ok {
+					names[k] = g
+					order = append(order, k)
+				}
+				if !slices.Contains(byGroup[k], pc.ID) {
+					byGroup[k] = append(byGroup[k], pc.ID)
+				}
+			}
+		}
+		for _, k := range order {
+			units = append(units, Place{Kind: "unit", ID: names[k], Name: names[k], Computers: byGroup[k]})
+		}
+	}
+	rows, err = tx.Query(ctx, `SELECT s.id::text, s.name, r.computer_id FROM sites s JOIN records r ON r.site_id = s.id AND r.company_id = s.company_id
+	                           WHERE s.company_id = $1 AND r.computer_id IS NOT NULL ORDER BY 1, 3`, companyID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, pc string
+		if err := rows.Scan(&id, &name, &pc); err != nil {
+			return nil, nil, err
+		}
+		if !listed[pc] {
+			continue
+		}
+		if n := len(sites); n == 0 || sites[n-1].ID != id {
+			sites = append(sites, Place{Kind: "site", ID: id, Name: name})
+		}
+		sites[len(sites)-1].Computers = append(sites[len(sites)-1].Computers, pc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	byName := func(a, b Place) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	}
+	slices.SortFunc(units, byName)
+	slices.SortFunc(sites, byName)
+	return units, sites, nil
 }
 
 // elements is a day's list's first SumDayRows (a jsonb array's, none when it isn't one), as x(v, ord).
@@ -70,21 +157,47 @@ func elements(member string) string {
 	return `CROSS JOIN LATERAL ` + arrayOf(member) + ` WITH ORDINALITY AS x(v, ord)`
 }
 
-// Sum reads the days on the computers given (a unit's or a site's, none: nothing) in the period, summed, and their
-// power; and keeps one entry in the company's audit log naming everyone in it, in the same transaction
-// (activity.view: who, whose ids, the period, what: where, e.g. {"unit": "Office"}, and the page); none for no one.
-func Sum(ctx context.Context, s *store.Store, accountID, companyID string, computers []string, p Period, what map[string]any, page string) (Summed, error) {
+// Sum reads a unit's or a site's sums in the period (its computers none: nothing): the days still kept on its
+// computers summed, and their power, with its sums kept of the period's earlier dates (Kept); and keeps one entry in
+// the company's audit log naming everyone in the days still kept, in the same transaction (activity.view: who, whose
+// ids, the period, where, e.g. {"unit": "Office"}, and the page, the place's kind); none for no one.
+func Sum(ctx context.Context, s *store.Store, accountID, companyID string, pl Place, p Period) (Summed, error) {
 	var v Summed
-	if len(computers) == 0 {
+	if len(pl.Computers) == 0 {
 		return v, nil
 	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '`+SumRead+`'`); err != nil {
 			return err
 		}
-		args := []any{companyID, computers, p.From, p.To}
-		const where = `d.company_id = $1 AND d.computer_id = ANY($2) AND d.day BETWEEN $3::date AND $4::date`
 		var people []string
+		var err error
+		if v, people, err = sumDays(ctx, tx, companyID, pl.Computers, p.From, p.To); err != nil {
+			return err
+		}
+		if err := v.keptOf(ctx, tx, companyID, pl, p); err != nil {
+			return err
+		}
+		if len(people) == 0 {
+			return nil
+		}
+		// One entry naming them all
+		details := map[string]any{"employees": people, "from": p.From, "to": p.To, "page": pl.Kind, pl.Kind: pl.ID}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "activity.view", details)
+		return err
+	})
+	if err != nil {
+		return Summed{}, err
+	}
+	return v, nil
+}
+
+// sumDays sums the days still kept on the computers from to to, and their power; with the ids of the people (with no
+// dashes, the order of the text).
+func sumDays(ctx context.Context, tx pgx.Tx, companyID string, computers []string, from, to string) (v Summed, people []string, err error) {
+	err = func() error {
+		args := []any{companyID, computers, from, to}
+		const where = `d.company_id = $1 AND d.computer_id = ANY($2) AND d.day BETWEEN $3::date AND $4::date`
 		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT replace(d.employee_id::text, '-', '') FROM activity_days d WHERE `+where+` ORDER BY 1)`,
 			args...).Scan(&people); err != nil {
 			return err
@@ -169,21 +282,9 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 			}); err != nil {
 			return err
 		}
-		if err := v.power(ctx, tx, args); err != nil {
-			return err
-		}
-		// One entry naming them all
-		details := map[string]any{"employees": people, "from": p.From, "to": p.To, "page": page}
-		for k, x := range what {
-			details[k] = x
-		}
-		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "activity.view", details)
-		return err
-	})
-	if err != nil {
-		return Summed{}, err
-	}
-	return v, nil
+		return v.power(ctx, tx, args)
+	}()
+	return v, people, err
 }
 
 // collect reads a query's rows, each by row.

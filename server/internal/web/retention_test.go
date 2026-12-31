@@ -61,7 +61,7 @@ func TestRetentionPages(t *testing.T) {
 	for _, k := range []struct{ kind, least, most string }{{"runs", "60", "400"}, {"loki", "7", "90"}, {"events", "90", "1825"},
 		{"inventory", "90", "1825"}, {"alerts", "30", "730"}, {"addresses", "30", "365"}, {"reports", "365", "3650"},
 		{"diagnostics", "1", "30"}, {"leavers", "30", "3650"}, {"devices", "30", "730"},
-		{"checks", "7", "365"}} {
+		{"checks", "7", "365"}, {"activity_sums", "90", "1825"}} {
 		form.Set("least_"+k.kind, k.least)
 		form.Set("most_"+k.kind, k.most)
 	}
@@ -167,7 +167,7 @@ func TestAuditKeepPages(t *testing.T) {
 	for _, k := range []struct{ kind, least, most string }{{"runs", "30", "1825"}, {"loki", "7", "90"}, {"events", "90", "1825"},
 		{"inventory", "90", "1825"}, {"alerts", "30", "730"}, {"addresses", "30", "365"}, {"reports", "365", "3650"},
 		{"diagnostics", "1", "30"}, {"leavers", "30", "3650"}, {"devices", "30", "730"},
-		{"checks", "7", "365"}} {
+		{"checks", "7", "365"}, {"activity_sums", "90", "1825"}} {
 		form.Set("least_"+k.kind, k.least)
 		form.Set("most_"+k.kind, k.most)
 	}

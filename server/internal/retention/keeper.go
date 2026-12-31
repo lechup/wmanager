@@ -19,6 +19,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // Again is how long after a company's deleting the next one is due: a day, less a little, as the Keeper looks every
@@ -34,6 +35,9 @@ type Keeper struct {
 	FilesDir string // the companies' files (WMANAGER_FILES_DIR; "": none), removed with a company
 	Client   *http.Client
 	Log      *slog.Logger
+	// State is a company's newest state (statements.NewestStateTx), whose groups are the units whose sums are kept
+	// past the people's days (nil: the sites' only)
+	State func(ctx context.Context, tx pgx.Tx, companyID string) (*verify.State, error)
 }
 
 // Deleted is what a company's deleting deleted, by what.
@@ -136,6 +140,17 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		} else if n > 0 {
 			deleted["company_events"] = n
 		}
+		// Each unit's and site's sum of each day of at least 5 people about to go (below), kept with no names (v1.5,
+		// part 44c-4b-2): before its own period's deleting, so a period of the least, 90 days, keeps none
+		var st *verify.State
+		if k.State != nil {
+			if st, err = k.State(ctx, tx, companyID); err != nil {
+				return fmt.Errorf("activity sums: %w", err)
+			}
+		}
+		if _, err := activity.Keep(ctx, tx, companyID, now, st); err != nil {
+			return fmt.Errorf("activity sums: %w", err)
+		}
 		var devicesCut, checksCut time.Time // (none deleted without the kind)
 		for _, p := range ps {
 			cut := Cut(now, p.Days)
@@ -187,6 +202,8 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 				devicesCut = cut // after the networks' work, below
 			case Checks:
 				checksCut = cut // after the networks' work, below
+			case ActivitySums:
+				err = del("activity_sums", `DELETE FROM activity_sums WHERE company_id = $1 AND day < $2::date`, cut.UTC().Format(time.DateOnly))
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", p.Kind, err)

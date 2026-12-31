@@ -126,9 +126,9 @@ func Take(ctx context.Context, s *store.Store, companyID, computerID string, in 
 }
 
 // Prune removes a company's days, the people's and the computers', older than the server keeps
-// (agentproto.ActivityKeep), how many (retention.Keeper, once a day a company).
+// (agentproto.ActivityKeep), how many (retention.Keeper, once a day a company, after Keep).
 func Prune(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (int64, error) {
-	cut := now.UTC().Truncate(24 * time.Hour).Add(-agentproto.ActivityKeep).Format(time.DateOnly)
+	cut := pruneCut(now)
 	tag, err := tx.Exec(ctx, `DELETE FROM activity_days WHERE company_id = $1 AND day < $2`, companyID, cut)
 	if err != nil {
 		return 0, err

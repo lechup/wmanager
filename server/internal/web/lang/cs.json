@@ -2130,5 +2130,7 @@
  "stats.sumslist": "Jednotky a pobočky, na jejichž každém počítači smíte vidět statistiky, s jejich počítači, jak jsou nyní.",
  "stats.sumsintro": "Dny, které lidé v období strávili na jejích %d počítačích (jak jsou nyní), sečtené bez jmen; každý seznam sečtený z 20 největších položek dne každé osoby.",
  "stats.sumpeople": "Lidé: %d · počítače s dny: %d · dny: %d",
- "stats.sumsaudit": "Toto zobrazení je záznam v auditním protokolu firmy, který jmenuje každou osobu v součtu (podle jejích identifikátorů): kdo ho otevřel, kdy, za jaké období."
+ "stats.sumsaudit": "Toto zobrazení je záznam v auditním protokolu firmy, který jmenuje každou osobu z jeho dnů za posledních 90 dní (podle jejích identifikátorů): kdo ho otevřel, kdy, za jaké období.",
+ "stats.sumkept": "Dřívější data z uchovaných součtů (každé nejméně %d osob, s tehdejšími počítači a bez jmen): %d · nejvýše %d osob denně · dny: %d",
+ "retention.k.activity_sums": "Součty statistik jednotek a lokalit uchované po 90 dnech dnů osob (každý den nejméně 5 osob, bez jmen)"
 }

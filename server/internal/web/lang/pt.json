@@ -2130,5 +2130,7 @@
  "stats.sumslist": "As unidades e os locais sobre cada um de cujos computadores tem o direito de ver as estatísticas, com os seus computadores tal como estão agora.",
  "stats.sumsintro": "Os dias que as pessoas passaram nos seus %d computadores (tal como estão agora) no período, somados sem nomes; cada lista somada a partir das 20 maiores entradas do dia de cada pessoa.",
  "stats.sumpeople": "Pessoas: %d · computadores com dias: %d · dias: %d",
- "stats.sumsaudit": "Esta vista é uma entrada no registo de auditoria da empresa que nomeia cada pessoa da soma (pelos seus identificadores): quem a abriu, quando, para que período."
+ "stats.sumsaudit": "Esta vista é uma entrada no registo de auditoria da empresa que nomeia cada pessoa dos seus dias dos últimos 90 dias (pelos seus identificadores): quem a abriu, quando, para que período.",
+ "stats.sumkept": "Datas anteriores das somas guardadas (cada uma de pelo menos %d pessoas, com os computadores de então e sem nomes): %d · no máximo %d pessoas por dia · dias: %d",
+ "retention.k.activity_sums": "As somas das estatísticas de unidades e locais guardadas após os 90 dias dos dias das pessoas (cada dia de pelo menos 5 pessoas, sem nomes)"
 }

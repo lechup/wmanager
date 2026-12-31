@@ -9,12 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/activity"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/computers"
-	"github.com/lechup/wmanager/server/internal/records"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/server/internal/store"
 )
 
 // The statistics of the computers' use in the panel (v1.5, part 44c-3; docs/server.md, "Statistics of the
@@ -32,85 +35,31 @@ type StatisticsPage struct {
 	Company   accounts.Company
 	People    []activity.Person
 	Computers []StatisticsComputer
-	Units     []StatisticsPlace // the newest state's groups whose every computer the account may see the statistics on
-	Sites     []StatisticsPlace // the records' sites so
-}
-
-// StatisticsPlace is a unit or a site to see the sums of: its name (a site's id too), its computers now.
-type StatisticsPlace struct {
-	ID, Name  string
-	Computers []string
+	Units     []activity.Place // the newest state's groups whose every computer the account may see the statistics on
+	Sites     []activity.Place // the records' sites so
 }
 
 // statisticsPlaces are the units (the newest state's groups) and the sites (their records') of the company's
 // computers listed now, each with its computers, those whose every computer is shown only (decided 2026-12-31: a
 // site's sums a person's with the right over each of its computers; its computers as they are now).
-func (s *Server) statisticsPlaces(r *http.Request, ses auth.Session, c accounts.Company, shown []computers.Computer) (units, sites []StatisticsPlace, err error) {
-	list, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
-	if err != nil {
-		return nil, nil, err
-	}
-	listed, may := map[string]bool{}, map[string]bool{}
-	for _, pc := range list {
-		listed[pc.ID] = true
-	}
-	for _, pc := range shown {
-		may[pc.ID] = true
-	}
-	every := func(pcs []string) bool {
-		return len(pcs) > 0 && !slices.ContainsFunc(pcs, func(id string) bool { return !may[id] })
-	}
+func (s *Server) statisticsPlaces(r *http.Request, ses auth.Session, c accounts.Company, shown []computers.Computer) (units, sites []activity.Place, err error) {
 	st, err := s.newestState(r, ses, c.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if st != nil {
-		byGroup, names := map[string][]string{}, map[string]string{}
-		for _, pc := range st.Computers {
-			if !listed[pc.ID] {
-				continue
-			}
-			for _, g := range st.ViewOf(pc.ID).Groups {
-				k := strings.ToLower(g)
-				if _, ok := names[k]; !ok {
-					names[k] = g
-				}
-				if !slices.Contains(byGroup[k], pc.ID) {
-					byGroup[k] = append(byGroup[k], pc.ID)
-				}
-			}
-		}
-		for k, pcs := range byGroup {
-			if every(pcs) {
-				units = append(units, StatisticsPlace{ID: names[k], Name: names[k], Computers: pcs})
-			}
-		}
-	}
-	all, err := records.Sites(r.Context(), s.Store, ses.AccountID, c.ID)
+	all, allSites, err := activity.PlacesOf(r.Context(), s.Store, c.ID, st)
 	if err != nil {
 		return nil, nil, err
 	}
-	bySite, err := activity.SiteComputers(r.Context(), s.Store, c.ID)
-	if err != nil {
-		return nil, nil, err
+	may := map[string]bool{}
+	for _, pc := range shown {
+		may[pc.ID] = true
 	}
-	for _, site := range all {
-		var pcs []string
-		for _, id := range bySite[site.ID] {
-			if listed[id] {
-				pcs = append(pcs, id)
-			}
-		}
-		if every(pcs) {
-			sites = append(sites, StatisticsPlace{ID: site.ID, Name: site.Name, Computers: pcs})
-		}
+	every := func(pl activity.Place) bool {
+		return !slices.ContainsFunc(pl.Computers, func(id string) bool { return !may[id] })
 	}
-	byName := func(a, b StatisticsPlace) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
-	}
-	slices.SortFunc(units, byName)
-	slices.SortFunc(sites, byName)
-	return units, sites, nil
+	return slices.DeleteFunc(all, func(pl activity.Place) bool { return !every(pl) }),
+		slices.DeleteFunc(allSites, func(pl activity.Place) bool { return !every(pl) }), nil
 }
 
 // StatisticsComputer is a computer with days kept on the list: its name, and how many people and the latest date.
@@ -326,9 +275,11 @@ func (s *Server) computerStatisticsPage(w http.ResponseWriter, r *http.Request, 
 type SumsStatisticsPage struct {
 	Company accounts.Company
 	Kind    string // "unit" or "site"
-	Place   StatisticsPlace
+	Place   activity.Place
 	Period  activity.Period
 	Oldest  string
+	// SumPeople is the fewest people of a day's sum kept past the days
+	SumPeople int
 	activity.Summed
 	Hours []HourBar
 }
@@ -358,18 +309,35 @@ func (s *Server) sumsStatisticsPage(w http.ResponseWriter, r *http.Request, ses 
 	if kind == "site" {
 		places = sites
 	}
-	i := slices.IndexFunc(places, func(pl StatisticsPlace) bool { return strings.EqualFold(pl.ID, r.PathValue(kind)) })
+	i := slices.IndexFunc(places, func(pl activity.Place) bool { return strings.EqualFold(pl.ID, r.PathValue(kind)) })
 	if i < 0 {
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	p := SumsStatisticsPage{Company: c, Kind: kind, Place: places[i]}
-	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
+	p := SumsStatisticsPage{Company: c, Kind: kind, Place: places[i], SumPeople: activity.SumPeople}
+	// The period: up to SumsBack dates back, within the sums' retention (decided 2026-12-31)
+	var back int
+	if err := s.Store.Tx(r.Context(), store.System, func(tx pgx.Tx) (err error) {
+		back, err = retention.Days(r.Context(), tx, c.ID, retention.ActivitySums)
+		return err
+	}); err != nil {
+		s.internal(w, r, err)
 		return
 	}
-	p.Period.Computer = ""
-	what := map[string]any{kind: p.Place.ID}
-	if p.Summed, err = activity.Sum(r.Context(), s.Store, ses.AccountID, c.ID, p.Place.Computers, p.Period, what, kind); err != nil {
+	back = min(back, activity.SumsBack)
+	now := s.Auth.Now()
+	today := now.UTC().Truncate(24 * time.Hour)
+	q := r.URL.Query()
+	p.Period = activity.Period{From: q.Get("from"), To: q.Get("to")}
+	if p.Period.From == "" && p.Period.To == "" {
+		p.Period.From, p.Period.To = today.AddDate(0, 0, -StatisticsPeriod+1).Format(time.DateOnly), today.Format(time.DateOnly)
+	}
+	if !activity.CheckSums(p.Period, now, back) {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	p.Oldest = today.AddDate(0, 0, -back+1).Format(time.DateOnly)
+	if p.Summed, err = activity.Sum(r.Context(), s.Store, ses.AccountID, c.ID, p.Place, p.Period); err != nil {
 		s.internal(w, r, err)
 		return
 	}

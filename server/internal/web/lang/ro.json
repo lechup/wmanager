@@ -2130,5 +2130,7 @@
  "stats.sumslist": "Unitățile și sediile pe fiecare calculator al cărora aveți dreptul de a vedea statisticile, cu calculatoarele lor așa cum sunt acum.",
  "stats.sumsintro": "Zilele petrecute de persoane pe cele %d calculatoare ale sale (așa cum sunt acum) în perioadă, însumate fără nume; fiecare listă însumată din cele mai mari 20 de intrări ale zilei fiecărei persoane.",
  "stats.sumpeople": "Persoane: %d · calculatoare cu zile: %d · zile: %d",
- "stats.sumsaudit": "Această vedere este o înregistrare în jurnalul de audit al companiei care numește fiecare persoană din sumă (după identificatori): cine a deschis-o, când, pentru ce perioadă."
+ "stats.sumsaudit": "Această vedere este o înregistrare în jurnalul de audit al companiei care numește fiecare persoană din zilele sale din ultimele 90 de zile (după identificatori): cine a deschis-o, când, pentru ce perioadă.",
+ "stats.sumkept": "Date anterioare din sumele păstrate (fiecare de cel puțin %d persoane, cu calculatoarele de atunci și fără nume): %d · cel mult %d persoane pe zi · zile: %d",
+ "retention.k.activity_sums": "Sumele statisticilor unităților și sediilor păstrate după cele 90 de zile ale zilelor persoanelor (fiecare zi de cel puțin 5 persoane, fără nume)"
 }
