@@ -89,7 +89,8 @@ func TestTake(t *testing.T) {
 	if take(30, old) {
 		t.Fatal("a day too old kept")
 	}
-	bad := day(-1)
+	bad := day(1)
+	bad.Power = &agentproto.ActivityPower{} // a person's day holds none
 	if _, err := activity.Take(ctx, s, acme, pc, agentproto.ActivitySend{Rev: 1, Day: bad}, now); !errors.Is(err, activity.ErrDay) {
 		t.Fatal("a bad day taken:", err)
 	}
@@ -108,6 +109,13 @@ func TestTake(t *testing.T) {
 	}
 	if _, sums := active(); !strings.Contains(sums, `C:\\b.exe`) {
 		t.Fatal(sums)
+	}
+	// A time past the day's brought within it, the day kept
+	if !take(41, day(26*3600*1000)) {
+		t.Fatal("a day's time past its bounds")
+	}
+	if n, _ := active(); n != 25*3600*1000 {
+		t.Fatal("not within its bounds:", n)
 	}
 	// Enrolled again in another company, the same key: its own rows, the first company's left
 	if kept, err := activity.Take(ctx, s, other, pc, agentproto.ActivitySend{Rev: 50, Day: own}, now); err != nil || !kept {

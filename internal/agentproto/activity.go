@@ -132,8 +132,11 @@ const (
 
 // NormalActivityDay is a day fitted to the limits: each text without its control characters and invalid UTF-8, cut
 // to its length; an item whose counts are out of their bounds, or that names nothing, left out; a list past its most
-// cut. So an odd program (a path with a control character in it, a battery's count past reason) doesn't cost the
-// day. The day's own times and counts aren't fitted: CheckActivityDay refuses a day with one out of its bounds.
+// cut; the day's own times and counts (its active time, each hour's, the time not gathered, the others', the power's)
+// brought within their bounds. So an odd program (a path with a control character in it, a battery's count past
+// reason), or a time counted past the day's (a person's not gathered time in two sessions at once), doesn't cost the
+// day: CheckActivityDay refuses only its date, its employee, a computer's own day holding more than its power or a
+// person's holding power.
 func NormalActivityDay(d ActivityDay) ActivityDay {
 	var programs []ActivityProgram
 	for _, p := range d.Programs {
@@ -179,8 +182,15 @@ func NormalActivityDay(d ActivityDay) ActivityDay {
 	if d.OtherNetwork.Program = ""; !between(d.OtherNetwork.SentBytes, maxBytes) || !between(d.OtherNetwork.RecvBytes, maxBytes) {
 		d.OtherNetwork = ActivityNetwork{}
 	}
+	d.ActiveMs, d.NotGathered = within(d.ActiveMs, dayMs), within(d.NotGathered, dayMs)
+	d.OtherPrograms, d.OtherTitles, d.OtherStarted = within(d.OtherPrograms, dayMs), within(d.OtherTitles, dayMs), within(d.OtherStarted, maxCount)
+	for i, h := range d.HoursMs {
+		d.HoursMs[i] = within(h, hourMs)
+	}
 	if d.Power != nil {
 		p := *d.Power
+		p.Sleeps, p.Hibernations = within(p.Sleeps, maxCount), within(p.Hibernations, maxCount)
+		p.SleptMs, p.OnMainsMs, p.OnBatteryMs = within(p.SleptMs, dayMs), within(p.OnMainsMs, dayMs), within(p.OnBatteryMs, dayMs)
 		p.Batteries = nil
 		for _, b := range d.Power.Batteries {
 			b.Name = ActivityFit(b.Name, MaxActivityText)
@@ -310,6 +320,9 @@ func checkPower(p ActivityPower) error {
 }
 
 func between(n, most int64) bool { return n >= 0 && n <= most }
+
+// within is n brought within 0 and most.
+func within(n, most int64) int64 { return min(max(n, 0), most) }
 
 // ActivityText tells a day's text is valid UTF-8 without control characters, at most most characters.
 func ActivityText(s string, most int) bool {

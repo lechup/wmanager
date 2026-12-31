@@ -87,6 +87,10 @@ func CueSessions() {
 	}
 }
 
+// ActivityDir is the folder of the statistics' days and their sources' state, in the agent's folder dir (only SYSTEM
+// and the administrators read it): the gathering's (Activity.Dir, part 44e) and the agent's, giving its days.
+func ActivityDir(dir string) string { return filepath.Join(dir, "activity") }
+
 // Run gathers until ctx ends: the days kept taken back, the sessions read at each notice and every
 // activity.LookEvery, the days changed kept every minute, those older than the days kept forgotten each day. At its
 // end the helpers are ended and the days kept.

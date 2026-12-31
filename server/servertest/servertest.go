@@ -421,6 +421,50 @@ func (s *Server) SecurityEvents(computer string) (map[int64]string, map[string]i
 	return evs, drops, gaps
 }
 
+// Employee puts a person on the company's list of employees: their id, 32 hex, as the agent's account mark has it.
+func (s *Server) Employee(company, name string) string {
+	s.t.Helper()
+	var id string
+	if err := s.superuser().QueryRow(context.Background(), `INSERT INTO employees (company_id, name, created_at) VALUES ($1, $2, $3)
+	                                                         RETURNING replace(id::text, '-', '')`, company, name, s.Now()).Scan(&id); err != nil {
+		s.t.Fatal(err)
+	}
+	return id
+}
+
+// ActivityDays are the statistics' days the server keeps of a computer (v1.5): each person's active time by
+// "date employee", the computer's own sleeps by "date" (its power).
+func (s *Server) ActivityDays(computer string) map[string]int64 {
+	s.t.Helper()
+	out := map[string]int64{}
+	rows, err := s.superuser().Query(context.Background(), `SELECT day::text || ' ' || replace(employee_id::text, '-', ''), active_ms FROM activity_days WHERE computer_id = $1
+	                                                        UNION ALL SELECT day::text, (power->>'sleeps')::bigint FROM activity_power WHERE computer_id = $1`, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var n int64
+		if err := rows.Scan(&k, &n); err != nil {
+			s.t.Fatal(err)
+		}
+		out[k] = n
+	}
+	return out
+}
+
+// ActivityReceived is the last time the server took a day of a computer's statistics (both tables), as text ("" none).
+func (s *Server) ActivityReceived(computer string) string {
+	s.t.Helper()
+	var at string
+	if err := s.superuser().QueryRow(context.Background(), `SELECT coalesce(max(r)::text, '') FROM (SELECT received_at r, rev FROM activity_days WHERE computer_id = $1
+	                                                        UNION ALL SELECT received_at, rev FROM activity_power WHERE computer_id = $1) x`, computer).Scan(&at); err != nil {
+		s.t.Fatal(err)
+	}
+	return at
+}
+
 // ErrWiped is the keys of a computer marked to be wiped, which the server refuses.
 var ErrWiped = inventory.ErrWiped
 

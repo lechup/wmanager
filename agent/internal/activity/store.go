@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// KeepDays is how long the days are kept on the computer while it can't send them (docs/v1.5.md, "How it reaches
-// the server").
+// KeepDays is how long the days are kept on the computer, given the server or not (docs/v1.5.md, "How it reaches the
+// server"; decided 2026-12-31: a day changed later is given again whole).
 const KeepDays = 14
 
 // Store keeps the days' sums in a folder of the agent's own (only SYSTEM and the administrators read it), a file
@@ -60,8 +60,21 @@ func (st Store) write(path string, b []byte) error {
 		os.Remove(tmp)
 		return err
 	}
+	// Windows refuses to rename over a file open (the agent reading a date to give it): again a few times
+	for range renameTries - 1 {
+		if err = os.Rename(tmp, path); err == nil {
+			return nil
+		}
+		time.Sleep(renameWait)
+	}
 	return os.Rename(tmp, path)
 }
+
+// renameTries is how often a write tries to take a file's name, renameWait the time between.
+const (
+	renameTries = 10
+	renameWait  = 50 * time.Millisecond
+)
 
 // Load reads a date's days (none: an empty list).
 func (st Store) Load(date string) ([]Day, error) {
@@ -104,7 +117,8 @@ func (st Store) Dates() ([]string, error) {
 }
 
 // Prune removes the dates older than KeepDays before today (the computer's date), and what a write cut short left.
-// A date after today stays: the clock may be the one that is wrong, and the days are sent and removed (part 44c).
+// A date after today stays: the clock may be the one that is wrong now (set back), the days not yet given; one
+// written while it was ahead stays until its KeepDays too, and isn't given before its date is over (part 44c-2).
 func (st Store) Prune(today string) error {
 	t, err := time.Parse(time.DateOnly, today)
 	if err != nil {
