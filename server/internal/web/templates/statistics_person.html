@@ -1,0 +1,60 @@
+{{define "title"}}{{t "stats.title"}}: {{.Data.Name}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/statistics">{{t "stats.title"}}</a></p>
+<h1>{{t "stats.title"}}: {{.Name}}</h1>
+<p class="muted">{{t "stats.personintro"}}{{if .IsAdmin}} <a href="/c/{{.Company.ID}}/employee/{{.Employee}}">{{t "stats.employeeform"}}</a>{{end}}</p>
+<form method="get" action="/c/{{.Company.ID}}/statistics/{{.Employee}}">
+  <label>{{t "stats.from"}} <input type="date" name="from" value="{{.Period.From}}" min="{{.Oldest}}" required></label>
+  <label>{{t "stats.to"}} <input type="date" name="to" value="{{.Period.To}}" min="{{.Oldest}}" required></label>
+  {{$pc := .Period.Computer}}<label>{{t "company.computer"}} <select name="computer"><option value="">{{t "events.allcomputers"}}</option>
+  {{range .Computers}}<option value="{{.ID}}"{{if eq .ID $pc}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <button>{{t "events.show"}}</button>
+</form>
+{{with .Totals}}
+<p>{{t "stats.activetotal" (hm .ActiveMs)}}{{if .NotGatheredMs}} · {{t "stats.notgathered" (hm .NotGatheredMs)}}{{end}}</p>
+{{end}}
+{{if .Days}}
+<figure><svg class="bars" width="{{.HoursWidth}}" height="60" viewBox="0 0 {{.HoursWidth}} 60" role="img" aria-label="{{t "stats.hours"}}">{{range .Hours}}{{if .H}}<rect x="{{.X}}" y="{{.Y}}" width="16" height="{{.H}}" fill="currentColor"><title>{{.Title}}</title></rect>{{end}}{{end}}</svg>
+<figcaption class="muted">{{t "stats.hours"}}</figcaption></figure>
+<h2>{{t "stats.daystitle"}}</h2>
+<table>
+<thead><tr><th>{{t "stats.date"}}</th><th>{{t "company.computer"}}</th><th>{{t "stats.active"}}</th><th>{{t "stats.notgatheredcol"}}</th></tr></thead>
+<tbody>{{range .Days}}<tr><td>{{.Date}}</td><td>{{if .ComputerName}}{{.ComputerName}}{{else}}<code>{{slice .Computer 0 8}}</code> <span class="muted">({{t "stats.removed"}})</span>{{end}}</td><td>{{hm .ActiveMs}}</td><td>{{hm .NotGatheredMs}}</td></tr>{{end}}</tbody>
+</table>
+{{with .Totals}}
+<h2>{{t "stats.programs"}}</h2>
+<table>
+<thead><tr><th>{{t "stats.program"}}</th><th>{{t "stats.time"}}</th></tr></thead>
+<tbody>{{range .Programs}}<tr><td>{{if .Name}}{{.Name}} {{end}}{{if .Program}}<code>{{.Program}}</code>{{else}}<span class="muted">{{t (print "stats.kind." .Kind)}}</span>{{end}}{{if .App}} <span class="muted">{{.App}}</span>{{end}}</td><td>{{hm .Ms}}</td></tr>{{end}}
+{{if .OtherProgramsMs}}<tr><td class="muted">{{t "stats.others"}}</td><td>{{hm .OtherProgramsMs}}</td></tr>{{end}}</tbody>
+</table>
+<h2>{{t "stats.titles"}}</h2>
+{{if or .Titles .OtherTitlesMs}}<table>
+<thead><tr><th>{{t "stats.pagetitle"}}</th><th>{{t "stats.browser"}}</th><th>{{t "stats.time"}}</th></tr></thead>
+<tbody>{{range .Titles}}<tr><td>{{.Title}}</td><td>{{.Browser}}</td><td>{{hm .Ms}}</td></tr>{{end}}
+{{if .OtherTitlesMs}}<tr><td class="muted">{{t "stats.others"}}</td><td></td><td>{{hm .OtherTitlesMs}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "stats.nothing"}}</p>{{end}}
+<h2>{{t "stats.started"}}</h2>
+{{if or .Started .OtherStarted}}<table>
+<thead><tr><th>{{t "stats.program"}}</th><th>{{t "stats.times"}}</th></tr></thead>
+<tbody>{{range .Started}}<tr><td><code>{{.Program}}</code>{{if .Windows}} <span class="muted">({{t "stats.windows"}})</span>{{end}}</td><td>{{.Count}}</td></tr>{{end}}
+{{if .OtherStarted}}<tr><td class="muted">{{t "stats.others"}}</td><td>{{.OtherStarted}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "stats.nothing"}}</p>{{end}}
+<h2>{{t "stats.prints"}}</h2>
+{{if or .Prints .OtherPrints.Jobs}}<table>
+<thead><tr><th>{{t "stats.printer"}}</th><th>{{t "stats.jobs"}}</th><th>{{t "stats.pages"}}</th></tr></thead>
+<tbody>{{range .Prints}}<tr><td>{{.Printer}}</td><td>{{.Jobs}}</td><td>{{.Pages}}</td></tr>{{end}}
+{{if .OtherPrints.Jobs}}<tr><td class="muted">{{t "stats.others"}}</td><td>{{.OtherPrints.Jobs}}</td><td>{{.OtherPrints.Pages}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "stats.nothing"}}</p>{{end}}
+<h2>{{t "stats.network"}}</h2>
+{{if or .Network .OtherNetwork.SentBytes .OtherNetwork.RecvBytes}}<table>
+<thead><tr><th>{{t "stats.program"}}</th><th>{{t "stats.sent"}}</th><th>{{t "stats.received"}}</th></tr></thead>
+<tbody>{{range .Network}}<tr><td><code>{{.Program}}</code></td><td>{{mb .SentBytes}}</td><td>{{mb .RecvBytes}}</td></tr>{{end}}
+{{if or .OtherNetwork.SentBytes .OtherNetwork.RecvBytes}}<tr><td class="muted">{{t "stats.others"}}</td><td>{{mb .OtherNetwork.SentBytes}}</td><td>{{mb .OtherNetwork.RecvBytes}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "stats.nothing"}}</p>{{end}}
+{{end}}
+{{else}}<p class="muted">{{t "stats.nodays"}}</p>{{end}}
+<p class="muted">{{t "stats.audited"}}</p>
+{{end}}
+{{end}}

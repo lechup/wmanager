@@ -20,20 +20,22 @@ import (
 // The rights in the panel that only the server checks (requirement 24, docs/architecture.md "People and their
 // rights", decided 2026-12-01): a company's administrators may do everything in it; a person (a member who isn't
 // one) sees the data of the computers of their units (the inventory, the jobs' and actions' runs) with the right
-// "data", and starts the actions approved in advance there with "actions". Their units are groups and single
-// computers; a group's computers are those the company's newest state puts in it (its default groups too), and a
+// "data", and starts the actions approved in advance there with "actions"; with "statistics" (v1.5, part 44c-3) sees
+// the days people spent on them (the right "data" doesn't give it: no one sees them by a right given before). Their
+// units are groups and single computers; a group's computers are those the company's newest state puts in it (its default groups too), and a
 // computer the newest state doesn't list is in no one's units. Set in the panel by the company's administrators;
 // not signed, since a hacked server shows its data anyway. The rights the computers check (single jobs) are the
 // signed state's.
 
 // The rights only the server checks.
 const (
-	RightData    = "data"
-	RightActions = "actions"
+	RightData       = "data"
+	RightActions    = "actions"
+	RightStatistics = "statistics"
 )
 
 // ServerRights are the rights only the server checks, in the panel's order.
-var ServerRights = []string{RightData, RightActions}
+var ServerRights = []string{RightData, RightActions, RightStatistics}
 
 // MemberRights are a person's units and rights in the panel.
 type MemberRights struct {

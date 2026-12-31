@@ -128,6 +128,8 @@ var funcs = template.FuncMap{
 	"eventfields": EventFieldsOf,
 	"resulttext":  func(r compliance.Result) string { return r.Reason },
 	"time":        func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
+	"hm":          hoursMinutes,
+	"mb":          megabytes,
 	"timep": func(t *time.Time) string {
 		if t == nil {
 			return ""
@@ -287,6 +289,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/record", s.full(s.saveRecord))
 	mux.HandleFunc("POST /c/{company}/record/remove", s.full(s.removeRecord))
 	mux.HandleFunc("GET /c/{company}/employees", s.full(s.employeesPage))
+	mux.HandleFunc("GET /c/{company}/statistics", s.full(s.statisticsPage))
+	mux.HandleFunc("GET /c/{company}/statistics/{employee}", s.full(s.personStatisticsPage))
 	mux.HandleFunc("GET /c/{company}/employee/{employee}", s.full(s.employeePage))
 	mux.HandleFunc("POST /c/{company}/employee/{employee}", s.full(s.saveEmployee))
 	mux.HandleFunc("POST /c/{company}/employee/{employee}/remove", s.full(s.removeEmployee))
@@ -976,6 +980,7 @@ type CompanyPage struct {
 	Rights      map[string]statements.MemberRights // the people's rights in the panel, by account (for an administrator)
 	Computers   []computers.Computer
 	Alerts      int               // the open alerts of the computers shown
+	Statistics  bool              // the account sees statistics of use (an administrator, or the right in a unit)
 	Tokens      []computers.Token // for an administrator
 	NewToken    string            // an enrollment token just made, shown once
 	TokenError  string
@@ -1115,6 +1120,7 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		return
 	}
 	p.Computers = slices.DeleteFunc(p.Computers, func(pc computers.Computer) bool { return !sc.May(statements.RightData, pc.ID) })
+	p.Statistics = sc.Any(statements.RightStatistics)
 	sees, err := s.seesNetwork(r, ses, c)
 	if err != nil {
 		s.internal(w, r, err)

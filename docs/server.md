@@ -235,7 +235,10 @@ the company's page ("Rights in the panel", decided 2026-12-01, requirement 24), 
 - **data**: seeing the computers of their units, their inventory, the jobs' and actions' runs on them, and their
   security events (v1.2);
 - **actions**: starting the actions approved in advance on the computers of their units (the computers still check
-  the action's own limits; the diagnostics bundle is downloaded by administrators only).
+  the action's own limits; the diagnostics bundle is downloaded by administrators only);
+- **statistics** (v1.5, part 44c-3): seeing the days people spent on the computers of their units ([Statistics of the
+  computers' use](#statistics-of-the-computers-use)); "data" doesn't give it, so no one sees them by a right given
+  before. An SSO rule may give it too; an API token may not (the statistics go to no token).
 
 Their units are groups and single computers. A group's computers are those the company's newest state puts in it, its
 default groups too; a computer the newest state doesn't list (one just enrolled) is in no one's units. The rights are
@@ -682,9 +685,47 @@ server](agent.md#the-days-to-the-server)); the server keeps, of each, the one th
   200 people's a date; each day fitted to the limits ([The days to the server](agent.md#the-days-to-the-server)).
 - **90 days:** deleted 90 days after their day, once a day for each company with its retention
   ([Retention](#retention)); a day older than that isn't taken.
-- **Read by the server only:** the tables have no member's policy; the panel's pages (part 44c-3) read them through
-  the server's own role after its check of the right "statistics". Neither the API's tokens nor the event receivers
-  get them.
+- **Read by the server only:** the tables have no member's policy; the panel's pages read them through the server's
+  own role after its check of the right "statistics". Neither the API's tokens nor the event receivers get them.
+
+The panel's pages (part 44c-3), linked from the company's page for those who may see them and from an employee's
+form:
+
+- **Statistics of use** (`/c/{company}/statistics`): the people with days kept, each with their days, the latest and
+  the active time in them all.
+- **A person's page** (`/c/{company}/statistics/{employee}`, the id as the agents give it or as the list has it): their
+  days in a period (from and to, the week to today at first, at most 90 days, by the computers' dates), on all the
+  computers or one; the active time and the time not gathered, the active time by the hour of the day, each day by
+  computer, and the period's sums: the programs in the foreground, the browsers' page titles, the programs started,
+  the prints per printer, the network per program (each the most first, 100 at most, the rest summed as others).
+- **Who sees what:** the company's administrators all of it, the days on removed computers too; a person with
+  "statistics" the days on the computers of their units as they are now (the newest signed state's), the people with
+  no day there not found; anyone else (the right "data" alone too) nothing, the pages not found.
+- **The audit log:** each opening of a person's page is an entry (`activity.view`: who, whose by their id, the period
+  and the computer chosen), written in the transaction that reads the days: no day shown without it, none for a page
+  refused. The list of people is none. The log being every member's to read, it shows who looked, never the
+  statistics, nor the person's name.
+
+```mermaid
+sequenceDiagram
+  participant M as A member (browser)
+  participant W as The panel
+  participant D as PostgreSQL
+  M->>W: GET /c/{company}/statistics/{employee}?from&to&computer
+  W->>D: the member's scope (statements.ScopeOf): administrator, or the right "statistics" in units
+  alt no right anywhere, a period out of its bounds, a computer not theirs
+    W->>M: 404 or 400 (no entry)
+  else
+    W->>D: one transaction: the employee, their days on those computers, the entry activity.view
+    alt a person's scope with no day of the employee there
+      D->>W: none (rolled back: no entry)
+      W->>M: 404
+    else
+      D->>W: the days (committed with the entry)
+      W->>M: the page: the days and the period's sums
+    end
+  end
+```
 
 ## Retention
 
