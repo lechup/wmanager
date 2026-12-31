@@ -34,15 +34,16 @@ type StatisticsPage struct {
 
 // PersonStatisticsPage is a person's days in a period, on the computers the account may see them on.
 type PersonStatisticsPage struct {
-	Company   accounts.Company
-	Employee  string // their id on the list
-	Name      string
-	IsAdmin   bool                 // a link to the employee's form
-	Computers []computers.Computer // those the account may see the days on, to choose one
-	Period    activity.Period
-	Oldest    string // the first date to choose (the days kept)
-	Days      []activity.Day
-	Totals    activity.Totals
+	Company    accounts.Company
+	Employee   string // their id as the agents give it (32 hex)
+	EmployeeID string // and as the list has it (a UUID), for the link to their form
+	Name       string
+	IsAdmin    bool                 // a link to the employee's form
+	Computers  []computers.Computer // those the account may see the days on, to choose one (an administrator's, the removed ones the person has days on too: no name)
+	Period     activity.Period
+	Oldest     string // the first date to choose (the days kept)
+	Days       []activity.Day
+	Totals     activity.Totals
 	// Hours are the period's active time by the hour, as bars (the most the highest), for its shape
 	Hours []HourBar
 }
@@ -139,12 +140,23 @@ func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, se
 		s.fail(w, r, http.StatusBadRequest, "error.badinput")
 		return
 	}
-	if p.Period.Computer != "" && !slices.ContainsFunc(shown, func(pc computers.Computer) bool { return pc.ID == p.Period.Computer }) {
+	if p.IsAdmin { // the removed computers the person has days on, to choose one
+		ids, err := activity.ComputersOf(r.Context(), s.Store, c.ID, p.Employee)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		for _, id := range ids {
+			if !slices.ContainsFunc(p.Computers, func(pc computers.Computer) bool { return pc.ID == id }) {
+				p.Computers = append(p.Computers, computers.Computer{ID: id})
+			}
+		}
+	}
+	if p.Period.Computer != "" && !slices.ContainsFunc(p.Computers, func(pc computers.Computer) bool { return pc.ID == p.Period.Computer }) {
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	var err error
-	p.Name, p.Days, err = activity.View(r.Context(), s.Store, ses.AccountID, c.ID, p.Employee, scope, p.Period)
+	v, err := activity.View(r.Context(), s.Store, ses.AccountID, c.ID, p.Employee, scope, p.Period)
 	if errors.Is(err, activity.ErrNoDays) {
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
@@ -153,7 +165,7 @@ func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, se
 		s.internal(w, r, err)
 		return
 	}
-	p.Totals = activity.Total(p.Days)
+	p.Name, p.EmployeeID, p.Days, p.Totals = v.Name, v.EmployeeID, v.Days, v.Totals
 	var most int64
 	for _, h := range p.Totals.HoursMs {
 		most = max(most, h)

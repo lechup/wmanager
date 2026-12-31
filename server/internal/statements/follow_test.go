@@ -368,3 +368,63 @@ func TestRightsFollowGroups(t *testing.T) {
 		t.Fatal("an entry of rights for a state that changed none")
 	}
 }
+
+// Each right over its own groups (an SSO sign-in's right_groups, decided 2026-12-31): "statistics" over A only,
+// "data" over A and Other; a rename follows each right's groups too; the panel's form gives every right its units.
+func TestRightGroups(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	def := Defaults{Release: strings.Repeat("ab", 32), Version: "v1.0.0"}
+	x, y := groupComputers(t, e)
+	db := storetest.Superuser(t, e.s)
+	defer db.Close(ctx)
+	e.keepGroups("", 1, []string{x, y}, map[string][]string{x: {"A"}, y: {"Other"}})
+	if err := SetMemberRights(ctx, e.s, e.admin, e.company, e.person, MemberRights{Rights: []string{RightData}, Groups: []string{"A"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE member_rights SET groups = '{A,Other}', rights = '{data,statistics}',
+	                           right_groups = '{"data": ["A", "Other"], "statistics": ["A"]}' WHERE account_id = $1 AND company_id = $2`, e.person, e.company); err != nil {
+		t.Fatal(err)
+	}
+	may := func(right, id string) bool {
+		t.Helper()
+		sc, err := ScopeOf(ctx, e.s, e.person, e.company)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sc.May(right, id)
+	}
+	if !may(RightData, x) || !may(RightData, y) || !may(RightStatistics, x) || may(RightStatistics, y) {
+		t.Fatal("each right over its own groups")
+	}
+	n, err := NextState(ctx, e.s, e.admin, e.company, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err = RenameNextGroup(ctx, e.s, e.admin, e.company, n.Seen, def, "A", "B"); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.keepGroups(draft, 2, []string{x, y}, map[string][]string{x: {"B"}, y: {"Other"}})
+	var groups []string
+	var rights map[string][]string
+	if err := db.QueryRow(ctx, `SELECT groups, right_groups FROM member_rights WHERE account_id = $1 AND company_id = $2`, e.person, e.company).Scan(&groups, &rights); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(groups, []string{"B", "Other"}) || !slices.Equal(rights["statistics"], []string{"B"}) || !slices.Equal(rights["data"], []string{"B", "Other"}) {
+		t.Fatalf("renamed: %v %v", groups, rights)
+	}
+	if !may(RightStatistics, x) || may(RightStatistics, y) {
+		t.Fatal("statistics over B")
+	}
+	// The panel's form: every right over its units again
+	if err := SetMemberRights(ctx, e.s, e.admin, e.company, e.person, MemberRights{Rights: []string{RightData, RightStatistics}, Groups: []string{"B", "Other"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !may(RightStatistics, y) {
+		t.Fatal("the form's units for every right")
+	}
+}

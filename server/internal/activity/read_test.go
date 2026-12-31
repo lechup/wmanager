@@ -11,21 +11,24 @@ import (
 // A period's sums: each program, page title, program started, printer and network's program summed across the days
 // and computers, the most first; past TotalRows the rest summed in the others with those the computers summed so.
 func TestTotal(t *testing.T) {
-	a := Day{ActiveMs: 10, NotGatheredMs: 1, Sums: Sums{
+	a, as := Day{ActiveMs: 10, NotGatheredMs: 1}, Sums{
 		Programs: []agentproto.ActivityProgram{{Program: `C:\a.exe`, Name: "A", Ms: 4}, {Kind: "store", App: "X.App", Ms: 6}},
 		Titles:   []agentproto.ActivityTitle{{Browser: "msedge", Title: "Mail", Ms: 3}}, OtherTitles: 2,
 		Started: []agentproto.ActivityStarted{{Program: `C:\a.exe`, Count: 2}},
 		Prints:  []agentproto.ActivityPrints{{Printer: "HP", Jobs: 1, Pages: 2}}, OtherPrints: agentproto.ActivityPrints{Jobs: 1, Pages: 1},
-		Network: []agentproto.ActivityNetwork{{Program: `c:\a.exe`, SentBytes: 5, RecvBytes: 5}}}}
+		Network: []agentproto.ActivityNetwork{{Program: `c:\a.exe`, SentBytes: 5, RecvBytes: 5}}}
 	a.HoursMs[9] = 10
-	b := Day{ActiveMs: 20, Sums: Sums{
+	b, bs := Day{ActiveMs: 20}, Sums{
 		Programs: []agentproto.ActivityProgram{{Program: `C:\a.exe`, Ms: 16}}, OtherPrograms: 1,
 		Titles:  []agentproto.ActivityTitle{{Browser: "chrome", Title: "Mail", Ms: 1}},
 		Started: []agentproto.ActivityStarted{{Program: `C:\a.exe`, Count: 3}, {Program: `C:\a.exe`, Windows: true, Count: 1}},
 		Prints:  []agentproto.ActivityPrints{{Printer: "HP", Jobs: 2, Pages: 5}},
-		Network: []agentproto.ActivityNetwork{{Program: `C:\A.exe`, SentBytes: 1}}}}
+		Network: []agentproto.ActivityNetwork{{Program: `C:\A.exe`, SentBytes: 1}}}
 	b.HoursMs[9] = 20
-	got := Total([]Day{a, b})
+	sm := NewSummer()
+	sm.Add(a, as)
+	sm.Add(b, bs)
+	got := sm.Totals()
 	want := fmt.Sprint(Totals{ActiveMs: 30, NotGatheredMs: 1, HoursMs: [24]int64{9: 30},
 		Programs:        []agentproto.ActivityProgram{{Program: `C:\a.exe`, Name: "A", Ms: 20}, {Kind: "store", App: "X.App", Ms: 6}},
 		OtherProgramsMs: 1,
@@ -38,13 +41,15 @@ func TestTotal(t *testing.T) {
 		t.Fatalf("\n got %v\nwant %s", got, want)
 	}
 	// Past TotalRows: the rest in the others
-	var many Day
+	var many Sums
 	for i := range TotalRows + 5 {
-		many.Sums.Programs = append(many.Sums.Programs, agentproto.ActivityProgram{Program: fmt.Sprintf(`C:\%03d.exe`, i), Ms: int64(1000 - i)})
-		many.Sums.Network = append(many.Sums.Network, agentproto.ActivityNetwork{Program: fmt.Sprintf(`c:\%03d.exe`, i), RecvBytes: 1})
+		many.Programs = append(many.Programs, agentproto.ActivityProgram{Program: fmt.Sprintf(`C:\%03d.exe`, i), Ms: int64(1000 - i)})
+		many.Network = append(many.Network, agentproto.ActivityNetwork{Program: fmt.Sprintf(`c:\%03d.exe`, i), RecvBytes: 1})
 	}
-	many.Sums.OtherPrograms = 7
-	got = Total([]Day{many})
+	many.OtherPrograms = 7
+	sm = NewSummer()
+	sm.Add(Day{}, many)
+	got = sm.Totals()
 	var rest int64
 	for i := TotalRows; i < TotalRows+5; i++ {
 		rest += int64(1000 - i)
@@ -52,6 +57,17 @@ func TestTotal(t *testing.T) {
 	if len(got.Programs) != TotalRows || got.Programs[0].Program != `C:\000.exe` || got.OtherProgramsMs != 7+rest ||
 		len(got.Network) != TotalRows || got.OtherNetwork.RecvBytes != 5 {
 		t.Fatalf("past the rows: %d %d %d %d", len(got.Programs), got.OtherProgramsMs, len(got.Network), got.OtherNetwork.RecvBytes)
+	}
+	// Past SumKeys names: a new one summed in the others at once, one known still apart
+	sm = NewSummer()
+	for i := range SumKeys + 3 {
+		sm.Add(Day{}, Sums{Titles: []agentproto.ActivityTitle{{Browser: "msedge", Title: fmt.Sprint(i), Ms: 1}},
+			Prints: []agentproto.ActivityPrints{{Printer: fmt.Sprint(i), Jobs: 1, Pages: 2}}})
+	}
+	sm.Add(Day{}, Sums{Titles: []agentproto.ActivityTitle{{Browser: "msedge", Title: "0", Ms: 10}}})
+	if got = sm.Totals(); len(sm.titles) != SumKeys || got.Titles[0].Title != "0" || got.Titles[0].Ms != 11 ||
+		got.OtherTitlesMs != SumKeys+3-TotalRows || got.OtherPrints.Jobs != SumKeys+3-TotalRows || got.OtherPrints.Pages != 2*(SumKeys+3-TotalRows) {
+		t.Fatalf("past the keys: %d %v %d %+v", len(sm.titles), got.Titles[0], got.OtherTitlesMs, got.OtherPrints)
 	}
 }
 
@@ -62,6 +78,9 @@ func TestCheckPeriod(t *testing.T) {
 		{From: "2027-03-02", To: "2027-03-02"}: true,
 		{From: "2026-12-03", To: "2027-03-02"}: true,
 		{From: "2026-12-02", To: "2027-03-02"}: false,
+		{From: "2026-12-02", To: "2026-12-03"}: true,
+		{From: "2026-12-01", To: "2026-12-02"}: false,
+		{From: "0000-01-01", To: "0000-01-02"}: false,
 		{From: "2027-03-02", To: "2027-03-03"}: true,
 		{From: "2027-03-02", To: "2027-03-04"}: false,
 		{From: "2027-03-02", To: "2027-03-01"}: false,

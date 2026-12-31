@@ -319,15 +319,18 @@ func groupsOf(raw map[string]jsontext.Value, cl claims, claim string) ([]string,
 	return nil, ErrGroups
 }
 
-// given is a role a connection's mapping gives in a company.
+// given is a role a connection's mapping gives in a company: a person's units and rights all its rules' together, and
+// each right's units, those of the rules that give it (member_rights' right_groups).
 type given struct {
 	Role          string
 	Units, Rights []string
+	RightUnits    map[string][]string
 }
 
 // roles are the roles the mapping gives an account of these groups, by company: an administrator's over a person's,
-// a person's units and rights joined; the companies the connection covers (its company, or those the owner's rules
-// name), each with its role or none.
+// a person's units and rights joined, each right over the units of the rules that give it only (decided 2026-12-31:
+// a rule giving "statistics" over one office and another "data" over two give "statistics" over the one); the
+// companies the connection covers (its company, or those the owner's rules name), each with its role or none.
 func (c *conn) roles(groups []string) (map[string]*given, []string) {
 	out := map[string]*given{}
 	covered := []string{}
@@ -344,14 +347,17 @@ func (c *conn) roles(groups []string) (map[string]*given, []string) {
 		}
 		g := out[company]
 		if g == nil {
-			g = &given{Role: r.Role}
+			g = &given{Role: r.Role, RightUnits: map[string][]string{}}
 			out[company] = g
 		}
 		if r.Role == RoleAdmin {
-			g.Role, g.Units, g.Rights = RoleAdmin, nil, nil
+			g.Role, g.Units, g.Rights, g.RightUnits = RoleAdmin, nil, nil, nil
 		} else if g.Role == RolePerson {
 			g.Units = slices.Compact(slices.Sorted(slices.Values(append(g.Units, r.Units...))))
 			g.Rights = slices.Compact(slices.Sorted(slices.Values(append(g.Rights, r.Rights...))))
+			for _, right := range r.Rights {
+				g.RightUnits[right] = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(g.RightUnits[right]), r.Units...))))
+			}
 		}
 	}
 	if c.company != "" && !slices.Contains(covered, c.company) {
@@ -773,9 +779,10 @@ func setRoles(ctx context.Context, tx pgx.Tx, accountID, connID string, give map
 			return nil, nil, err
 		}
 		if g.Role == RolePerson {
-			if _, err := tx.Exec(ctx, `INSERT INTO member_rights (account_id, company_id, groups, computers, rights) VALUES ($1, $2, $3, '{}', $4)
-			                           ON CONFLICT (account_id, company_id) DO UPDATE SET groups = EXCLUDED.groups, computers = '{}', rights = EXCLUDED.rights`,
-				accountID, company, g.Units, g.Rights); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO member_rights (account_id, company_id, groups, computers, rights, right_groups) VALUES ($1, $2, $3, '{}', $4, $5)
+			                           ON CONFLICT (account_id, company_id) DO UPDATE SET groups = EXCLUDED.groups, computers = '{}', rights = EXCLUDED.rights,
+			                           right_groups = EXCLUDED.right_groups`,
+				accountID, company, g.Units, g.Rights, g.RightUnits); err != nil {
 				return nil, nil, err
 			}
 		} else if _, err := tx.Exec(ctx, `DELETE FROM member_rights WHERE account_id = $1 AND company_id = $2`, accountID, company); err != nil {

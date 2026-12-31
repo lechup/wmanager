@@ -423,3 +423,54 @@ func TestOwnerSignIn(t *testing.T) {
 		t.Fatalf("Other's audit log names Acme: %s", last[len(last)-1])
 	}
 }
+
+// A person's rules joined (decided 2026-12-31): each right over the units of the rules that give it only, so a rule
+// giving "statistics" over one office and another "data" over two give "statistics" over the one.
+func TestSignInRightsPerRule(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	p := ssotest.New(t, "wmanager", "s3cret")
+	f := sso.Form{Name: "IdP", Issuer: p.Issuer, ClientID: "wmanager", ClientSecret: "s3cret", MFAAmr: []string{"mfa"},
+		Mapping: []sso.Rule{{Group: "helpdesk", Role: sso.RolePerson, Units: []string{"office-a", "office-b"}, Rights: []string{"data"}},
+			{Group: "managers-a", Role: sso.RolePerson, Units: []string{"office-a"}, Rights: []string{"statistics", "data"}}}}
+	if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, f, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := sso.Approve(ctx, e.s, e.owner, "acme.example", now); err != nil {
+		t.Fatal(err)
+	}
+	anna := map[string]any{"sub": "s-anna", "email": "anna@acme.example", "email_verified": true, "name": "Anna",
+		"groups": []string{"helpdesk", "managers-a"}, "amr": []string{"pwd", "mfa"}}
+	res, err := signIn(t, e, p, "anna@acme.example", "", anna, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rightGroups := func() string {
+		t.Helper()
+		var s string
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT right_groups::text FROM member_rights WHERE account_id = $1 AND company_id = $2`, res.AccountID, e.acme).Scan(&s)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if _, _, rights := e.membership(res.AccountID, e.acme); rights != "office-a,office-b/data,statistics" {
+		t.Fatalf("joined: %q", rights)
+	}
+	if got := rightGroups(); got != `{"data": ["office-a", "office-b"], "statistics": ["office-a"]}` {
+		t.Fatalf("each right's units: %s", got)
+	}
+	// One group left: its rule's alone
+	anna["groups"] = []string{"helpdesk"}
+	if _, err := signIn(t, e, p, "anna@acme.example", "", anna, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := rightGroups(); got != `{"data": ["office-a", "office-b"]}` {
+		t.Fatalf("one rule: %s", got)
+	}
+}

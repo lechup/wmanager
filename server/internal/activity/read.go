@@ -27,13 +27,13 @@ const MaxPeriod = 90
 var ErrNoDays = errors.New("activity: no day of the person on those computers")
 
 // Person is an employee with days kept: their id on the list (32 hex, as the agents give it), name, how many days
-// (a computer's and a date's each), the latest date, the active time of them all.
+// (a computer's and a date's each), the latest date. No time of theirs: that is a person's page's, in the audit log
+// (decided 2026-12-31).
 type Person struct {
-	ID       string
-	Name     string
-	Days     int
-	Last     string
-	ActiveMs int64
+	ID   string
+	Name string
+	Days int
+	Last string
 }
 
 // People are the company's employees with days kept on the computers given (nil: all the company's), by name.
@@ -43,7 +43,7 @@ func People(ctx context.Context, s *store.Store, companyID string, computers []s
 	}
 	var out []Person
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT replace(e.id::text, '-', ''), e.name, count(*), max(d.day)::text, sum(d.active_ms)
+		rows, err := tx.Query(ctx, `SELECT replace(e.id::text, '-', ''), e.name, count(*), max(d.day)::text
 		                            FROM activity_days d JOIN employees e ON e.id = d.employee_id AND e.company_id = d.company_id
 		                            WHERE d.company_id = $1 AND ($2::text[] IS NULL OR d.computer_id = ANY($2))
 		                            GROUP BY e.id, e.name ORDER BY e.name, e.id`, companyID, computers)
@@ -53,7 +53,7 @@ func People(ctx context.Context, s *store.Store, companyID string, computers []s
 		defer rows.Close()
 		for rows.Next() {
 			var p Person
-			if err := rows.Scan(&p.ID, &p.Name, &p.Days, &p.Last, &p.ActiveMs); err != nil {
+			if err := rows.Scan(&p.ID, &p.Name, &p.Days, &p.Last); err != nil {
 				return err
 			}
 			out = append(out, p)
@@ -64,7 +64,7 @@ func People(ctx context.Context, s *store.Store, companyID string, computers []s
 }
 
 // Day is a person's day on a computer as kept: the computer (its name, "" for one no longer the company's), the date,
-// its active time, each hour's, the time not gathered, and the rest of its sums.
+// its active time, each hour's, the time not gathered (its other sums go into the period's: View).
 type Day struct {
 	Computer      string
 	ComputerName  string
@@ -72,7 +72,6 @@ type Day struct {
 	ActiveMs      int64
 	HoursMs       [24]int64
 	NotGatheredMs int64
-	Sums          Sums
 }
 
 // Period is the dates of a person's page, From to To (YYYY-MM-DD, both in), and the one computer it shows ("" all).
@@ -81,28 +80,54 @@ type Period struct {
 	Computer string
 }
 
-// CheckPeriod checks a period at now: dates, From not after To, at most MaxPeriod days, To not after now's tomorrow.
+// CheckPeriod checks a period at now: dates, From not after To, at most MaxPeriod days, From not before the days
+// kept (agentproto.ActivityKeep), To not after now's tomorrow.
 func CheckPeriod(p Period, now time.Time) bool {
 	from, err1 := time.Parse(time.DateOnly, p.From)
 	to, err2 := time.Parse(time.DateOnly, p.To)
-	return err1 == nil && err2 == nil && !from.After(to) && to.Sub(from) < MaxPeriod*24*time.Hour && !to.After(now.UTC().Truncate(24*time.Hour).Add(24*time.Hour))
+	today := now.UTC().Truncate(24 * time.Hour)
+	return err1 == nil && err2 == nil && !from.After(to) && to.Sub(from) < MaxPeriod*24*time.Hour &&
+		!from.Before(today.Add(-agentproto.ActivityKeep)) && !to.After(today.Add(24*time.Hour))
 }
 
-// View reads a person's days in the period on the computers given (nil: all the company's), the newest first, with
-// their name; and keeps the view in the company's audit log in the same transaction (activity.view: who, whose, the
-// period), so no day is shown without its entry. ErrNoDays when there is no such employee, or, on the computers given
-// (not all), the person has no day there at all (the period aside): nothing shown, no entry.
-func View(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period) (string, []Day, error) {
-	if computers != nil && len(computers) == 0 || len(employeeID) != 32 || strings.Trim(employeeID, "0123456789abcdef") != "" {
-		return "", nil, ErrNoDays
+// Viewed is a person's page as read: their name and id as the list has it (a UUID), their days in the period (the
+// newest first), the period's totals.
+type Viewed struct {
+	Name, EmployeeID string
+	Days             []Day
+	Totals           Totals
+}
+
+// ComputersOf are the computers an employee of the company has days on (the removed ones' too), by id: an
+// administrator's choice of one (no entry: the ids only).
+func ComputersOf(ctx context.Context, s *store.Store, companyID, employeeID string) ([]string, error) {
+	var out []string
+	if len(employeeID) != 32 || strings.Trim(employeeID, "0123456789abcdef") != "" {
+		return nil, nil
 	}
-	var name string
-	var days []Day
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT computer_id FROM activity_days WHERE company_id = $1 AND employee_id = $2::uuid ORDER BY 1)`,
+			companyID, employeeID).Scan(&out)
+	})
+	return out, err
+}
+
+// View reads a person's days in the period on the computers given (nil: all the company's), each day's sums added to
+// the period's as it is read (a day holds megabytes at most; the period, 90 of them on each computer); and keeps the
+// view in the company's audit log in the same transaction (activity.view: who, whose, the period), so no day is shown
+// without its entry. ErrNoDays when there is no such employee, or, on the computers given (not all), the person has no
+// day there at all (the period aside): nothing shown, no entry.
+func View(ctx context.Context, s *store.Store, accountID, companyID, employeeID string, computers []string, p Period) (Viewed, error) {
+	var v Viewed
+	if computers != nil && len(computers) == 0 || len(employeeID) != 32 || strings.Trim(employeeID, "0123456789abcdef") != "" {
+		return v, ErrNoDays
+	}
+	sum := NewSummer()
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var held bool
-		if err := tx.QueryRow(ctx, `SELECT e.name, EXISTS (SELECT 1 FROM activity_days d WHERE d.company_id = e.company_id AND d.employee_id = e.id
-		                                                  AND ($3::text[] IS NULL OR d.computer_id = ANY($3)))
-		                            FROM employees e WHERE e.id = $1::uuid AND e.company_id = $2`, employeeID, companyID, computers).Scan(&name, &held); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT e.name, e.id::text, EXISTS (SELECT 1 FROM activity_days d WHERE d.company_id = e.company_id AND d.employee_id = e.id
+		                                                               AND ($3::text[] IS NULL OR d.computer_id = ANY($3)))
+		                            FROM employees e WHERE e.id = $1::uuid AND e.company_id = $2`, employeeID, companyID, computers).Scan(&v.Name, &v.EmployeeID, &held); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoDays
 			}
@@ -123,15 +148,17 @@ func View(ctx context.Context, s *store.Store, accountID, companyID, employeeID 
 		for rows.Next() {
 			var d Day
 			var hours []int64
-			var sums string
-			if err := rows.Scan(&d.Computer, &d.ComputerName, &d.Date, &d.ActiveMs, &hours, &d.NotGatheredMs, &sums); err != nil {
+			var raw string
+			if err := rows.Scan(&d.Computer, &d.ComputerName, &d.Date, &d.ActiveMs, &hours, &d.NotGatheredMs, &raw); err != nil {
 				return err
 			}
 			copy(d.HoursMs[:], hours)
-			if err := json.Unmarshal([]byte(sums), &d.Sums); err != nil {
+			var sums Sums
+			if err := json.Unmarshal([]byte(raw), &sums); err != nil {
 				return err
 			}
-			days = append(days, d)
+			sum.Add(d, sums)
+			v.Days = append(v.Days, d)
 		}
 		if err := rows.Err(); err != nil {
 			return err
@@ -144,9 +171,10 @@ func View(ctx context.Context, s *store.Store, accountID, companyID, employeeID 
 		return err
 	})
 	if err != nil {
-		return "", nil, err
+		return Viewed{}, err
 	}
-	return name, days, nil
+	v.Totals = sum.Totals()
+	return v, nil
 }
 
 // Totals are a period's days summed: the active time, the time not gathered, each hour's, and each program's,
@@ -167,62 +195,114 @@ type Totals struct {
 	OtherNetwork            agentproto.ActivityNetwork
 }
 
-// TotalRows is how many of each kind Totals lists; the rest are summed in its others.
-const TotalRows = 100
+// TotalRows is how many of each kind Totals lists; the rest are summed in its others. SumKeys is how many of each
+// kind a period's sums tell apart: past them, a new program (page title, printer...) is summed in the others at once
+// (a computer giving days of new names each could otherwise fill the server's memory with one page).
+const (
+	TotalRows = 100
+	SumKeys   = 5000
+)
 
-// Total sums days.
-func Total(days []Day) Totals {
-	var t Totals
-	type progKey struct{ program, kind, app string }
-	programs, names := map[progKey]int64{}, map[progKey]string{}
-	type titleKey struct{ browser, title string }
-	titles := map[titleKey]int64{}
-	type startKey struct {
+type (
+	progKey  struct{ program, kind, app string }
+	titleKey struct{ browser, title string }
+	startKey struct {
 		program string
 		windows bool
 	}
-	started := map[startKey]int64{}
-	prints := map[string]agentproto.ActivityPrints{}
-	network := map[string]agentproto.ActivityNetwork{}
-	for _, d := range days {
+)
+
+// Summer sums a period's days, one at a time (Add), into its Totals.
+type Summer struct {
+	t        Totals
+	programs map[progKey]int64
+	names    map[progKey]string
+	titles   map[titleKey]int64
+	started  map[startKey]int64
+	prints   map[string]agentproto.ActivityPrints
+	network  map[string]agentproto.ActivityNetwork
+}
+
+// NewSummer is a period's sums, empty.
+func NewSummer() *Summer {
+	return &Summer{programs: map[progKey]int64{}, names: map[progKey]string{}, titles: map[titleKey]int64{},
+		started: map[startKey]int64{}, prints: map[string]agentproto.ActivityPrints{}, network: map[string]agentproto.ActivityNetwork{}}
+}
+
+// room says whether a map takes a key: one it has, or a new one below SumKeys.
+func room[K comparable, V any](m map[K]V, k K) bool {
+	_, ok := m[k]
+	return ok || len(m) < SumKeys
+}
+
+// Add adds a day and its sums.
+func (sm *Summer) Add(d Day, sums Sums) {
+	t := &sm.t
+	{
 		t.ActiveMs += d.ActiveMs
 		t.NotGatheredMs += d.NotGatheredMs
 		for i, h := range d.HoursMs {
 			t.HoursMs[i] += h
 		}
-		for _, p := range d.Sums.Programs {
+		for _, p := range sums.Programs {
 			k := progKey{p.Program, p.Kind, p.App}
-			programs[k] += p.Ms
+			if !room(sm.programs, k) {
+				t.OtherProgramsMs += p.Ms
+				continue
+			}
+			sm.programs[k] += p.Ms
 			if p.Name != "" {
-				names[k] = p.Name
+				sm.names[k] = p.Name
 			}
 		}
-		t.OtherProgramsMs += d.Sums.OtherPrograms
-		for _, x := range d.Sums.Titles {
-			titles[titleKey{x.Browser, x.Title}] += x.Ms
+		t.OtherProgramsMs += sums.OtherPrograms
+		for _, x := range sums.Titles {
+			if k := (titleKey{x.Browser, x.Title}); room(sm.titles, k) {
+				sm.titles[k] += x.Ms
+			} else {
+				t.OtherTitlesMs += x.Ms
+			}
 		}
-		t.OtherTitlesMs += d.Sums.OtherTitles
-		for _, x := range d.Sums.Started {
-			started[startKey{x.Program, x.Windows}] += x.Count
+		t.OtherTitlesMs += sums.OtherTitles
+		for _, x := range sums.Started {
+			if k := (startKey{x.Program, x.Windows}); room(sm.started, k) {
+				sm.started[k] += x.Count
+			} else {
+				t.OtherStarted += x.Count
+			}
 		}
-		t.OtherStarted += d.Sums.OtherStarted
-		for _, x := range d.Sums.Prints {
-			p := prints[x.Printer]
+		t.OtherStarted += sums.OtherStarted
+		for _, x := range sums.Prints {
+			if !room(sm.prints, x.Printer) {
+				t.OtherPrints.Jobs, t.OtherPrints.Pages = t.OtherPrints.Jobs+x.Jobs, t.OtherPrints.Pages+x.Pages
+				continue
+			}
+			p := sm.prints[x.Printer]
 			p.Printer, p.Jobs, p.Pages = x.Printer, p.Jobs+x.Jobs, p.Pages+x.Pages
-			prints[x.Printer] = p
+			sm.prints[x.Printer] = p
 		}
-		t.OtherPrints.Jobs += d.Sums.OtherPrints.Jobs
-		t.OtherPrints.Pages += d.Sums.OtherPrints.Pages
-		for _, x := range d.Sums.Network {
-			n := network[strings.ToLower(x.Program)]
+		t.OtherPrints.Jobs += sums.OtherPrints.Jobs
+		t.OtherPrints.Pages += sums.OtherPrints.Pages
+		for _, x := range sums.Network {
+			k := strings.ToLower(x.Program)
+			if !room(sm.network, k) {
+				t.OtherNetwork.SentBytes, t.OtherNetwork.RecvBytes = t.OtherNetwork.SentBytes+x.SentBytes, t.OtherNetwork.RecvBytes+x.RecvBytes
+				continue
+			}
+			n := sm.network[k]
 			n.Program, n.SentBytes, n.RecvBytes = x.Program, n.SentBytes+x.SentBytes, n.RecvBytes+x.RecvBytes
-			network[strings.ToLower(x.Program)] = n
+			sm.network[k] = n
 		}
-		t.OtherNetwork.SentBytes += d.Sums.OtherNetwork.SentBytes
-		t.OtherNetwork.RecvBytes += d.Sums.OtherNetwork.RecvBytes
+		t.OtherNetwork.SentBytes += sums.OtherNetwork.SentBytes
+		t.OtherNetwork.RecvBytes += sums.OtherNetwork.RecvBytes
 	}
-	for k, ms := range programs {
-		t.Programs = append(t.Programs, agentproto.ActivityProgram{Program: k.program, Name: names[k], Kind: k.kind, App: k.app, Ms: ms})
+}
+
+// Totals are the period's sums: each kind the most first, TotalRows of it, the rest in its others.
+func (sm *Summer) Totals() Totals {
+	t := sm.t
+	for k, ms := range sm.programs {
+		t.Programs = append(t.Programs, agentproto.ActivityProgram{Program: k.program, Name: sm.names[k], Kind: k.kind, App: k.app, Ms: ms})
 	}
 	slices.SortFunc(t.Programs, func(a, b agentproto.ActivityProgram) int {
 		return cmp.Or(cmp.Compare(b.Ms, a.Ms), strings.Compare(a.Program, b.Program), strings.Compare(a.Kind, b.Kind), strings.Compare(a.App, b.App))
@@ -230,7 +310,7 @@ func Total(days []Day) Totals {
 	for _, p := range cut(&t.Programs) {
 		t.OtherProgramsMs += p.Ms
 	}
-	for k, ms := range titles {
+	for k, ms := range sm.titles {
 		t.Titles = append(t.Titles, agentproto.ActivityTitle{Browser: k.browser, Title: k.title, Ms: ms})
 	}
 	slices.SortFunc(t.Titles, func(a, b agentproto.ActivityTitle) int {
@@ -239,7 +319,7 @@ func Total(days []Day) Totals {
 	for _, x := range cut(&t.Titles) {
 		t.OtherTitlesMs += x.Ms
 	}
-	for k, n := range started {
+	for k, n := range sm.started {
 		t.Started = append(t.Started, agentproto.ActivityStarted{Program: k.program, Windows: k.windows, Count: n})
 	}
 	slices.SortFunc(t.Started, func(a, b agentproto.ActivityStarted) int {
@@ -248,7 +328,7 @@ func Total(days []Day) Totals {
 	for _, x := range cut(&t.Started) {
 		t.OtherStarted += x.Count
 	}
-	for _, p := range prints {
+	for _, p := range sm.prints {
 		t.Prints = append(t.Prints, p)
 	}
 	slices.SortFunc(t.Prints, func(a, b agentproto.ActivityPrints) int {
@@ -258,7 +338,7 @@ func Total(days []Day) Totals {
 		t.OtherPrints.Jobs += x.Jobs
 		t.OtherPrints.Pages += x.Pages
 	}
-	for _, n := range network {
+	for _, n := range sm.network {
 		t.Network = append(t.Network, n)
 	}
 	slices.SortFunc(t.Network, func(a, b agentproto.ActivityNetwork) int {

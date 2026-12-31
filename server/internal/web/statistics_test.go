@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -98,8 +99,9 @@ func TestStatisticsPages(t *testing.T) {
 		t.Fatalf("no link: %.8000s", owner.last)
 	}
 	owner.get("/c/" + acme + "/statistics")
-	if !strings.Contains(owner.last, ">Jan Kowalski</a>") || !strings.Contains(owner.last, ">Ewa Nowak</a>") || !strings.Contains(owner.last, "<td>3:00</td>") {
-		t.Fatalf("the list: %.8000s", owner.last)
+	if !strings.Contains(owner.last, ">Jan Kowalski</a>") || !strings.Contains(owner.last, ">Ewa Nowak</a>") || !strings.Contains(owner.last, "<td>2</td><td>"+today+"</td>") ||
+		strings.Contains(owner.last, "3:00") {
+		t.Fatalf("the list (no time in it): %.8000s", owner.last)
 	}
 	if views() != 0 {
 		t.Fatal("the list is an entry")
@@ -115,6 +117,14 @@ func TestStatisticsPages(t *testing.T) {
 	if views() != 1 {
 		t.Fatal("no entry:", views())
 	}
+	// The link to the employee's form leads to it
+	form := regexp.MustCompile(`href="(/c/[^"]+/employee/[^"]+)"`).FindStringSubmatch(owner.last)
+	if form == nil {
+		t.Fatal("no link to the form")
+	}
+	if code, _ := owner.get(form[1]); code != http.StatusOK || !strings.Contains(owner.last, "Jan Kowalski") {
+		t.Fatalf("the form: %d %s", code, form[1])
+	}
 	// The list's form of the id (a UUID) too; one computer; a store app's kind
 	owner.get("/c/" + acme + "/statistics/" + jan[:8] + "-" + jan[8:12] + "-" + jan[12:16] + "-" + jan[16:20] + "-" + jan[20:] + "?from=" + yesterday + "&to=" + today + "&computer=" + lab)
 	if !strings.Contains(owner.last, "Active in the period: 2:00") || strings.Contains(owner.last, "notepad") {
@@ -128,7 +138,8 @@ func TestStatisticsPages(t *testing.T) {
 		t.Fatal("entries:", views())
 	}
 	// A period out of its bounds, an unknown employee, a computer not the company's: refused, no entry
-	for _, q := range []string{"?from=" + today + "&to=" + yesterday, "?from=2020-01-01&to=" + today, "?from=" + today + "&to=2999-01-01", "?from=x&to=" + today} {
+	for _, q := range []string{"?from=" + today + "&to=" + yesterday, "?from=2020-01-01&to=" + today, "?from=" + today + "&to=2999-01-01", "?from=x&to=" + today,
+		"?from=0000-01-01&to=0000-01-02"} {
 		if code, _ := owner.get(janPage + q); code != http.StatusBadRequest {
 			t.Fatalf("%s: %d", q, code)
 		}
@@ -142,6 +153,17 @@ func TestStatisticsPages(t *testing.T) {
 	if views() != 3 {
 		t.Fatal("a refusal is an entry:", views())
 	}
+
+	// A computer removed: its days the administrator's to choose still
+	exec(`DELETE FROM computers WHERE id = $1`, lab)
+	owner.get(janPage + "?from=" + yesterday + "&to=" + today + "&computer=" + lab)
+	if !strings.Contains(owner.last, "Active in the period: 2:00") || !strings.Contains(owner.last, "d2d2d2d2 (removed)") {
+		t.Fatalf("a removed computer: %.8000s", owner.last)
+	}
+	if views() != 4 {
+		t.Fatal("entries:", views())
+	}
+	exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $2, '\x01', 'LAB-01', 5)`, lab, acme)
 
 	// A person with "data" alone: nothing of the statistics
 	if err := statements.SetMemberRights(ctx, e.panel.Store, me, acme, personID, statements.MemberRights{
@@ -158,13 +180,17 @@ func TestStatisticsPages(t *testing.T) {
 	if code, _ := person.get(janPage); code != http.StatusNotFound {
 		t.Fatal("a page with data alone:", code)
 	}
-	// With "statistics" over the desk: Jan's days there only; Ewa not found
+	// With "statistics" alone over the desk (no data: no computers listed): the link, Jan's days there only; Ewa not found
 	if err := statements.SetMemberRights(ctx, e.panel.Store, me, acme, personID, statements.MemberRights{
 		Rights: []string{statements.RightStatistics}, Computers: []string{desk}}); err != nil {
 		t.Fatal(err)
 	}
+	person.get("/c/" + acme)
+	if !strings.Contains(person.last, `href="/c/`+acme+`/statistics"`) {
+		t.Fatalf("no link with statistics alone: %.8000s", person.last)
+	}
 	person.get("/c/" + acme + "/statistics")
-	if !strings.Contains(person.last, ">Jan Kowalski</a>") || strings.Contains(person.last, "Ewa") || !strings.Contains(person.last, "<td>1:00</td>") {
+	if !strings.Contains(person.last, ">Jan Kowalski</a>") || strings.Contains(person.last, "Ewa") || !strings.Contains(person.last, "<td>1</td><td>"+today+"</td>") {
 		t.Fatalf("a person's list: %.8000s", person.last)
 	}
 	if code, _ := person.get(janPage + "?from=" + yesterday + "&to=" + today); code != http.StatusOK || !strings.Contains(person.last, "Active in the period: 1:00") ||
@@ -177,7 +203,7 @@ func TestStatisticsPages(t *testing.T) {
 	if code, _ := person.get(janPage + "?from=" + today + "&to=" + today + "&computer=" + lab); code != http.StatusNotFound {
 		t.Fatal("the lab, not in their units:", code)
 	}
-	if views() != 4 {
+	if views() != 5 {
 		t.Fatal("entries:", views())
 	}
 	// The entry names whose and the period, never the statistics; the company's page lists it
