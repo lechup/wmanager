@@ -136,7 +136,7 @@ func TestStatisticsSums(t *testing.T) {
 		!strings.Contains(owner.last, `<td class="muted">Others</td><td>0:50`) || strings.Contains(owner.last, "Secret page") ||
 		!strings.Contains(owner.last, "<td>HP</td><td>5</td><td>15</td>") || !strings.Contains(owner.last, "<td>10</td>") ||
 		!strings.Contains(owner.last, "<td>5.0</td>") || !strings.Contains(owner.last, "<td>2</td><td>3</td><td>1</td><td>0:10</td><td>0:00</td><td>0:01</td>") ||
-		!strings.Contains(owner.last, "naming everyone in the sum") || !strings.Contains(owner.last, `<rect x="200" y="0" width="16" height="60"`) {
+		!strings.Contains(owner.last, "naming everyone in its days of the last 90 days") || !strings.Contains(owner.last, `<rect x="200" y="0" width="16" height="60"`) {
 		t.Fatalf("the office: %d %.8000s", code, owner.last)
 	}
 	// One entry naming all five

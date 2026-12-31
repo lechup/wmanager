@@ -28,17 +28,18 @@ type Kind string
 
 // The kinds.
 const (
-	Runs        Kind = "runs"        // the job and action runs, with their output and files
-	Loki        Kind = "loki"        // the computers' logs in the kit's Loki
-	Events      Kind = "events"      // the security events, their drops and gaps
-	Inventory   Kind = "inventory"   // the inventory's history (its changes)
-	Alerts      Kind = "alerts"      // the alerts once ended
-	Addresses   Kind = "addresses"   // a lost computer's addresses after its found
-	Reports     Kind = "reports"     // the monthly compliance reports
-	Diagnostics Kind = "diagnostics" // the diagnostics bundles (the files of the actions' runs)
-	Leavers     Kind = "leavers"     // the employees who left, after leaving, once no account of theirs is made
-	Devices     Kind = "devices"     // a network's devices after last seen, and its random addresses' daily counts (v1.4)
-	Checks      Kind = "checks"      // the checks of a network's watched devices (v1.4)
+	Runs         Kind = "runs"          // the job and action runs, with their output and files
+	Loki         Kind = "loki"          // the computers' logs in the kit's Loki
+	Events       Kind = "events"        // the security events, their drops and gaps
+	Inventory    Kind = "inventory"     // the inventory's history (its changes)
+	Alerts       Kind = "alerts"        // the alerts once ended
+	Addresses    Kind = "addresses"     // a lost computer's addresses after its found
+	Reports      Kind = "reports"       // the monthly compliance reports
+	Diagnostics  Kind = "diagnostics"   // the diagnostics bundles (the files of the actions' runs)
+	Leavers      Kind = "leavers"       // the employees who left, after leaving, once no account of theirs is made
+	Devices      Kind = "devices"       // a network's devices after last seen, and its random addresses' daily counts (v1.4)
+	Checks       Kind = "checks"        // the checks of a network's watched devices (v1.4)
+	ActivitySums Kind = "activity_sums" // a unit's and a site's sums kept past the people's days (v1.5, part 44c-4b-2)
 )
 
 // Rule is a kind's default period and the owner's least and most by default, in days (Loki's default and most: the
@@ -61,6 +62,7 @@ var Kinds = []Rule{
 	{Leavers, 365, 30, 3650},
 	{Devices, 90, 30, 730},
 	{Checks, 30, 7, 365},
+	{ActivitySums, 730, 90, 1825},
 }
 
 // The bounds.

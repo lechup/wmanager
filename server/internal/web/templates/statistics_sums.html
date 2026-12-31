@@ -9,9 +9,12 @@
   <label>{{t "stats.to"}} <input type="date" name="to" value="{{.Period.To}}" min="{{.Oldest}}" required></label>
   <button>{{t "events.show"}}</button>
 </form>
-{{if .People}}
-<p class="muted">{{t "stats.sumsaudit"}}</p>
-<p>{{t "stats.sumpeople" .People .Computers .Days}}</p>
+{{if or .People .Kept.Dates}}
+{{if .People}}<p class="muted">{{t "stats.sumsaudit"}}</p>
+<p>{{t "stats.sumpeople" .People .Computers .Days}}</p>{{end}}
+{{if .Kept.Dates}}<p>{{t "stats.sumkept" .SumPeople .Kept.Dates .Kept.MostPeople .Kept.Days}}</p>{{end}}
+{{end}}{{if .Kept.Hidden}}<p class="muted">{{t "stats.sumkepthidden" .Kept.Hidden}}</p>{{end}}
+{{if or .People .Kept.Dates}}
 <p>{{t "stats.activetotal" (hm .ActiveMs)}}{{if .NotGatheredMs}} · {{t "stats.notgathered" (hm .NotGatheredMs)}}{{end}}</p>
 <figure><svg class="bars" width="{{.HoursWidth}}" height="60" viewBox="0 0 {{.HoursWidth}} 60" role="img" aria-label="{{t "stats.hours"}}">{{range .Hours}}{{if .H}}<rect x="{{.X}}" y="{{.Y}}" width="16" height="{{.H}}" fill="currentColor"><title>{{.Title}}</title></rect>{{end}}{{end}}</svg>
 <figcaption class="muted">{{t "stats.hours"}}</figcaption></figure>

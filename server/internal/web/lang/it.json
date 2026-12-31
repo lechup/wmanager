@@ -2130,5 +2130,8 @@
  "stats.sumslist": "Le unità e le sedi di cui può vedere le statistiche di ogni computer, con i loro computer come sono ora.",
  "stats.sumsintro": "I giorni che le persone hanno trascorso sui suoi %d computer (come sono ora) nel periodo, sommati senza nomi; ogni elenco sommato dalle 20 voci maggiori del giorno di ogni persona.",
  "stats.sumpeople": "Persone: %d · computer con giorni: %d · giorni: %d",
- "stats.sumsaudit": "Questa vista è una voce nel registro di audit dell'azienda che nomina ogni persona della somma (per i loro identificativi): chi l'ha aperta, quando, per quale periodo."
+ "stats.sumsaudit": "Questa vista è una voce nel registro di audit dell'azienda che nomina ogni persona dei suoi giorni degli ultimi 90 giorni (per i loro identificativi): chi l'ha aperta, quando, per quale periodo.",
+ "stats.sumkept": "Date precedenti dalle somme conservate (ciascuna di almeno %d persone, con i computer di allora e senza nomi): %d · al massimo %d persone al giorno · giorni: %d",
+ "retention.k.activity_sums": "Le somme delle statistiche di unità e sedi conservate dopo i 90 giorni delle giornate delle persone (ogni giorno di almeno 5 persone, senza nomi)",
+ "stats.sumkepthidden": "Date precedenti conservate non mostrate, poiché un computer da cui sono state sommate ora non è suo: %d."
 }

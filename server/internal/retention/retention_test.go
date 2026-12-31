@@ -92,7 +92,7 @@ func TestPeriods(t *testing.T) {
 	}
 	want := map[retention.Kind]int{retention.Runs: 365, retention.Loki: 90, retention.Events: 365, retention.Inventory: 730,
 		retention.Alerts: 90, retention.Addresses: 90, retention.Reports: 730, retention.Diagnostics: 14, retention.Leavers: 365,
-		retention.Devices: 90, retention.Checks: 30}
+		retention.Devices: 90, retention.Checks: 30, retention.ActivitySums: 730}
 	if len(set.Periods) != len(want) || set.Periods[1].Kind != retention.Loki || set.BillingYears != 5 || set.OwnLoki || set.RanAt != nil {
 		t.Fatalf("the defaults: %+v", set)
 	}

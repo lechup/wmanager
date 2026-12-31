@@ -2130,5 +2130,8 @@
  "stats.sumslist": "De eenheden en locaties van wier elke computer u de statistieken mag zien, met hun computers zoals ze nu zijn.",
  "stats.sumsintro": "De dagen die personen in de periode op de %d computers (zoals ze nu zijn) doorbrachten, opgeteld zonder namen; elke lijst opgeteld uit de 20 grootste posten van de dag van elke persoon.",
  "stats.sumpeople": "Personen: %d · computers met dagen: %d · dagen: %d",
- "stats.sumsaudit": "Deze weergave is een vermelding in het auditlogboek van het bedrijf die iedereen in de som noemt (op hun id's): wie hem opende, wanneer, voor welke periode."
+ "stats.sumsaudit": "Deze weergave is een vermelding in het auditlogboek van het bedrijf die iedereen in de dagen van de laatste 90 dagen noemt (op hun id's): wie hem opende, wanneer, voor welke periode.",
+ "stats.sumkept": "Eerdere datums uit de bewaarde sommen (elk van minstens %d personen, met de computers van toen en zonder namen): %d · hoogstens %d personen per dag · dagen: %d",
+ "retention.k.activity_sums": "De statistieksommen van eenheden en locaties, bewaard na de 90 dagen van de dagen van personen (elke dag van minstens 5 personen, zonder namen)",
+ "stats.sumkepthidden": "Eerdere bewaarde datums niet getoond, omdat een computer waaruit ze zijn opgeteld nu niet van u is: %d."
 }

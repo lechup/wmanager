@@ -19,6 +19,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // Again is how long after a company's deleting the next one is due: a day, less a little, as the Keeper looks every
@@ -34,6 +35,19 @@ type Keeper struct {
 	FilesDir string // the companies' files (WMANAGER_FILES_DIR; "": none), removed with a company
 	Client   *http.Client
 	Log      *slog.Logger
+	// State is a company's newest state (statements.NewestStateTx), whose groups are the units whose sums are kept
+	// past the people's days (nil: the sites' only)
+	State func(ctx context.Context, tx pgx.Tx, companyID string) (*verify.State, error)
+}
+
+// keepSums is whether a company's periods keep the sums past the days: theirs longer than the days (90 days).
+func keepSums(ps []Period) bool {
+	for _, p := range ps {
+		if p.Kind == ActivitySums {
+			return p.Days > activity.MaxPeriod
+		}
+	}
+	return false
 }
 
 // Deleted is what a company's deleting deleted, by what.
@@ -136,6 +150,29 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		} else if n > 0 {
 			deleted["company_events"] = n
 		}
+		// Each unit's and site's sum of each day of at least 5 people about to go (below), kept with no names (v1.5,
+		// part 44c-4b-2), unless their period keeps none past the days. In a savepoint: one failing is logged, the
+		// days deleted at their time even so (the people's days aren't kept past their 90 days for the sums)
+		if keepSums(ps) {
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			var state func() (*verify.State, error)
+			if k.State != nil {
+				state = func() (*verify.State, error) { return k.State(ctx, sp, companyID) }
+			}
+			if _, err := activity.Keep(ctx, sp, companyID, now, state); err != nil {
+				if err := sp.Rollback(ctx); err != nil {
+					return err
+				}
+				if k.Log != nil {
+					k.Log.Error("retention: keeping the units' and sites' sums of the days past the 90", "company", companyID, "err", err)
+				}
+			} else if err := sp.Commit(ctx); err != nil {
+				return err
+			}
+		}
 		var devicesCut, checksCut time.Time // (none deleted without the kind)
 		for _, p := range ps {
 			cut := Cut(now, p.Days)
@@ -187,6 +224,8 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 				devicesCut = cut // after the networks' work, below
 			case Checks:
 				checksCut = cut // after the networks' work, below
+			case ActivitySums:
+				err = del("activity_sums", `DELETE FROM activity_sums WHERE company_id = $1 AND day < $2::date`, cut.UTC().Format(time.DateOnly))
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", p.Kind, err)

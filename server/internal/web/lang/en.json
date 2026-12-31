@@ -2130,5 +2130,8 @@
  "stats.sumslist": "The units and sites whose every computer you may see the statistics on, with their computers as they are now.",
  "stats.sumsintro": "The days people spent on its %d computers (as they are now) in the period, summed with no names; each list summed from each person's day's 20 most.",
  "stats.sumpeople": "People: %d · computers with days: %d · days: %d",
- "stats.sumsaudit": "This view is an entry in the company's audit log naming everyone in the sum (by their ids): who opened it, when, for which period."
+ "stats.sumsaudit": "This view is an entry in the company's audit log naming everyone in its days of the last 90 days (by their ids): who opened it, when, for which period.",
+ "stats.sumkept": "Earlier dates from the sums kept (each of at least %d people, with its computers as they were then and no names): %d · at most %d people a day · days: %d",
+ "retention.k.activity_sums": "A unit's and a site's statistics sums kept past the 90 days of the people's days (each day of at least 5 people, with no names)",
+ "stats.sumkepthidden": "Earlier dates kept not shown, a computer they were summed of not yours now: %d."
 }

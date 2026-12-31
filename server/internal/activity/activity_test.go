@@ -205,7 +205,11 @@ func TestTake(t *testing.T) {
 	if prune(time.Date(2027, 5, 30, 23, 0, 0, 0, time.UTC)) != 0 || count() != 2 {
 		t.Fatal("pruned before its 90 days")
 	}
-	if n := prune(time.Date(2027, 5, 31, 0, 0, 0, 0, time.UTC)); n != 2 || count() != 0 {
+	// An hour after the date turned (PruneMargin: a day taken a moment before the turn goes with it)
+	if prune(time.Date(2027, 5, 31, 0, 59, 0, 0, time.UTC)) != 0 || count() != 2 {
+		t.Fatal("pruned within the margin")
+	}
+	if n := prune(time.Date(2027, 5, 31, 1, 0, 0, 0, time.UTC)); n != 2 || count() != 0 {
 		t.Fatal("not pruned after its 90 days:", n)
 	}
 }
