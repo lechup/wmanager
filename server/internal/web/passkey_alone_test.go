@@ -54,7 +54,10 @@ func TestEmployeePasskey(t *testing.T) {
 		}
 		return s
 	}
-	count := func(sql string, args ...any) string { t.Helper(); return str(`SELECT count(*)::text FROM (`+sql+`) x`, args...) }
+	count := func(sql string, args ...any) string {
+		t.Helper()
+		return str(`SELECT count(*)::text FROM (`+sql+`) x`, args...)
+	}
 	logged := func(chain, action, like string) string {
 		t.Helper()
 		return count(`SELECT 1 FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE $2 AND convert_from(entry, 'UTF8') LIKE $3`,
