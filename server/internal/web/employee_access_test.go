@@ -137,6 +137,15 @@ func TestEmployeeInvitation(t *testing.T) {
 	if c := out.c.Jar.Cookies(u); len(c) != 1 || c[0].Name != inviteCookie || c[0].Value != m[1] {
 		t.Fatalf("the cookie: %v", c)
 	}
+	// Another account signed in on that browser: not led to it, the cookie kept for the right one
+	other.c.Jar.SetCookies(u, out.c.Jar.Cookies(u))
+	if other.get("/"); strings.Contains(other.last, "You were invited") {
+		t.Fatalf("another account led to it: %.3000s", other.last)
+	}
+	other.get(link)
+	if !hasCookie(other.c.Jar.Cookies(u), inviteCookie) {
+		t.Fatal("the cookie cleared for another account")
+	}
 	jan.c.Jar.SetCookies(u, out.c.Jar.Cookies(u))
 	jan.get("/")
 	if !strings.Contains(jan.last, "You were invited to see your own statistics of use in Acme.") || !strings.Contains(jan.last, `href="`+link+`"`) {
@@ -152,10 +161,8 @@ func TestEmployeeInvitation(t *testing.T) {
 	}
 	// Jan: taken, bound, their page; once only
 	jan.get(link)
-	for _, c := range jan.c.Jar.Cookies(u) {
-		if c.Name == inviteCookie {
-			t.Fatalf("the cookie stays, signed in: %v", c)
-		}
+	if hasCookie(jan.c.Jar.Cookies(u), inviteCookie) {
+		t.Fatal("the cookie stays, signed in as its account")
 	}
 	if code, _ := jan.post(link, nil); code != http.StatusOK || !strings.Contains(jan.last, "Your statistics of use: Jan Kowalski") ||
 		!strings.Contains(jan.last, "<td>"+today+"</td><td>DESK-07</td>") || !strings.Contains(jan.last, "Active in the period: 2:00") ||
@@ -169,6 +176,9 @@ func TestEmployeeInvitation(t *testing.T) {
 	}
 	if code, _ := jan.post(link, nil); code != http.StatusNotFound {
 		t.Fatal("taken twice:", code)
+	}
+	if n := count(`SELECT count(*) FROM audit_log WHERE company_id = $1 AND convert_from(entry, 'UTF8') LIKE '%"employee.%' AND convert_from(entry, 'UTF8') LIKE '%example.com%'`, acme); n != 0 {
+		t.Fatal("an employee's e-mail in the company's log:", n)
 	}
 	// The computer chosen: a removed one's, by its id; one not theirs not found
 	if code, _ := jan.get("/c/" + acme + "/statistics/me?from=" + yesterday + "&to=" + today + "&computer=" + gone); code != http.StatusOK ||
@@ -225,7 +235,13 @@ func TestEmployeeInvitation(t *testing.T) {
 	if code, _ := jan.get(piotrLink); code != http.StatusNotFound {
 		t.Fatal("expired:", code)
 	}
+	// The company's invitations past their time go at its next invitation
+	exec(`INSERT INTO employee_invitations (employee_id, company_id, token_hash, email, expires_at, created_at) VALUES ($1, $2, $3, 'ewa@example.com', $4, $4)`,
+		ewaID, acme, make([]byte, 32), e.clock.now().Add(-time.Hour))
 	owner.post("/c/"+acme+"/employee/"+piotrID+"/invite", nil)
+	if count(`SELECT count(*) FROM employee_invitations WHERE employee_id = $1`, ewaID) != 0 {
+		t.Fatal("an invitation past its time kept")
+	}
 	m = inviteRe.FindStringSubmatch(mail.sent[len(mail.sent)-1])
 	exec(`UPDATE employees SET email = 'piotr@example.com' WHERE id = $1`, piotrID)
 	if code, _ := jan.get("/invite/" + m[1]); code != http.StatusNotFound {
@@ -268,6 +284,12 @@ func TestEmployeeInvitation(t *testing.T) {
 	if count(`SELECT count(*) FROM audit_log WHERE company_id = $1 AND convert_from(entry, 'UTF8') LIKE '%"employee.bind"%' AND convert_from(entry, 'UTF8') LIKE '%"replaced"%'`, acme) != 1 {
 		t.Fatal("no entry naming the account replaced")
 	}
+	// A company that requires SSO opens to a bound account as to a member: through its connection only
+	exec(`UPDATE companies SET sso_required = true WHERE id = $1`, acme)
+	if code, _ := other.get("/c/" + acme + "/statistics/me"); code != http.StatusForbidden {
+		t.Fatal("SSO required, a password's session:", code)
+	}
+	exec(`UPDATE companies SET sso_required = false WHERE id = $1`, acme)
 	// Their leaving date: lost (the page, the home page, the reading, an invitation waiting), no new invitation
 	owner.post(form+"/invite", nil)
 	m = inviteRe.FindStringSubmatch(mail.sent[len(mail.sent)-1])
@@ -290,10 +312,83 @@ func TestEmployeeInvitation(t *testing.T) {
 	if code, _ := owner.post(form+"/invite", nil); code != http.StatusBadRequest {
 		t.Fatal("a leaver invited:", code)
 	}
+	if count(`SELECT count(*) FROM employee_accounts WHERE employee_id = $1`, janID) != 0 || count(`SELECT count(*) FROM employee_invitations WHERE employee_id = $1`, janID) != 0 {
+		t.Fatal("a leaver's binding or invitation kept")
+	}
+	exec(`UPDATE employees SET left_on = NULL WHERE id = $1`, janID)
+	if code, _ := other.get("/c/" + acme + "/statistics/me"); code != http.StatusNotFound {
+		t.Fatal("the leaving date cleared, seen again:", code)
+	}
+	// Taken on again, a new entry of the list: the same account bound to it
+	var again string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'Jan Kowalski', 'person@example.com', now()) RETURNING id::text`, acme).Scan(&again)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE employees SET left_on = $2::date WHERE id = $1`, janID, today)
+	owner.post("/c/"+acme+"/employee/"+again+"/invite", nil)
+	m = inviteRe.FindStringSubmatch(mail.sent[len(mail.sent)-1])
+	other.get("/invite/" + m[1])
+	if code, _ := other.post("/invite/"+m[1], nil); code != http.StatusOK {
+		t.Fatalf("taken on again: %d %.3000s", code, other.last)
+	}
+	// An account that is no member of the company, bound to an employee of it (Jan's, to Piotr)
+	var janAccount string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id::text FROM accounts WHERE email = 'jan@example.com'`).Scan(&janAccount)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE employees SET email = 'jan@example.com' WHERE id = $1`, piotrID)
+	owner.post("/c/"+acme+"/employee/"+piotrID+"/invite", nil)
+	m = inviteRe.FindStringSubmatch(mail.sent[len(mail.sent)-1])
+	jan.get("/invite/" + m[1])
+	if code, _ := jan.post("/invite/"+m[1], nil); code != http.StatusOK || !strings.Contains(jan.last, "Your statistics of use: Piotr Zieliński") {
+		t.Fatalf("a non-member bound: %d", code)
+	}
+	// A company that requires SSO opens to it as to a member: not from a password's session
+	exec(`UPDATE companies SET sso_required = true WHERE id = $1`, acme)
+	if code, _ := jan.get("/c/" + acme + "/statistics/me"); code != http.StatusForbidden {
+		t.Fatal("SSO required, a non-member's password session:", code)
+	}
+	exec(`UPDATE companies SET sso_required = false WHERE id = $1`, acme)
+	// A company closed: opens to its bound employees no more, member or not, nor its invitations
+	exec(`UPDATE employees SET email = 'ewa@example.com' WHERE id = $1`, ewaID)
+	owner.post("/c/"+acme+"/employee/"+ewaID+"/invite", nil)
+	m = inviteRe.FindStringSubmatch(mail.sent[len(mail.sent)-1])
+	exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date, closed_at = now() WHERE id = $1`, acme)
+	for _, b := range []*browser{other, jan} {
+		if code, _ := b.get("/c/" + acme + "/statistics/me"); code != http.StatusGone {
+			t.Fatal("a closed company's own page:", code)
+		}
+		if b.get("/"); strings.Contains(b.last, "/statistics/me") {
+			t.Fatal("a closed company on the home page")
+		}
+	}
+	if code, _ := other.get("/invite/" + m[1]); code != http.StatusNotFound {
+		t.Fatal("a closed company's invitation:", code)
+	}
+	if _, err := activity.ViewOwn(ctx, e.panel.Store, personAccount, acme, strings.ReplaceAll(again, "-", ""), activity.Period{From: today, To: today}); err != activity.ErrNoDays {
+		t.Fatal("a closed company's own read:", err)
+	}
+	if _, _, _, err := records.BoundEmployee(ctx, e.panel.Store, janAccount, acme); !errors.Is(err, records.ErrNotFound) {
+		t.Fatal("bound in a closed company:", err)
+	}
 	// The link's token never in the log
 	if redact("/invite/"+m[1]) != "/invite/…" {
 		t.Fatal("not redacted")
 	}
+}
+
+// hasCookie says whether a cookie of the name is among them.
+func hasCookie(cs []*http.Cookie, name string) bool {
+	for _, c := range cs {
+		if c.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // failingMail is a server's e-mail that sends nothing.

@@ -988,7 +988,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request, ses auth.Session) 
 	}
 	// An invitation opened while signed out, led back to (v1.5, part 44d)
 	if c, err := r.Cookie(inviteCookie); err == nil && c.Value != "" {
-		if i, err := records.InvitationOf(r.Context(), s.Store, c.Value, s.Auth.Now()); err == nil {
+		if i, err := records.InvitationOf(r.Context(), s.Store, c.Value, s.Auth.Now()); err == nil && i.Email == ses.Email {
 			p.Invitation, p.InviteToken = &i, c.Value
 		}
 	}

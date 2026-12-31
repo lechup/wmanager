@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -19,7 +20,9 @@ import (
 // 2026-12-31): an administrator invites an employee by their e-mail on the list, a link valid InvitationValid and
 // once (only its hash kept, a new one replacing it); the account of that e-mail, signed in, takes it, the employee
 // then bound to it (in place of an account bound before); the bound account sees the employee's statistics while
-// they are on the list and haven't left (their leaving date set, the binding stays but opens nothing).
+// they are on the list and haven't left (their leaving date set, the database removes the binding and an invitation
+// waiting: migration 00083's trigger), in a company not closed. The company's audit log names the employee and the
+// accounts by their ids, never the e-mail (the log is every member's, the list the administrators').
 
 // InvitationValid is how long an employee's invitation works.
 const InvitationValid = 7 * 24 * time.Hour
@@ -71,6 +74,10 @@ func InviteEmployee(ctx context.Context, s *store.Store, accountID, companyID, e
 		if err := by.check(ctx, tx, companyID, true); err != nil {
 			return err
 		}
+		// The company's invitations past their time go (each holds an e-mail of the list)
+		if _, err := tx.Exec(ctx, `DELETE FROM employee_invitations WHERE company_id = $1 AND expires_at <= $2`, companyID, now); err != nil {
+			return err
+		}
 		var left bool
 		if err := tx.QueryRow(ctx, `SELECT lower(trim(email)), left_on IS NOT NULL FROM employees WHERE company_id = $1 AND id = $2 FOR UPDATE`,
 			companyID, employeeID).Scan(&email, &left); errors.Is(err, pgx.ErrNoRows) {
@@ -88,8 +95,7 @@ func InviteEmployee(ctx context.Context, s *store.Store, accountID, companyID, e
 			employeeID, companyID, invitationHash(token), email, now.Add(InvitationValid), now); err != nil {
 			return err
 		}
-		return by.entry(ctx, tx, companyID, "employee.invite", map[string]any{"employee": employeeID, "email": email,
-			"expires": now.Add(InvitationValid).UTC()})
+		return by.entry(ctx, tx, companyID, "employee.invite", map[string]any{"employee": employeeID, "expires": now.Add(InvitationValid).UTC()})
 	})
 	if err != nil {
 		return "", "", err
@@ -104,9 +110,9 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 	             EXISTS (SELECT 1 FROM accounts a WHERE a.email = i.email AND NOT a.disabled)
 	      FROM employee_invitations i JOIN employees e ON e.id = i.employee_id AND e.company_id = i.company_id
 	        JOIN companies c ON c.id = i.company_id
-	      WHERE i.token_hash = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email AND e.left_on IS NULL`
+	      WHERE i.token_hash = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email AND e.left_on IS NULL AND c.closed_at IS NULL`
 	if lock {
-		q += ` FOR UPDATE OF i, e`
+		q += ` FOR UPDATE OF i`
 	}
 	err := tx.QueryRow(ctx, q, invitationHash(token), now).Scan(&i.CompanyID, &i.Company, &i.EmployeeID, &i.Email, &i.Expires, &i.HasAccount)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -132,6 +138,11 @@ func InvitationOf(ctx context.Context, s *store.Store, token string, now time.Ti
 func TakeInvitation(ctx context.Context, s *store.Store, token, accountID string, now time.Time) (Invitation, error) {
 	var i Invitation
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// The employee first, then the invitation: as an invitation made and an employee removed lock them
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM employees e JOIN employee_invitations i ON i.employee_id = e.id WHERE i.token_hash = $1 FOR UPDATE OF e`,
+			invitationHash(token)); err != nil {
+			return err
+		}
 		var err error
 		if i, err = invitation(ctx, tx, token, now, true); err != nil {
 			return err
@@ -161,12 +172,16 @@ func TakeInvitation(ctx context.Context, s *store.Store, token, accountID string
 		if _, err := tx.Exec(ctx, `INSERT INTO employee_accounts (employee_id, company_id, account_id, bound_at) VALUES ($1, $2, $3, $4)
 		                           ON CONFLICT (employee_id) DO UPDATE SET account_id = EXCLUDED.account_id, bound_at = EXCLUDED.bound_at`,
 			i.EmployeeID, i.CompanyID, accountID, now); err != nil {
+			var pe *pgconn.PgError
+			if errors.As(err, &pe) && pe.Code == "23505" { // another employee's invitation taken by it at once
+				return ErrBoundOther
+			}
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM employee_invitations WHERE employee_id = $1`, i.EmployeeID); err != nil {
 			return err
 		}
-		d := map[string]any{"employee": i.EmployeeID, "email": email}
+		d := map[string]any{"employee": i.EmployeeID}
 		if replaced != "" {
 			d["replaced"] = replaced
 		}
@@ -186,7 +201,7 @@ func BoundEmployee(ctx context.Context, s *store.Store, accountID, companyID str
 		err := tx.QueryRow(ctx, `SELECT replace(e.id::text, '-', ''), e.name, c.name FROM employee_accounts b
 		                         JOIN employees e ON e.id = b.employee_id AND e.company_id = b.company_id
 		                         JOIN companies c ON c.id = b.company_id
-		                         WHERE b.company_id = $1 AND b.account_id = $2 AND e.left_on IS NULL`, companyID, accountID).Scan(&id, &name, &company)
+		                         WHERE b.company_id = $1 AND b.account_id = $2 AND e.left_on IS NULL AND c.closed_at IS NULL`, companyID, accountID).Scan(&id, &name, &company)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -207,7 +222,7 @@ func BoundCompanies(ctx context.Context, s *store.Store, accountID string) ([]Bo
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT c.id::text, c.name FROM employee_accounts b JOIN employees e ON e.id = b.employee_id AND e.company_id = b.company_id
 		                            JOIN companies c ON c.id = b.company_id
-		                            WHERE b.account_id = $1 AND e.left_on IS NULL ORDER BY c.name, c.id`, accountID)
+		                            WHERE b.account_id = $1 AND e.left_on IS NULL AND c.closed_at IS NULL ORDER BY c.name, c.id`, accountID)
 		if err != nil {
 			return err
 		}

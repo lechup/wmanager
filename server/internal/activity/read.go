@@ -178,7 +178,8 @@ func read(ctx context.Context, s *store.Store, accountID, companyID, employeeID 
 		                                                               AND ($3::text[] IS NULL OR d.computer_id = ANY($3)))
 		                            FROM employees e WHERE e.id = $1::uuid AND e.company_id = $2
 		                              AND (NOT $4 OR e.left_on IS NULL AND EXISTS (SELECT 1 FROM employee_accounts b
-		                                   WHERE b.employee_id = e.id AND b.company_id = e.company_id AND b.account_id::text = $5))`, employeeID, companyID, computers, own, accountID).Scan(&v.Name, &v.EmployeeID, &held); err != nil {
+		                                   WHERE b.employee_id = e.id AND b.company_id = e.company_id AND b.account_id::text = $5)
+		                                AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.id = e.company_id AND c.closed_at IS NOT NULL))`, employeeID, companyID, computers, own, accountID).Scan(&v.Name, &v.EmployeeID, &held); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoDays
 			}

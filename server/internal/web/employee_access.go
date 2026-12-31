@@ -118,7 +118,9 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request) {
 	ses, serr := s.Auth.Lookup(r.Context(), token(r))
 	if serr == nil && ses.Full {
 		p.SignedIn = ses.Email
-		http.SetCookie(w, &http.Cookie{Name: inviteCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		if p.Invitation != nil && p.Invitation.Email == ses.Email { // its account here: the home page has no more to lead back to
+			http.SetCookie(w, &http.Cookie{Name: inviteCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		}
 		s.render(w, r, status, "invite", &ses, Page{Data: p})
 		return
 	}

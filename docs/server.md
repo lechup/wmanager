@@ -737,7 +737,12 @@ from an employee's form, and from a computer's page:
   opened from an e-mail). The account then sees, from its home page, the employee's own page and export: all their
   days on the company's computers, the removed ones' too, and nothing else of the company (its pages not found unless
   it is a member too). Lost on the employee's leaving date (decided 2026-12-31: the administrator exports for them
-  then), or when they are removed from the list; their form says which account sees them and an invitation waiting.
+  then; the database removes the binding and an invitation waiting however the date is set, and the date cleared
+  again a new invitation is needed), when they are removed from the list, or when the company closes; and with the
+  account, when the server deletes it (an account left a member of no company when one is deleted, an SSO account
+  left with no role). A company that requires SSO opens to the bound account as to a member, through its connection
+  only ([SSO required](signin.md#what-a-session-opens-sso-required)). Their form says which account sees them and an
+  invitation waiting; the e-mail is in the language the administrator's panel is in.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
@@ -778,8 +783,8 @@ from an employee's form, and from a computer's page:
   or a site's sums one naming everyone in them, none for no one. The list of people and computers is none. The log
   being every member's to read, it shows who looked, never the statistics, nor the person's name. The employee's own
   page and export are such entries too, `own` true, the binding checked in the same transaction; an invitation is
-  `employee.invite` (the e-mail, its expiry), its taking `employee.bind` (the account, by its e-mail, and the one it
-  replaced).
+  `employee.invite` (the employee, its expiry), its taking `employee.bind` (the account, as the entry's actor, and the
+  one it replaced), by their ids: never the e-mail, the list being the administrators' only.
 
 ```mermaid
 sequenceDiagram
