@@ -1786,6 +1786,44 @@ stateDiagram-v2
     Closing --> Started: still signed in 3 min later (counted not gathered)
 ```
 
+### The days to the server
+
+```
+POST /api/agent/v1/activity   {"rev": 1735689600000, "day": {"date": "2027-03-01", "employee": "<32 hex>",
+                                 "active_ms": 25200000, "hours_ms": [0, ..., 3600000, ...], "programs": [...],
+                                 "titles": [...], "started": [...], "prints": [...], "network": [...], ...}}
+                              → {"kept": true}
+```
+
+v1.5, part 44c-1 ([How it reaches the server](v1.5.md#how-it-reaches-the-server)): a computer gives each day it
+summed, one a call: a person's (`employee` their id on the company's list) with its sums as kept on the computer
+(their marks left out), or the computer's own (`employee` empty) with its `power` only. `rev` is when the computer
+made the call (Unix milliseconds): a day changed since it was given (a late source's) is given again whole, and the
+server keeps the one made last, whatever the order they reach it in (a `rev` more than a day after the server's
+time refused). The limits are `agentproto`'s: the agent's own (500 programs, page titles, programs started and
+network's programs, 100 printers, 4 batteries), a path of 1,040 characters, a name, title or printer of 200, no
+control character. A day is fitted to them, by the agent before it gives one and by the server as it takes one
+(`NormalActivityDay`): each text without its control characters, cut to its length; an item whose counts are out of
+their bounds, or that names nothing, left out; a list past its most cut; so an odd program doesn't cost the day. A
+member the call doesn't know is left out, not refused (a newer agent's day kept by an older server). A body is 8 MB
+at most, 2 calls at once on the server. 400 is a day the server will never take (its date, its employee, its own
+times out of their bounds: the computer drops it); 429 one to give again later (the computer past 300 days kept in
+the hour); 200 with `kept` false one it has a later of, one older than it keeps (90 days), an employee's not on the
+company's list, or one past 200 people on the computer that date. The agent gives its days from part 44c-2.
+
+```mermaid
+sequenceDiagram
+  participant C as The computer
+  participant S as wmanager-server
+  C->>S: the day of 1 March, rev 1 (summed after its end)
+  S->>S: kept
+  C->>C: a late source (SRUM's last hours) changes the day
+  C->>S: the day of 1 March again, whole, rev 2
+  S->>S: kept in place of rev 1
+  C-->>S: rev 1 given again late (its answer lost)
+  S->>C: kept false: the one made later stays
+```
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the

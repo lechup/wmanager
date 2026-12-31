@@ -664,6 +664,28 @@ stay after a company's removal, with its name; the computers' names as long as t
 with the company. A run counts by how it ended: on the computer, or stopped on the server before
 it started.
 
+## Statistics of the computers' use
+
+v1.5, requirement 44 ([On the server](v1.5.md#on-the-server)), part 44c-1. Each computer gives each person's day on
+it, summed there, and its own day (its power), one a call (`POST /api/agent/v1/activity`, [The days to the
+server](agent.md#the-days-to-the-server)); the server keeps, of each, the one the computer made last (`rev`):
+
+- **Its tables:** `activity_days`, a person's day on a computer (the company, the computer's id, the employee, the
+  day, the active time, its hours, the time not gathered, and the other sums in one JSON object: the programs in the
+  foreground, the browsers' page titles, the programs started, the prints per printer, the network per program);
+  `activity_power`, a computer's day (its sleeps, hibernations, time on the mains and on battery, its batteries).
+- **Whose:** a day of an employee not on the computer's company's list (or no longer, or another company's) is not
+  kept; an employee deleted from the list takes their days along. The computer's id has no reference, as the
+  security events': the days outlive its removal until their 90 days. The company is in the keys: a computer
+  enrolled again in another company (its key the same) adds to that company's days, never moves the first one's.
+- **A computer's bounds:** 300 days kept an hour (each new or in place of one; past them, 429: to give again later),
+  200 people's a date; each day fitted to the limits ([The days to the server](agent.md#the-days-to-the-server)).
+- **90 days:** deleted 90 days after their day, once a day for each company with its retention
+  ([Retention](#retention)); a day older than that isn't taken.
+- **Read by the server only:** the tables have no member's policy; the panel's pages (part 44c-3) read them through
+  the server's own role after its check of the right "statistics". Neither the API's tokens nor the event receivers
+  get them.
+
 ## Retention
 
 v1.3, requirements 26a and 26b ([v1.3](v1.3.md#26-retention-of-logs-and-output), decided 2026-12-09). Each kind of a company's
@@ -684,6 +706,9 @@ default follows the default. In days:
 | employees who left, after leaving, once no account of theirs is made on a computer (with their lines in a record's "Who had it") | 365 | 30, 3650 |
 | a network's devices, after they were last seen, and its days' counts of random addresses (v1.4) | 90 | 30, 730 |
 | the checks of a network's watched devices, its link's measurements, the addresses it was seen from, the minutes its computers reached the server (31 days at most) and the outages they told (v1.4) | 30 | 7, 365 |
+
+Not a company's choice: the statistics of the computers' use (v1.5), the people's days and the computers' own,
+are deleted 90 days after their day ([Statistics of the computers' use](#statistics-of-the-computers-use)).
 
 Once a day for each company (the server looks every hour; a company is done by one server at a time), the server
 deletes what is older; the company's page says when it last did, and what Loki answered. The billing's counts go after
