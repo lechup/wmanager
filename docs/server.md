@@ -716,7 +716,9 @@ employee's form, and from a computer's page:
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
   shown). The database sums them from each day's first 10 programs (each day's lists are kept the most first), in 15
-  seconds at most: a computer giving days of many programs makes its own page fail, never the server busy; and its own days of power (sleeps, hibernations, the time asleep, on the mains and on battery) and its
+  seconds at most: a computer giving days of many programs makes its own page fail, never the server busy. A
+  program's time shown is so at least its own (a day it was past the first 10 is in the others), the programs and
+  the others together the active time; and its own days of power (sleeps, hibernations, the time asleep, on the mains and on battery) and its
   batteries as the newest day in the period gives them (their wear: the share of the design's capacity no longer
   held), which are no person's. A person's name leads to their page for that computer, a day's computer on a
   person's page to the computer's.
