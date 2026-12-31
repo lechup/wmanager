@@ -48,6 +48,9 @@ type Activity struct {
 	powerAt     time.Time       // the battery report's last read
 	powerFails  int             // the battery report's reads failed in a row
 	powerAfter  int             // and those after a period's end
+	networkBusy bool            // SRUM's network being read (startNetwork)
+	networkDone chan srumRead   // its read, counted in the loop
+	ctx         context.Context // Run's
 	today       string
 	kick        chan struct{}
 	mu          sync.Mutex
@@ -95,6 +98,8 @@ func (a *Activity) Run(ctx context.Context) error {
 		return err
 	}
 	a.store = activity.Store{Dir: a.Dir}
+	a.ctx, a.networkDone = ctx, make(chan srumRead, 1)
+	os.RemoveAll(filepath.Join(a.Dir, "srum")) // SRUM's copy of a read the service ended in
 	a.g = activity.NewGatherer(time.Local)
 	a.g.OnNotGathered = func(employee string, at time.Time, passed time.Duration) {
 		a.Log.Info("the activity: a stretch not gathered", "employee", employee, "to", at.Format(time.TimeOnly),
@@ -153,6 +158,8 @@ func (a *Activity) Run(ctx context.Context) error {
 			a.sources(time.Now())
 		case <-sourceCues:
 			a.sources(time.Now())
+		case r := <-a.networkDone:
+			a.countNetwork(r)
 		}
 	}
 }

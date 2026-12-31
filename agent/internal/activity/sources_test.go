@@ -1,6 +1,8 @@
 package activity
 
 import (
+	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -589,6 +591,206 @@ func TestFastStartup(t *testing.T) {
 		boot("Someone-Else", EventBoot, "1")} {
 		if FastStartup(e) {
 			t.Errorf("%+v", e)
+		}
+	}
+}
+
+func TestSrumProgram(t *testing.T) {
+	devices := map[string]string{`\device\harddiskvolume3`: "C:", `\device\harddiskvolume4`: "D:"}
+	for in, want := range map[string]string{
+		`\device\harddiskvolume3\program files\mozilla firefox\firefox.exe`: `C:\program files\mozilla firefox\firefox.exe`,
+		`\Device\HarddiskVolume4\tools\x.exe`:                               `D:\tools\x.exe`,
+		`\device\harddiskvolume9\y.exe`:                                     `\device\harddiskvolume9\y.exe`, // no drive
+		`C:\Windows\explorer.exe`:                                           `C:\Windows\explorer.exe`,
+	} {
+		if got, ok := SrumProgram(in, devices); !ok || got != want {
+			t.Errorf("%s: %q %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"DoSvc", "wuauserv", "Microsoft.WindowsStore_8wekyb3d8bbwe", `\device\harddiskvolume3`, "", "C:"} {
+		if got, ok := SrumProgram(in, devices); ok {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	if got, _ := SrumProgram(`C:\`+strings.Repeat("a", 400), devices); len([]rune(got)) != MaxTitle {
+		t.Fatal(len(got))
+	}
+	if got, _ := SrumProgram(`\device\harddiskvolume3\`+strings.Repeat("a", 400), devices); len([]rune(got)) != MaxTitle || !strings.HasPrefix(got, `C:\a`) {
+		t.Fatal(len(got))
+	}
+}
+
+func TestOLEDate(t *testing.T) {
+	if got := OLEDate(46021.5); !got.Equal(time.Date(2025, 12, 30, 12, 0, 0, 0, time.UTC)) {
+		t.Fatal(got)
+	}
+	for _, d := range []float64{-1, 3e6, math.NaN()} {
+		if !OLEDate(d).IsZero() {
+			t.Error(d)
+		}
+	}
+}
+
+func TestNetworked(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	g := NewGatherer(loc)
+	h := func(n int) time.Time {
+		return time.Date(2027, 3, 1, 22, 0, 0, 0, time.UTC).Add(time.Duration(n) * time.Hour)
+	}
+	rows := []NetworkRow{
+		{At: h(0), Employee: "e1", Program: `C:\a.exe`, Sent: 10, Recv: 100}, // 23:00 at the computer: 1 March
+		{At: h(0), Employee: "e1", Program: `C:\b.exe`, Sent: 1, Recv: 2},
+		{At: h(1), Employee: "e1", Program: `C:\a.exe`, Sent: 5, Recv: 50}, // 00:00 at the computer: 2 March
+		{At: h(1), Employee: "e2", Program: `C:\a.exe`, Sent: 7, Recv: 70},
+		{At: h(1), Employee: "e2", Program: `C:\bad.exe`, Sent: -1, Recv: 5}, // not a count
+	}
+	g.Networked(rows)
+	// Read again, with the next hour's rows written since: only those counted
+	g.Networked(append(slices.Clone(rows), NetworkRow{At: h(2), Employee: "e1", Program: `C:\a.exe`, Sent: 1, Recv: 1}))
+	net := func(date, emp string) []NetworkUse {
+		for _, d := range g.Days(date) {
+			if d.Employee == emp {
+				return d.Network
+			}
+		}
+		return nil
+	}
+	if n := net("2027-03-01", "e1"); len(n) != 2 || n[0] != (NetworkUse{`C:\a.exe`, 10, 100}) || n[1] != (NetworkUse{`C:\b.exe`, 1, 2}) {
+		t.Fatalf("%+v", n)
+	}
+	if n := net("2027-03-02", "e1"); len(n) != 1 || n[0] != (NetworkUse{`C:\a.exe`, 6, 51}) {
+		t.Fatalf("%+v", n)
+	}
+	if n := net("2027-03-02", "e2"); len(n) != 1 || n[0] != (NetworkUse{`C:\a.exe`, 7, 70}) {
+		t.Fatalf("%+v", n)
+	}
+	// Kept and taken back: the marks with them, a read again counts nothing
+	k := NewGatherer(loc)
+	k.Restore(append(g.Days("2027-03-01"), g.Days("2027-03-02")...))
+	k.Networked(rows)
+	if d := k.Days("2027-03-02"); len(d) != 2 || d[0].Network[0] != (NetworkUse{`C:\a.exe`, 6, 51}) {
+		t.Fatalf("%+v", d)
+	}
+	// Beyond MaxPrograms: other
+	var many []NetworkRow
+	for i := range MaxPrograms + 3 {
+		many = append(many, NetworkRow{At: h(10), Employee: "e3", Program: fmt.Sprintf(`C:\p%d.exe`, i), Sent: 1, Recv: 2})
+	}
+	g.Networked(many)
+	for _, d := range g.Days("2027-03-02") {
+		if d.Employee == "e3" && (len(d.Network) != MaxPrograms || d.OtherNetwork != (NetworkUse{"", 3, 6})) {
+			t.Fatalf("%d %+v", len(d.Network), d.OtherNetwork)
+		}
+	}
+	r := NewGatherer(loc)
+	r.Restore(g.Days("2027-03-02"))
+	for _, d := range r.Days("2027-03-02") {
+		if d.Employee == "e3" && d.OtherNetwork != (NetworkUse{"", 3, 6}) {
+			t.Fatalf("%+v", d.OtherNetwork)
+		}
+	}
+}
+
+func TestNetworkDue(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	at := func(d, h int) time.Time { return time.Date(2027, 3, d, h, 0, 0, 0, loc) }
+	var s Sources
+	if s.NetworkDue(at(2, 12)) {
+		t.Fatal("no periods: due")
+	}
+	s.Periods = Periods{{From: at(1, 9)}}
+	// On: the target is the computer's midnight, from 04:00
+	if s.NetworkDue(at(1, 23)) || s.NetworkDue(at(2, 3)) || !s.NetworkDue(at(2, 4)) {
+		t.Fatal("on: the first read")
+	}
+	if got := s.NetworkTarget(at(2, 5)); !got.Equal(at(2, 0)) {
+		t.Fatal(got)
+	}
+	// Tries: NetworkRetry apart, at most NetworkTries toward a target, anew toward the next
+	s.NetworkTry(at(2, 4))
+	if s.NetworkDue(at(2, 4).Add(30*time.Minute)) || !s.NetworkDue(at(2, 5)) {
+		t.Fatal("the retry")
+	}
+	s.NetworkTry(at(2, 5))
+	s.NetworkTry(at(2, 6))
+	if s.NetworkTries != 3 || s.NetworkDue(at(2, 9)) || !s.NetworkDue(at(3, 4)) {
+		t.Fatal("the tries", s.NetworkTries)
+	}
+	s.NetworkTry(at(3, 4))
+	if s.NetworkTries != 1 || !s.NetworkFor.Equal(at(3, 0)) {
+		t.Fatal("anew", s.NetworkTries, s.NetworkFor)
+	}
+	// Decided up to the target: not due till the next midnight's 04:00
+	s.NetworkTo = at(3, 0).Add(time.Minute)
+	if s.NetworkDue(at(3, 5)) || s.NetworkDue(at(4, 3)) || !s.NetworkDue(at(4, 4)) {
+		t.Fatal("decided")
+	}
+	// Off: the target is the period's end, however long the computer was off after it
+	s.Periods.Turn(false, at(4, 18))
+	if got := s.NetworkTarget(at(7, 8)); !got.Equal(at(4, 18)) {
+		t.Fatal(got)
+	}
+	if s.NetworkDue(at(4, 19)) || !s.NetworkDue(at(7, 8)) {
+		t.Fatal("off: the end's rows")
+	}
+	s.NetworkTo = at(4, 18)
+	if s.NetworkDue(at(7, 8)) || s.NetworkDue(at(20, 8)) {
+		t.Fatal("off: decided")
+	}
+	// The floor: none before the periods
+	s = Sources{Periods: Periods{{From: at(5, 10)}}}
+	if !s.NetworkFloor().Equal(at(5, 10)) || s.NetworkDue(at(5, 12)) || !s.NetworkDue(at(6, 4)) {
+		t.Fatal("the floor", s.NetworkFloor())
+	}
+	s.NetworkTo = at(5, 23)
+	if !s.NetworkFloor().Equal(at(5, 23)) {
+		t.Fatal("the floor", s.NetworkFloor())
+	}
+}
+
+func TestNetworkCounts(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	at := func(d, h, m int) time.Time { return time.Date(2027, 3, d, h, m, 0, 0, loc) }
+	s := Sources{Periods: Periods{{From: at(1, 9, 0), To: at(1, 17, 0)}, {From: at(2, 9, 0)}}, NetworkTo: at(1, 12, 0)}
+	cut, kept := at(2, 12, 0), at(1, 0, 0)
+	for _, c := range []struct {
+		at   time.Time
+		want bool
+	}{
+		{at(1, 11, 0), false},  // before the floor
+		{at(1, 12, 0), false},  // at it: decided
+		{at(1, 13, 0), true},   // its hour in the period
+		{at(1, 16, 59), true},  // likewise
+		{at(1, 17, 30), false}, // after the end
+		{at(2, 9, 30), false},  // its hour partly before the period
+		{at(2, 10, 0), true},   // its hour in it
+		{at(2, 12, 0), true},   // at the cut
+		{at(2, 12, 1), false},  // after it: the next read's
+	} {
+		if got := s.NetworkCounts(c.at, cut, kept); got != c.want {
+			t.Errorf("%s: %v", c.at, got)
+		}
+	}
+	if s.NetworkCounts(at(1, 13, 0), cut, at(2, 0, 0)) {
+		t.Error("before the days kept")
+	}
+}
+
+func TestNetworkCut(t *testing.T) {
+	at := time.Date(2027, 3, 2, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		newest, over time.Time
+		noTable      bool
+		want         time.Time
+	}{
+		{at.Add(-time.Hour), time.Time{}, false, at.Add(-3 * time.Hour)},                             // the newest but the margin
+		{at.Add(30 * time.Minute), time.Time{}, false, at.Add(-2 * time.Hour)},                       // at most the copy's time
+		{time.Time{}, time.Time{}, true, at.Add(-2 * time.Hour)},                                     // no table
+		{at.Add(-time.Hour), at.Add(-5 * time.Hour), false, at.Add(-5*time.Hour - time.Millisecond)}, // the rows not kept
+		{at.Add(-time.Hour), at.Add(-2 * time.Hour), false, at.Add(-3 * time.Hour)},                  // they after the cut
+	} {
+		if got := NetworkCut(at, c.newest, c.over, c.noTable); !got.Equal(c.want) {
+			t.Errorf("%+v: %s", c, got)
 		}
 	}
 }

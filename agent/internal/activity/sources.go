@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -101,6 +102,83 @@ type Sources struct {
 	// Cleared are the service's own clears of the PrintService log, those of the last KeepCleared: Windows writes each
 	// in the System log, which the security events leave out (part 44b-2), however long they wait to be read
 	Cleared []time.Time `json:"cleared,omitempty"`
+	// SRUM's network (part 44b-4): its rows up to NetworkTo decided, counted or not (a read takes those after it);
+	// the tries toward a target (NetworkFor): the last one's time and how many, a try counted before it is made
+	NetworkTo    time.Time `json:"network_to,omitempty"`
+	NetworkFor   time.Time `json:"network_for,omitempty"`
+	NetworkTried time.Time `json:"network_tried,omitempty"`
+	NetworkTries int       `json:"network_tries,omitempty"`
+}
+
+// SRUM's network's reads (part 44b-4): toward a target, the time its rows are to be decided up to (the computer's
+// midnight while gathering is on, a period's end while off), from NetworkFrom after it (the margin and SRUM's hourly
+// writes past it), NetworkRetry apart, at most
+// NetworkTries times (failing, falling short or the service ending in one); each read decides the rows up to its
+// copy's newest but NetworkMargin (a copy without the database's logs may lack its last writes' rows, there the next
+// time: trial 70's review).
+const (
+	NetworkFrom   = 4 * time.Hour
+	NetworkRetry  = time.Hour
+	NetworkTries  = 3
+	NetworkMargin = 2 * time.Hour
+)
+
+// NetworkTarget is the time SRUM's rows are to be decided up to at now (in the computer's zone): zero for none.
+func (s *Sources) NetworkTarget(now time.Time) time.Time {
+	if s.Periods.On() {
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	}
+	if len(s.Periods) == 0 {
+		return time.Time{}
+	}
+	return s.Periods[len(s.Periods)-1].To
+}
+
+// NetworkFloor is the time SRUM's rows up to are decided: none before the periods counts.
+func (s *Sources) NetworkFloor() time.Time {
+	if len(s.Periods) > 0 && s.Periods[0].From.After(s.NetworkTo) {
+		return s.Periods[0].From
+	}
+	return s.NetworkTo
+}
+
+// NetworkDue tells SRUM's network is to be read at now.
+func (s *Sources) NetworkDue(now time.Time) bool {
+	target := s.NetworkTarget(now)
+	if target.IsZero() || !s.NetworkFloor().Before(target) || now.Before(target.Add(NetworkFrom)) {
+		return false
+	}
+	return !s.NetworkFor.Equal(target) || s.NetworkTries < NetworkTries && now.Sub(s.NetworkTried) >= NetworkRetry
+}
+
+// NetworkTry counts a read's try, before it is made.
+func (s *Sources) NetworkTry(now time.Time) {
+	if t := s.NetworkTarget(now); !s.NetworkFor.Equal(t) {
+		s.NetworkFor, s.NetworkTries = t, 0
+	}
+	s.NetworkTried = now
+	s.NetworkTries++
+}
+
+// NetworkCut is the time a read of SRUM's decides its rows up to: its copy's newest row's but NetworkMargin, at
+// most its copy's time's (a clock once set ahead) but NetworkMargin, before the oldest row it didn't keep (past its
+// most); with no network table, its copy's time's but NetworkMargin (a row written later is newer).
+func NetworkCut(copied, newest, overAt time.Time, noTable bool) time.Time {
+	cut := newest.Add(-NetworkMargin)
+	if limit := copied.Add(-NetworkMargin); noTable || cut.After(limit) {
+		cut = limit
+	}
+	if !overAt.IsZero() && !cut.Before(overAt) {
+		cut = overAt.Add(-time.Millisecond)
+	}
+	return cut
+}
+
+// NetworkCounts tells a row of SRUM's at at is counted in a read deciding the rows up to cut: after the floor, up to
+// cut, its hour (SRUM's rows are about an hour's) in a period, from keptFrom (the first of the days kept).
+func (s *Sources) NetworkCounts(at, cut, keptFrom time.Time) bool {
+	return at.After(s.NetworkFloor()) && !at.After(cut) && !at.Before(keptFrom) && s.Periods.Covers(at) &&
+		s.Periods.Covers(at.Add(-time.Hour))
 }
 
 // KeepCleared is how long the service's own clears are kept: the security events read later (a computer without its
@@ -470,4 +548,43 @@ func ParseBatteryReport(b []byte) (BatteryReport, error) {
 			FullMWh: num(bt.Full), Cycles: num(bt.Cycles)})
 	}
 	return r, nil
+}
+
+// SRUM's (part 44b-4): Windows' System Resource Usage Monitor's database, its network table's rows per hour,
+// program and account (trial 56).
+const (
+	SrumNetwork = "{973F5D5C-1D90-4944-BE8E-24B94231A174}" // the network usage table
+	SrumIDs     = "SruDbIdMapTable"                        // the ids' map: programs, services, accounts
+	SrumIDSid   = 3                                        // an id that is an account's SID
+)
+
+// SrumProgram tells a program of SRUM's id map by its path, a volume's device path (\device\harddiskvolume3\…) given
+// by its drive (devices: each volume's device path, lower case, to its drive, "C:"); false for a service's name or a
+// Store package's, which aren't a person's (trial 56).
+func SrumProgram(app string, devices map[string]string) (string, bool) {
+	app = strings.TrimSpace(app)
+	if len(app) >= 3 && app[1] == ':' && app[2] == '\\' {
+		return fit(app, MaxTitle), true
+	}
+	if !strings.HasPrefix(strings.ToLower(app), `\device\`) {
+		return "", false
+	}
+	rest := app[len(`\device\`):]
+	i := strings.IndexByte(rest, '\\')
+	if i < 0 {
+		return "", false
+	}
+	drive, ok := devices[strings.ToLower(`\device\`+rest[:i])]
+	if !ok {
+		return fit(app, MaxTitle), true // a volume without a drive: its device path
+	}
+	return fit(drive+rest[i:], MaxTitle), true
+}
+
+// OLEDate is an OLE automation date's time (days since 1899-12-30, a double), SRUM's rows' times, UTC.
+func OLEDate(d float64) time.Time {
+	if math.IsNaN(d) || d < 0 || d > 2958465 { // past 9999-12-31: not a time
+		return time.Time{}
+	}
+	return time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).Add(time.Duration(d * 24 * float64(time.Hour))).Round(time.Millisecond)
 }

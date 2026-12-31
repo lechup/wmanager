@@ -79,6 +79,9 @@ func (a *Activity) sources(now time.Time) {
 	// The days' sums kept before the bookmark after them (else the bookmark kept later), and the prints counted kept
 	// before their events are cleared
 	kept := a.save() && a.saveSources() == nil
+	if kept {
+		a.startNetwork(now) // once a day, and after a period's end till its rows are decided
+	}
 	emptied := !owed
 	if kept && printsRead && owed {
 		emptied = a.clearPrints()
@@ -537,6 +540,76 @@ func readSmall(file string, max int) ([]byte, error) {
 		err = fmt.Errorf("%s: over %d bytes", file, max)
 	}
 	return b, err
+}
+
+// startNetwork starts SRUM's network's read when due (activity.Sources.NetworkDue): its copy and read in a goroutine
+// of their own (seconds to minutes, the shadow copy most of it), counted by countNetwork in the activity's loop; the
+// try kept before it starts (one the service ends in, or crashes in, counted so).
+func (a *Activity) startNetwork(now time.Time) {
+	if a.networkBusy || !a.src.NetworkDue(now) {
+		return
+	}
+	a.src.NetworkTry(now)
+	if a.saveSources() != nil {
+		return
+	}
+	if a.networkDone == nil {
+		a.networkDone = make(chan srumRead, 1)
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	a.networkBusy = true
+	dir, after, done := filepath.Join(a.Dir, "srum"), a.src.NetworkFloor(), a.networkDone
+	go func() { done <- fetchSrum(ctx, dir, after) }()
+}
+
+// countNetwork counts a read of SRUM's network (srum_windows.go): each row after the floor up to the copy's newest
+// but NetworkMargin, its hour in a period, of a program by its path and of an employee's account, on its day; a
+// service's or a Store package's rows are Windows', not a person's. The rows up to there decided, kept after the
+// days. An account not told stops the count: all of it again at the next try.
+func (a *Activity) countNetwork(r srumRead) {
+	a.networkBusy = false
+	if r.err != nil {
+		a.Log.Warn("the activity: SRUM's network not read", "err", r.err, "tries", a.src.NetworkTries)
+		return
+	}
+	s := &a.src
+	cut := activity.NetworkCut(r.at, r.newest, r.overAt, r.noTable)
+	l := r.at.In(time.Local)
+	keptFrom := time.Date(l.Year(), l.Month(), l.Day()-activity.KeepDays, 0, 0, 0, 0, time.Local)
+	a.people, a.failed = map[string]person{}, map[string]bool{} // this read's
+	var counted []activity.NetworkRow
+	for _, row := range r.rows {
+		if !s.NetworkCounts(row.at, cut, keptFrom) {
+			continue
+		}
+		user, app := r.ids[row.user], r.ids[row.app]
+		program, ok := activity.SrumProgram(app.name, r.devices)
+		if !ok || !strings.HasPrefix(user.sid, "S-1-5-21-") {
+			continue
+		}
+		p, err := a.personOf(user.sid)
+		if err != nil {
+			a.Log.Warn("the activity: SRUM's network not counted, an account not told", "err", err)
+			return
+		}
+		if p.employee != "" {
+			counted = append(counted, activity.NetworkRow{At: row.at, Employee: p.employee,
+				Program: activity.UserPath(program, p.profile), Sent: row.sent, Recv: row.recvd})
+		}
+	}
+	a.g.Networked(counted)
+	if cut.After(s.NetworkTo) {
+		s.NetworkTo = cut
+	}
+	if a.save() {
+		a.saveSources()
+	}
+	a.Log.Info("the activity: SRUM's network read", "rows", len(r.rows), "counted", len(counted), "ids", len(r.ids),
+		"to", s.NetworkTo.Format(time.RFC3339), "no_table", r.noTable, "over", !r.overAt.IsZero(),
+		"took", r.took.Round(time.Millisecond))
 }
 
 // clearPrints clears the PrintService log, read to its newest, so the documents' names don't stay there: whether it

@@ -1,6 +1,7 @@
 package winagent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -89,7 +90,8 @@ func TestActivitySourcesSet(t *testing.T) {
 		Gathering: func(time.Time) bool { return on.Load() }}
 	a.store = activity.Store{Dir: a.Dir}
 	a.g = activity.NewGatherer(time.Local)
-	t.Cleanup(func() { // set back, should the test stop before
+	a.src.NetworkTo = time.Now().AddDate(1, 0, 0) // SRUM's read not started here (TestSrumRead): its shadow copy's events
+	t.Cleanup(func() {                            // set back, should the test stop before
 		f := activity.Found{ProcessAudit: before, SecurityMaxSize: sec.MaxSize}
 		if printsErr == nil {
 			f.PrintLog = &prints.Enabled
@@ -248,5 +250,64 @@ func TestPowerRead(t *testing.T) {
 	}
 	if len(r.Stretches) > 0 && on == 0 {
 		t.Fatal("no time active counted")
+	}
+}
+
+// TestSrumRead reads SRUM's network as the service does (a shadow copy, repaired, read through esent.dll), the last
+// 10 days taken as gathered; on a test machine only (it makes a shadow copy).
+func TestSrumRead(t *testing.T) {
+	if os.Getenv("WMANAGER_TEST_MACHINE") != "1" {
+		t.Skip("not a test machine")
+	}
+	if _, err := os.Stat(SrumFile); err != nil {
+		t.Skip("no SRUM here:", err)
+	}
+	a := &Activity{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	a.store = activity.Store{Dir: a.Dir}
+	a.g = activity.NewGatherer(time.Local)
+	now := time.Now()
+	a.src.Periods = activity.Periods{{From: now.AddDate(0, 0, -10)}}
+	if !a.src.NetworkDue(now.Truncate(24 * time.Hour).Add(36 * time.Hour)) {
+		t.Fatal("not due")
+	}
+	r := fetchSrum(context.Background(), filepath.Join(a.Dir, "srum"), a.src.NetworkFloor())
+	if _, err := os.Stat(filepath.Join(a.Dir, "srum")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the copy left:", err)
+	}
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	t.Logf("read in %s: %d ids, %d rows after the floor, the newest %s, no table %v, devices %v", r.took, len(r.ids),
+		len(r.rows), r.newest, r.noTable, r.devices)
+	a.countNetwork(r)
+	if !r.noTable && r.newest.IsZero() || a.src.NetworkTo.IsZero() {
+		t.Fatalf("nothing decided: %+v", a.src)
+	}
+	// Read again: none counted twice
+	sums := func() (n int64) {
+		for _, date := range a.g.Dates() {
+			for _, d := range a.g.Days(date) {
+				for _, u := range d.Network {
+					n += u.SentBytes + u.RecvBytes
+				}
+			}
+		}
+		return n
+	}
+	first := sums()
+	again := fetchSrum(context.Background(), filepath.Join(a.Dir, "srum"), a.src.NetworkFloor())
+	a.countNetwork(again)
+	if again.err != nil || len(again.rows) > len(r.rows) || sums() < first {
+		t.Fatalf("again: %v, %d rows, %d bytes after %d", again.err, len(again.rows), sums(), first)
+	}
+	for _, date := range a.g.Dates() {
+		for _, d := range a.g.Days(date) {
+			var sent, recv int64
+			for _, n := range d.Network {
+				sent, recv = sent+n.SentBytes, recv+n.RecvBytes
+			}
+			t.Logf("%s %s: %d programs, %d sent, %d received; %+v", date, d.Employee, len(d.Network), sent, recv,
+				d.Network[:min(3, len(d.Network))])
+		}
 	}
 }
