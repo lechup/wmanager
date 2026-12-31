@@ -73,6 +73,22 @@ func TestTake(t *testing.T) {
 	if n, sums := active(); n != 2000 || !strings.Contains(sums, `"started": []`) || !strings.Contains(sums, `C:\\a.exe`) {
 		t.Fatal(n, sums)
 	}
+	// Each list kept the most first
+	mixed := day(3000)
+	mixed.Programs = []agentproto.ActivityProgram{{Program: `C:\small.exe`, Ms: 1}, {Program: `C:\big.exe`, Ms: 2999}}
+	mixed.Network = []agentproto.ActivityNetwork{{Program: `c:\x.exe`, SentBytes: 1}, {Program: `c:\y.exe`, RecvBytes: 9}}
+	mixed.Started = []agentproto.ActivityStarted{{Program: `C:\once.exe`, Count: 1}, {Program: `C:\often.exe`, Count: 5}}
+	mixed.Prints = []agentproto.ActivityPrints{{Printer: "A", Jobs: 1, Pages: 1}, {Printer: "B", Jobs: 1, Pages: 4}}
+	mixed.Titles = []agentproto.ActivityTitle{{Browser: "msedge", Title: "x", Ms: 1}, {Browser: "msedge", Title: "y", Ms: 2}}
+	if !take(30, mixed) {
+		t.Fatal("not kept")
+	}
+	_, sums := active()
+	for _, pair := range [][2]string{{"big.exe", "small.exe"}, {"y.exe", "x.exe"}, {"often.exe", "once.exe"}, {`"B"`, `"A"`}, {`"y"`, `"x"`}} {
+		if i, j := strings.Index(sums, pair[0]), strings.Index(sums, pair[1]); i < 0 || j < 0 || i > j {
+			t.Fatalf("%s before %s: %s", pair[0], pair[1], sums)
+		}
+	}
 	own := agentproto.ActivityDay{Date: "2027-03-01", Power: &agentproto.ActivityPower{Sleeps: 2}}
 	if !take(10, own) || take(10, own) {
 		t.Fatal("the computer's own")
@@ -191,5 +207,40 @@ func TestTake(t *testing.T) {
 	}
 	if n := prune(time.Date(2027, 5, 31, 0, 0, 0, 0, time.UTC)); n != 2 || count() != 0 {
 		t.Fatal("not pruned after its 90 days:", n)
+	}
+}
+
+// The computers with days: each with its people (each one once) and its latest date, of the computers given only.
+func TestMachines(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	now := time.Date(2027, 3, 2, 3, 0, 0, 0, time.UTC)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	var acme, anna, ola string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Anna', $2) RETURNING replace(id::text, '-', '')`, acme, now).Scan(&anna); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Ola', $2) RETURNING replace(id::text, '-', '')`, acme, now).Scan(&ola)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []struct{ pc, emp, date string }{{a, anna, "2027-02-27"}, {a, anna, "2027-02-28"}, {a, ola, "2027-02-26"}, {b, ola, "2027-03-01"}} {
+		if kept, err := activity.Take(ctx, s, acme, d.pc, agentproto.ActivitySend{Rev: 1, Day: agentproto.ActivityDay{Date: d.date, Employee: d.emp, ActiveMs: 1000}}, now); err != nil || !kept {
+			t.Fatal(kept, err)
+		}
+	}
+	all, err := activity.Machines(ctx, s, acme, nil)
+	if err != nil || len(all) != 2 || all[0] != (activity.Machine{ID: a, People: 2, Last: "2027-02-28"}) || all[1] != (activity.Machine{ID: b, People: 1, Last: "2027-03-01"}) {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if one, err := activity.Machines(ctx, s, acme, []string{b}); err != nil || len(one) != 1 || one[0].ID != b {
+		t.Fatalf("%+v %v", one, err)
+	}
+	if none, err := activity.Machines(ctx, s, acme, []string{}); err != nil || none != nil {
+		t.Fatalf("%+v %v", none, err)
 	}
 }

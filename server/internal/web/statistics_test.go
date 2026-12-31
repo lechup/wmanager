@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/activity"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -228,5 +229,132 @@ func TestStatisticsPages(t *testing.T) {
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "activity.view") || strings.Contains(owner.last, "notepad") {
 		t.Fatalf("the audit log: %.8000s", owner.last)
+	}
+
+	// A computer's page (44c-4a): each person's time and programs on it, the most active first, an entry for each one
+	// shown (naming the computer); its power and batteries, the computer's own
+	exec(`INSERT INTO activity_power (company_id, computer_id, day, rev, received_at, power) VALUES ($1, $2, $3::date, 1, now(), $4::jsonb)`, acme, lab, today,
+		`{"sleeps":2,"hibernations":1,"slept_ms":5400000,"on_mains_ms":3600000,"on_battery_ms":1800000,"batteries":[{"name":"BAT0","design_mwh":50000,"full_mwh":40000,"cycles":120}]}`)
+	before2 := now.UTC().AddDate(0, 0, -2).Format(time.DateOnly)
+	exec(`INSERT INTO activity_power (company_id, computer_id, day, rev, received_at, power) VALUES ($1, $2, $3::date, 1, now(), $4::jsonb)`, acme, lab, before2,
+		`{"sleeps":7,"hibernations":0,"slept_ms":0,"on_mains_ms":0,"on_battery_ms":0,"batteries":[{"name":"OLD1","design_mwh":50000,"full_mwh":50000,"cycles":1}]}`)
+	day(desk, jan, yesterday, 60_000, `{}`) // the desk: Jan's two days, one person
+	labPage := "/c/" + acme + "/computer/" + lab + "/statistics"
+	owner.get(janPage)
+	if !strings.Contains(owner.last, `<a href="/c/`+acme+`/computer/`+desk+`/statistics?from=`) {
+		t.Fatalf("no link from a day to its computer: %.8000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/statistics")
+	if !strings.Contains(owner.last, `<a href="`+labPage+`">LAB-01</a></td><td>2</td><td>`+today+`</td>`) ||
+		!strings.Contains(owner.last, `<a href="/c/`+acme+`/computer/`+desk+`/statistics">DESK-07</a></td><td>1</td>`) {
+		t.Fatalf("the list's computers: %.8000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/computer/" + lab)
+	if !strings.Contains(owner.last, `href="`+labPage+`"`) {
+		t.Fatalf("no link on the computer's page: %.8000s", owner.last)
+	}
+	onLab := func() int {
+		t.Helper()
+		var n int
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE company_id = $1 AND convert_from(entry, 'UTF8') LIKE '%"activity.view"%'
+			                         AND convert_from(entry, 'UTF8') LIKE '%"computer":"'||$2||'"%' AND convert_from(entry, 'UTF8') LIKE '%"page":"computer"%'`, acme, lab).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before, labBefore := views(), onLab()
+	if code, _ := owner.get(labPage + "?from=" + yesterday + "&to=" + today); code != http.StatusOK ||
+		!strings.Contains(owner.last, ">Jan Kowalski</a></td><td>1</td><td>2:00</td><td>0:00</td>") || !strings.Contains(owner.last, `<code>C:\lab\scope.exe</code> 2:00`) ||
+		!strings.Contains(owner.last, ">Ewa Nowak</a></td><td>1</td><td>0:01</td>") || !strings.Contains(owner.last, "Calc.App</span> 0:01") ||
+		strings.Index(owner.last, "Jan Kowalski") > strings.Index(owner.last, "Ewa Nowak") ||
+		!strings.Contains(owner.last, "<td>"+today+"</td><td>2</td><td>1</td><td>1:30</td><td>1:00</td><td>0:30</td>") ||
+		!strings.Contains(owner.last, "<td>BAT0</td><td>50000</td><td>40000</td><td>20%</td><td>120</td>") ||
+		!strings.Contains(owner.last, `href="/c/`+acme+`/statistics/`+jan+`?from=`+yesterday+`&amp;to=`+today+`&amp;computer=`+lab+`"`) ||
+		strings.Contains(owner.last, "OLD1") || strings.Contains(owner.last, "<td>7</td>") {
+		t.Fatalf("the lab's page: %d %.8000s", code, owner.last)
+	}
+	if views() != before+2 || onLab() != labBefore+2 {
+		t.Fatal("an entry for each one shown, naming the computer:", views()-before, onLab()-labBefore)
+	}
+	// One person's day only; a period with no person's: no entry, the power still
+	before = views()
+	owner.get(labPage + "?from=" + today + "&to=" + today)
+	if views() != before+1 || strings.Contains(owner.last, "Jan Kowalski") || !strings.Contains(owner.last, "BAT0") {
+		t.Fatalf("Ewa's day only: %d %.8000s", views()-before, owner.last)
+	}
+	owner.get(labPage + "?from=" + before2 + "&to=" + before2)
+	if views() != before+1 || !strings.Contains(owner.last, "<td>"+before2+"</td><td>7</td>") || !strings.Contains(owner.last, "OLD1") ||
+		!strings.Contains(owner.last, "No days in the period.") {
+		t.Fatalf("the power alone: %d %.8000s", views()-before, owner.last)
+	}
+	// Past ComputerPrograms programs, the rest summed as others
+	day(lab, jan, today, 1_680_000, `{"programs":[{"program":"C:\\p1.exe","ms":420000},{"program":"C:\\p2.exe","ms":360000},{"program":"C:\\p3.exe","ms":300000},
+		{"program":"C:\\p4.exe","ms":240000},{"program":"C:\\p5.exe","ms":180000},{"program":"C:\\p6.exe","ms":120000}],"other_programs_ms":60000}`)
+	owner.get(labPage + "?from=" + yesterday + "&to=" + today)
+	if !strings.Contains(owner.last, `<code>C:\p4.exe</code> 0:04`) || strings.Contains(owner.last, "p5.exe") ||
+		!strings.Contains(owner.last, `<span class="muted">Others</span> 0:06`) {
+		t.Fatalf("the programs past the most: %.8000s", owner.last)
+	}
+	// Each day's first ComputerDayPrograms only: a program 11th on two days, more than any other in the period, not
+	// among the most; the rest of the active time the others
+	d3, d4 := now.UTC().AddDate(0, 0, -3).Format(time.DateOnly), now.UTC().AddDate(0, 0, -4).Format(time.DateOnly)
+	for _, d := range []string{d3, d4} {
+		var programs []string
+		for i := range activity.ComputerDayPrograms {
+			programs = append(programs, `{"program":"C:\\`+d+`-`+string(rune('a'+i))+`.exe","ms":600000}`)
+		}
+		programs = append(programs, `{"program":"C:\\eleventh.exe","ms":540000}`)
+		day(desk, jan, d, int64(activity.ComputerDayPrograms)*600_000+540_000, `{"programs":[`+strings.Join(programs, ",")+`]}`)
+	}
+	owner.get("/c/" + acme + "/computer/" + desk + "/statistics?from=" + d4 + "&to=" + d3)
+	if strings.Contains(owner.last, "eleventh") || !strings.Contains(owner.last, `<code>C:\`+d4+`-a.exe</code> 0:10`) ||
+		!strings.Contains(owner.last, `<span class="muted">Others</span> 2:48`) {
+		t.Fatalf("each day's first programs: %.8000s", owner.last)
+	}
+	// Programs past the active time (a computer's odd day): no others below none
+	day(lab, ewa, d3, 1000, `{"programs":[{"program":"C:\\odd.exe","ms":60000}]}`)
+	owner.get(labPage + "?from=" + d3 + "&to=" + d3)
+	if !strings.Contains(owner.last, `<code>C:\odd.exe</code> 0:01`) || strings.Contains(owner.last, "Others") {
+		t.Fatalf("others below none: %.8000s", owner.last)
+	}
+	// Bad periods refused, no entry; a computer not the company's not found
+	before = views()
+	if code, _ := owner.get(labPage + "?from=" + today + "&to=" + yesterday); code != http.StatusBadRequest {
+		t.Fatal("a bad period:", code)
+	}
+	if code, _ := owner.get("/c/" + acme + "/computer/" + strings.Repeat("ee", 32) + "/statistics"); code != http.StatusNotFound {
+		t.Fatal("another computer:", code)
+	}
+	if views() != before {
+		t.Fatal("a refusal is an entry")
+	}
+	// A person with "statistics" over the desk: its page (Jan only), the lab's not found; no link without the right
+	if code, _ := person.get(labPage); code != http.StatusNotFound {
+		t.Fatal("the lab, not in their units:", code)
+	}
+	person.get("/c/" + acme + "/computer/" + desk)
+	if !strings.Contains(person.last, `href="/c/`+acme+`/computer/`+desk+`/statistics"`) {
+		t.Fatalf("no link for statistics over the desk: %.8000s", person.last)
+	}
+	if code, _ := person.get("/c/" + acme + "/computer/" + desk + "/statistics"); code != http.StatusOK || !strings.Contains(person.last, "Jan Kowalski") ||
+		strings.Contains(person.last, "Ewa") {
+		t.Fatalf("the desk's page: %d %.8000s", code, person.last)
+	}
+	exec(`UPDATE member_rights SET rights = '{data}', right_groups = '{"data": ["desks", "labs"]}' WHERE account_id = $1 AND company_id = $2`, personID, acme)
+	person.get("/c/" + acme + "/computer/" + desk)
+	if strings.Contains(person.last, "/statistics") {
+		t.Fatalf("a link without the right: %.8000s", person.last)
+	}
+	// Past ComputerPeople people: the most active shown, the rest counted
+	exec(`WITH e AS (INSERT INTO employees (company_id, name, created_at) SELECT $1, 'P' || g, now() FROM generate_series(1, $3) g RETURNING id)
+	      INSERT INTO activity_days (company_id, computer_id, employee_id, day, rev, received_at, active_ms, not_gathered_ms, hours_ms, sums)
+	      SELECT $1, $2, e.id, $4::date, 1, now(), 120000, 0, $5, '{}'::jsonb FROM e`, acme, lab, activity.ComputerPeople, today, hours)
+	before = views()
+	owner.get(labPage + "?from=" + yesterday + "&to=" + today)
+	if views() != before+activity.ComputerPeople || !strings.Contains(owner.last, "Jan Kowalski") || strings.Contains(owner.last, "Ewa Nowak") ||
+		!strings.Contains(owner.last, "2 more people with days in the period are not shown.") {
+		t.Fatalf("past the people: %d %.3000s", views()-before, owner.last)
 	}
 }
