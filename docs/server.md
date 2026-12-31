@@ -730,10 +730,11 @@ from an employee's form, and from a computer's page:
   (by its name in any case), and the computers' power summed; no browser's page title (they often name a person).
   Its computers are as they are now (decided 2026-12-31): a unit's those of the newest signed state's group, a site's
   those its records name, of the computers listed now. Each list is summed by the database from each person's day's
-  20 most (each day's lists are kept the most first), in 15 seconds at most, as a computer's page. A sum of fewer
-  than 5 people is theirs (decided 2026-12-31): its view is an `activity.view` entry for each of them (the unit or
-  the site named, `page`: `unit` or `site`), and the page says so; one of 5 or more people is no entry. Past the 90
-  days, part 44c-4b-2 keeps those of at least 5 people as the company's retention says.
+  20 most (each day's lists are kept the most first), in 15 seconds at most, as a computer's page. Each view is one
+  `activity.view` entry naming everyone in the sum by their ids (`employees`, the unit or the site named, `page`:
+  `unit` or `site`; decided 2026-12-31): a sum of many people less another, of another period or place, may be one
+  person's days, so no sum is no one's. Past the 90 days, part 44c-4b-2 keeps those of at least 5 people as the
+  company's retention says.
 - **Who sees what:** the company's administrators all of it, the days on removed computers too; a person with
   "statistics" the days on the computers of their units as they are now (the newest signed state's), the people with
   no day there not found, a unit's or a site's sums only when each of its computers is theirs (decided 2026-12-31);
@@ -741,8 +742,8 @@ from an employee's form, and from a computer's page:
 - **The audit log:** each opening of a person's page is an entry (`activity.view`: who, whose by their id, the period
   and the computer chosen), written in the transaction that reads the days: no day shown without it, none for a page
   refused. A computer's page is one such entry for each person it shows (the computer named, and `page`:
-  `computer`, as it shows less than a person's), none for its power alone; a sum of fewer than 5 people one for each
-  of them, a sum of more none. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
+  `computer`, as it shows less than a person's), none for its power alone; a unit's or a site's sums one naming
+  everyone in them, none for no one. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
   statistics, nor the person's name.
 
 ```mermaid
@@ -798,8 +799,8 @@ sequenceDiagram
     W->>M: 404 or 400 (no entry)
   else
     W->>D: one transaction: its people, the sums of each day's 20 most, the power
-    opt fewer than 5 people
-      W->>D: an entry activity.view for each of them (the unit or site named)
+    opt anyone in the sum
+      W->>D: one entry activity.view naming them all (the unit or site named)
     end
     D->>W: committed together
     W->>M: the page: the sums with no names

@@ -2130,6 +2130,5 @@
  "stats.sumslist": "Jednostki i lokalizacje, do których każdego komputera możesz oglądać statystyki, z ich komputerami takimi, jakie są teraz.",
  "stats.sumsintro": "Dni, które osoby spędziły na jej %d komputerach (takich, jakie są teraz) w okresie, zsumowane bez nazwisk; każda lista zsumowana z 20 największych pozycji dnia każdej osoby.",
  "stats.sumpeople": "Osoby: %d · komputery z dniami: %d · dni: %d",
- "stats.sumsfew": "Mniej niż %d osób: ta suma to ich dane, więc ten widok jest wpisem w dzienniku audytu firmy dla każdej z nich.",
- "stats.sumsaudit": "Suma mniej niż %d osób to wpis w dzienniku audytu firmy dla każdej z nich; suma większej liczby osób nie jest wpisem."
+ "stats.sumsaudit": "Ten widok jest wpisem w dzienniku audytu firmy z każdą osobą w sumie (po identyfikatorach): kto go otworzył, kiedy, za jaki okres."
 }

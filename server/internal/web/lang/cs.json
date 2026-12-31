@@ -2130,6 +2130,5 @@
  "stats.sumslist": "Jednotky a pobočky, na jejichž každém počítači smíte vidět statistiky, s jejich počítači, jak jsou nyní.",
  "stats.sumsintro": "Dny, které lidé v období strávili na jejích %d počítačích (jak jsou nyní), sečtené bez jmen; každý seznam sečtený z 20 největších položek dne každé osoby.",
  "stats.sumpeople": "Lidé: %d · počítače s dny: %d · dny: %d",
- "stats.sumsfew": "Méně než %d osob: tento součet je jejich, proto je toto zobrazení záznamem v auditním protokolu firmy pro každou z nich.",
- "stats.sumsaudit": "Součet méně než %d osob je záznamem v auditním protokolu firmy pro každou z nich; součet více osob není."
+ "stats.sumsaudit": "Toto zobrazení je záznam v auditním protokolu firmy, který jmenuje každou osobu v součtu (podle jejích identifikátorů): kdo ho otevřel, kdy, za jaké období."
 }

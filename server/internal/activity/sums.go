@@ -12,14 +12,15 @@ import (
 
 // The sums of a unit's or a site's computers in the panel (v1.5, part 44c-4b-1; docs/server.md, "Statistics of the
 // computers' use"): the days people spent on them in a period summed with no names, and their power. Their computers
-// are the unit's or the site's as they are now (decided 2026-12-31), the panel's to give, as are the rights. A sum of
-// fewer than SumPeople people is theirs: each of them an entry in the audit log, as their pages are (decided
-// 2026-12-31); one of more, none.
+// are the unit's or the site's as they are now (decided 2026-12-31), the panel's to give, as are the rights. Each
+// opening of a sum is one entry in the audit log naming everyone in it (decided 2026-12-31: a sum of many people less
+// another, of another period or place, may be one person's days, so no sum is no one's).
 
-// The bounds of the sums: SumPeople the fewest people a sum is no one's of, SumRows of each list shown (the most
-// first), from each person's day's first SumDayRows (kept the most first, Take), read in SumRead at most.
+// The bounds of the sums: SumRows of each list shown (the most first), from each person's day's first SumDayRows
+// (kept the most first, Take), read in SumRead at most; MaxBytes the most bytes a network's sum shows (a larger one
+// shown as it, never past an int64).
 const (
-	SumPeople  = 5
+	MaxBytes   = int64(1<<63 - 1)
 	SumRows    = 20
 	SumDayRows = 20
 	SumRead    = "15s"
@@ -39,8 +40,6 @@ type Summed struct {
 	Network                 []agentproto.ActivityNetwork
 	PowerDays               int
 	Power                   agentproto.ActivityPower
-	// Audited is a sum of fewer than SumPeople people: each of them an entry
-	Audited bool
 }
 
 // SiteComputers are the company's sites' computers as their records name them now, by site id.
@@ -71,8 +70,8 @@ func elements(member string) string {
 }
 
 // Sum reads the days on the computers given (a unit's or a site's, none: nothing) in the period, summed, and their
-// power; and, for a sum of fewer than SumPeople people, keeps an entry in the company's audit log for each of them in
-// the same transaction (activity.view: who, whose, the period, what: where, e.g. {"unit": "Office"}, and the page).
+// power; and keeps one entry in the company's audit log naming everyone in it, in the same transaction
+// (activity.view: who, whose ids, the period, what: where, e.g. {"unit": "Office"}, and the page); none for no one.
 func Sum(ctx context.Context, s *store.Store, accountID, companyID string, computers []string, p Period, what map[string]any, page string) (Summed, error) {
 	var v Summed
 	if len(computers) == 0 {
@@ -153,34 +152,29 @@ func Sum(ctx context.Context, s *store.Store, accountID, companyID string, compu
 		}); err != nil {
 			return err
 		}
-		if err := collect(ctx, tx, `SELECT max(coalesce(x.v->>'program', '')), sum(coalesce((x.v->>'sent_bytes')::bigint, 0)),
-		                                   sum(coalesce((x.v->>'recv_bytes')::bigint, 0))
+		if err := collect(ctx, tx, `SELECT max(coalesce(x.v->>'program', '')), least(sum(coalesce((x.v->>'sent_bytes')::bigint, 0)), $7)::bigint,
+		                                   least(sum(coalesce((x.v->>'recv_bytes')::bigint, 0)), $7)::bigint
 		                            FROM activity_days d `+elements("network")+` WHERE `+where+` AND x.ord <= $5
 		                            GROUP BY lower(coalesce(x.v->>'program', ''))
-		                            ORDER BY sum(coalesce((x.v->>'sent_bytes')::bigint, 0)) + sum(coalesce((x.v->>'recv_bytes')::bigint, 0)) DESC, 1 LIMIT $6`, args, func(r pgx.Rows) error {
-			var x agentproto.ActivityNetwork
-			err := r.Scan(&x.Program, &x.SentBytes, &x.RecvBytes)
-			v.Network = append(v.Network, x)
-			return err
-		}); err != nil {
+		                            ORDER BY sum(coalesce((x.v->>'sent_bytes')::bigint, 0)) + sum(coalesce((x.v->>'recv_bytes')::bigint, 0)) DESC, 1 LIMIT $6`,
+			append(args, MaxBytes), func(r pgx.Rows) error {
+				var x agentproto.ActivityNetwork
+				err := r.Scan(&x.Program, &x.SentBytes, &x.RecvBytes)
+				v.Network = append(v.Network, x)
+				return err
+			}); err != nil {
 			return err
 		}
 		if err := v.power(ctx, tx, args[:4]); err != nil {
 			return err
 		}
-		// Fewer than SumPeople: theirs, an entry for each
-		if v.Audited = v.People < SumPeople; v.Audited {
-			for _, employee := range people {
-				details := map[string]any{"employee": employee, "from": p.From, "to": p.To, "page": page}
-				for k, x := range what {
-					details[k] = x
-				}
-				if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "activity.view", details); err != nil {
-					return err
-				}
-			}
+		// One entry naming them all
+		details := map[string]any{"employees": people, "from": p.From, "to": p.To, "page": page}
+		for k, x := range what {
+			details[k] = x
 		}
-		return nil
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "activity.view", details)
+		return err
 	})
 	if err != nil {
 		return Summed{}, err

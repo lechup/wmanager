@@ -2130,6 +2130,5 @@
  "stats.sumslist": "Die Einheiten und Standorte, auf deren jedem Computer Sie die Statistik sehen dürfen, mit ihren Computern, wie sie jetzt sind.",
  "stats.sumsintro": "Die Tage, die Personen im Zeitraum auf ihren %d Computern (wie sie jetzt sind) verbracht haben, ohne Namen summiert; jede Liste aus den 20 größten Einträgen des Tages jeder Person summiert.",
  "stats.sumpeople": "Personen: %d · Computer mit Tagen: %d · Tage: %d",
- "stats.sumsfew": "Weniger als %d Personen: Diese Summe gehört ihnen, daher ist diese Ansicht ein Eintrag im Audit-Log des Unternehmens für jede von ihnen.",
- "stats.sumsaudit": "Eine Summe von weniger als %d Personen ist ein Eintrag im Audit-Log des Unternehmens für jede von ihnen; eine von mehr Personen keiner."
+ "stats.sumsaudit": "Diese Ansicht ist ein Eintrag im Audit-Log des Unternehmens, der jede Person der Summe nennt (nach ihren IDs): wer sie geöffnet hat, wann, für welchen Zeitraum."
 }

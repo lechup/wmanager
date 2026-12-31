@@ -2127,9 +2127,8 @@
  "stats.units": "Unidades",
  "stats.sites": "Sedes",
  "stats.sums": "Sumas sin nombres",
- "stats.sumslist": "Las unidades y sedes en cuyos ordenadores puede ver todas las estadísticas, con sus ordenadores tal como son ahora.",
+ "stats.sumslist": "Las unidades y sedes sobre cada uno de cuyos ordenadores tiene el derecho a ver las estadísticas, con sus ordenadores tal como son ahora.",
  "stats.sumsintro": "Los días que las personas pasaron en sus %d ordenadores (tal como son ahora) en el periodo, sumados sin nombres; cada lista sumada a partir de las 20 entradas mayores del día de cada persona.",
  "stats.sumpeople": "Personas: %d · ordenadores con días: %d · días: %d",
- "stats.sumsfew": "Menos de %d personas: esta suma es suya, así que esta vista es una entrada en el registro de auditoría de la empresa para cada una de ellas.",
- "stats.sumsaudit": "Una suma de menos de %d personas es una entrada en el registro de auditoría de la empresa para cada una de ellas; una de más personas no lo es."
+ "stats.sumsaudit": "Esta vista es una entrada en el registro de auditoría de la empresa que nombra a cada persona de la suma (por sus identificadores): quién la abrió, cuándo, para qué periodo."
 }

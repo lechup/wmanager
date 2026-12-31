@@ -21,9 +21,9 @@ import (
 
 // The sums of a unit's and a site's computers (v1.5, part 44c-4b-1): their computers as the newest state's groups and
 // the records' sites are now; the days summed with no names, each list from each person's day's first ones, the
-// programs' others the rest of the active time, the power summed; a sum of fewer than 5 people an entry for each of
-// them, one of 5 or more none; an administrator sees all, a person with "statistics" a unit or site whose every
-// computer is theirs only.
+// programs' others the rest of the active time, the power summed; each view one entry naming everyone in the sum
+// (decided 2026-12-31), none for no one; an administrator sees all, a person with "statistics" a unit or site whose
+// every computer is theirs only.
 func TestStatisticsSums(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
@@ -136,19 +136,24 @@ func TestStatisticsSums(t *testing.T) {
 		!strings.Contains(owner.last, `<td class="muted">Others</td><td>0:50`) || strings.Contains(owner.last, "Secret page") ||
 		!strings.Contains(owner.last, "<td>HP</td><td>5</td><td>15</td>") || !strings.Contains(owner.last, "<td>10</td>") ||
 		!strings.Contains(owner.last, "<td>5.0</td>") || !strings.Contains(owner.last, "<td>2</td><td>3</td><td>1</td><td>0:10</td><td>0:00</td><td>0:01</td>") ||
-		strings.Contains(owner.last, "Fewer than 5 people: this sum") || !strings.Contains(owner.last, `<rect x="200" y="0" width="16" height="60"`) {
+		!strings.Contains(owner.last, "naming everyone in the sum") || !strings.Contains(owner.last, `<rect x="200" y="0" width="16" height="60"`) {
 		t.Fatalf("the office: %d %.8000s", code, owner.last)
 	}
-	if n := views(""); n != 0 {
-		t.Fatal("a sum of five is an entry:", n)
+	// One entry naming all five
+	if views("") != 1 || views(`"unit":"Office"`) != 1 || views(`"page":"unit"`) != 1 {
+		t.Fatal("the office's entry:", views(""))
 	}
-	// The lab: one person, an entry for them naming the unit; its name in any case
+	for _, id := range people[:5] {
+		if views(`"`+id+`"`) != 1 {
+			t.Fatal("the office's entry doesn't name", id)
+		}
+	}
+	// The lab: one person, one entry naming them and the unit; its name in any case
 	if code, _ := owner.get("/c/" + acme + "/statistics/unit/lab?from=" + yesterday + "&to=" + today); code != http.StatusOK ||
-		!strings.Contains(owner.last, "People: 1") || !strings.Contains(owner.last, "Fewer than 5 people: this sum is theirs") ||
-		!strings.Contains(owner.last, "<code>C:\\scope.exe</code></td><td>0:30") {
+		!strings.Contains(owner.last, "People: 1") || !strings.Contains(owner.last, "<code>C:\\scope.exe</code></td><td>0:30") {
 		t.Fatalf("the lab: %d %.8000s", code, owner.last)
 	}
-	if views(`"employee":"`+people[5]+`"`) != 1 || views(`"unit":"Lab"`) != 1 || views(`"page":"unit"`) != 1 || views("") != 1 {
+	if views(`"employees":["`+people[5]+`"]`) != 1 || views(`"unit":"Lab"`) != 1 || views("") != 2 {
 		t.Fatal("the lab's entry:", views(""))
 	}
 	// The site: the desk's and the lab's days, the network's word.exe from both in one; four people, entries
@@ -156,8 +161,8 @@ func TestStatisticsSums(t *testing.T) {
 		!strings.Contains(owner.last, "People: 4 · computers with days: 2 · days: 4") || !strings.Contains(owner.last, "<td>3.5</td>") {
 		t.Fatalf("the site: %d %.8000s", code, owner.last)
 	}
-	if views(`"site":"`+hq+`"`) != 4 || views(`"page":"site"`) != 4 {
-		t.Fatal("the site's entries:", views(`"site":"`+hq+`"`))
+	if views(`"site":"`+hq+`"`) != 1 || views(`"page":"site"`) != 1 || views(`"`+people[5]+`"`) != 2 || views(`"`+people[0]+`"`) != 2 {
+		t.Fatal("the site's entry:", views(`"site":"`+hq+`"`))
 	}
 	// Today only: the desk's three, the lab's day of yesterday not; the lab's power not the office's
 	if owner.get("/c/" + acme + "/statistics/site/" + hq + "?from=" + today + "&to=" + today); !strings.Contains(owner.last, "People: 3 · computers with days: 1 · days: 3") {
@@ -200,6 +205,14 @@ func TestStatisticsSums(t *testing.T) {
 	owner.get("/c/" + acme + "/statistics/unit/Far?from=" + yesterday + "&to=" + today)
 	if strings.Contains(owner.last, "late.exe") || strings.Contains(owner.last, "Late") || !strings.Contains(owner.last, `C:\p0-0.exe`) {
 		t.Fatalf("each day's first ones: %.8000s", owner.last)
+	}
+
+	// A network's sum past an int64 (a computer's days of the same program in many cases): shown at its most
+	d3 := now.UTC().AddDate(0, 0, -3).Format(time.DateOnly)
+	day(far, people[1], d3, 1000, `{"network":[{"program":"C:\\huge.exe","sent_bytes":5000000000000000000,"recv_bytes":0},
+		{"program":"c:\\HUGE.exe","sent_bytes":5000000000000000000,"recv_bytes":0}]}`)
+	if code, _ := owner.get("/c/" + acme + "/statistics/unit/Far?from=" + d3 + "&to=" + d3); code != http.StatusOK || !strings.Contains(owner.last, "<td>9223372036854.8</td>") {
+		t.Fatalf("past an int64: %d %.8000s", code, owner.last)
 	}
 
 	// A person with "statistics" over the office: its sums only (the lab's and the site's, with the lab not theirs, not)

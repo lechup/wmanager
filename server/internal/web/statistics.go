@@ -331,8 +331,6 @@ type SumsStatisticsPage struct {
 	Oldest  string
 	activity.Summed
 	Hours []HourBar
-	// Few is SumPeople, said with the sum of fewer people: an entry for each
-	Few int
 }
 
 // HoursWidth is the hours' chart's width.
@@ -365,7 +363,7 @@ func (s *Server) sumsStatisticsPage(w http.ResponseWriter, r *http.Request, ses 
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	p := SumsStatisticsPage{Company: c, Kind: kind, Place: places[i], Few: activity.SumPeople}
+	p := SumsStatisticsPage{Company: c, Kind: kind, Place: places[i]}
 	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
 		return
 	}

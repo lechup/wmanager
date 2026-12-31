@@ -2130,6 +2130,5 @@
  "stats.sumslist": "The units and sites whose every computer you may see the statistics on, with their computers as they are now.",
  "stats.sumsintro": "The days people spent on its %d computers (as they are now) in the period, summed with no names; each list summed from each person's day's 20 most.",
  "stats.sumpeople": "People: %d · computers with days: %d · days: %d",
- "stats.sumsfew": "Fewer than %d people: this sum is theirs, so this view is an entry in the company's audit log for each of them.",
- "stats.sumsaudit": "A sum of fewer than %d people is an entry in the company's audit log for each of them; one of more people is none."
+ "stats.sumsaudit": "This view is an entry in the company's audit log naming everyone in the sum (by their ids): who opened it, when, for which period."
 }
