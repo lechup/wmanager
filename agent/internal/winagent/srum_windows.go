@@ -64,7 +64,8 @@ const (
 // SrumFile is SRUM's database.
 const SrumFile = `C:\Windows\System32\sru\SRUDB.dat`
 
-// maxSrumRows is the most of the network table's rows after the floor a read keeps (a day's are thousands);
+// maxSrumRows is the most of the network table's rows after the floor a read keeps (a day's are thousands: past it,
+// the rows from the oldest not kept are the next read's);
 // maxSrumFile the largest SRUM database copied (they are tens of MB; a bloated one isn't copied each day).
 const (
 	maxSrumRows = 2_000_000
@@ -102,8 +103,9 @@ type srumRead struct {
 	at      time.Time // the copy's
 	ids     map[int32]srumID
 	rows    []srumRow
-	newest  time.Time         // the network table's newest row's (zero: none)
+	newest  time.Time         // the network table's newest row's (zero: none), none after the copy's time counted
 	noTable bool              // no network table (Windows Server's: CI's)
+	overAt  time.Time         // past maxSrumRows: the oldest row's time not kept (zero: all kept)
 	devices map[string]string // the volumes' device paths to their drives
 	took    time.Duration
 	err     error
@@ -145,7 +147,7 @@ func esePageSize(file string) (int, error) {
 }
 
 // readSrum reads a copy of SRUM's database (repaired), its temp files in temp, into r: its ids, its network rows
-// after after and the newest row's time.
+// after after and the newest row's time; a row after the copy's time but an hour (a clock once set ahead) is left.
 func readSrum(file, temp string, after time.Time, r *srumRead) error {
 	page, err := esePageSize(file)
 	if err != nil {
@@ -215,14 +217,13 @@ func readSrum(file, temp string, after time.Time, r *srumRead) error {
 		return err
 	}
 	r.ids = ids
-	over := false
 	_, err = jetTable(ses, db, activity.SrumNetwork, []string{"TimeStamp", "AppId", "UserId", "BytesSent", "BytesRecvd"},
 		0, func(v [][]byte) {
 			if len(v[0]) < 8 || len(v[1]) < 4 || len(v[2]) < 4 || len(v[3]) < 8 || len(v[4]) < 8 {
 				return
 			}
 			at := activity.OLEDate(math.Float64frombits(binary.LittleEndian.Uint64(v[0])))
-			if at.IsZero() {
+			if at.IsZero() || at.After(r.at.Add(time.Hour)) {
 				return
 			}
 			if at.After(r.newest) {
@@ -232,7 +233,9 @@ func readSrum(file, temp string, after time.Time, r *srumRead) error {
 				return
 			}
 			if len(r.rows) >= maxSrumRows {
-				over = true
+				if r.overAt.IsZero() || at.Before(r.overAt) {
+					r.overAt = at
+				}
 				return
 			}
 			r.rows = append(r.rows, srumRow{at: at, app: int32(binary.LittleEndian.Uint32(v[1])),
@@ -242,9 +245,6 @@ func readSrum(file, temp string, after time.Time, r *srumRead) error {
 	if je := (jetErr{}); errors.As(err, &je) && je.code == jetErrObjectNotFound && je.fn == procJetOpenTable.Name {
 		r.noTable = true
 		return nil
-	}
-	if err == nil && over {
-		err = fmt.Errorf("more than %d rows after %s", maxSrumRows, after.Format(time.RFC3339))
 	}
 	return err
 }

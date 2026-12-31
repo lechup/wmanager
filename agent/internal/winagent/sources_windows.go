@@ -576,10 +576,7 @@ func (a *Activity) countNetwork(r srumRead) {
 		return
 	}
 	s := &a.src
-	cut := r.newest.Add(-activity.NetworkMargin)
-	if r.noTable {
-		cut = r.at.Add(-activity.NetworkMargin) // none kept here: a row written later is newer
-	}
+	cut := activity.NetworkCut(r.at, r.newest, r.overAt, r.noTable)
 	l := r.at.In(time.Local)
 	keptFrom := time.Date(l.Year(), l.Month(), l.Day()-activity.KeepDays, 0, 0, 0, 0, time.Local)
 	a.people, a.failed = map[string]person{}, map[string]bool{} // this read's
@@ -611,7 +608,8 @@ func (a *Activity) countNetwork(r srumRead) {
 		a.saveSources()
 	}
 	a.Log.Info("the activity: SRUM's network read", "rows", len(r.rows), "counted", len(counted), "ids", len(r.ids),
-		"to", s.NetworkTo.Format(time.RFC3339), "no_table", r.noTable, "took", r.took.Round(time.Millisecond))
+		"to", s.NetworkTo.Format(time.RFC3339), "no_table", r.noTable, "over", !r.overAt.IsZero(),
+		"took", r.took.Round(time.Millisecond))
 }
 
 // clearPrints clears the PrintService log, read to its newest, so the documents' names don't stay there: whether it

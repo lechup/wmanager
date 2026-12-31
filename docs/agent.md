@@ -1724,20 +1724,22 @@ event log's `wevtapi`, the audit policy's `AuditQuerySystemPolicy`), no text of 
     stretches are the computer's off time as well as its sleeps, so they aren't counted: sleeps come from the events.
 - **The network per program:** Windows' SRUM (its database `C:\Windows\System32\sru\SRUDB.dat`):
   - **When:** toward a target, the time its rows are to be decided up to: the computer's last midnight while
-    gathering is on, a period's end while off (however long the computer was off after it). A read is tried from two
-    hours after the target, an hour apart, at most three times toward it (a failed one, one that fell short or one
-    the service ended or crashed in counted, the try kept before it starts); toward the next target anew. So once a
-    day from 02:00 while on.
+    gathering is on, a period's end while off (however long the computer was off after it). A read is tried from four
+    hours after the target (the margin below and SRUM's hourly writes past it), an hour apart, at most three times
+    toward it (a failed one, one that fell short or one the service ended or crashed in counted, the try kept before
+    it starts); toward the next target anew. So once a day from 04:00 while on.
   - **The copy:** in a goroutine of its own (seconds to minutes, the activity's loop going on meanwhile), through a
     shadow copy (`esentutl /y … /vss`, given up with the service) into `activity\srum\`, repaired (`esentutl /p`:
     it is left as Windows was writing it), read read-only through Windows' own engine (`esent.dll`, recovery off,
     the page size from the database's header), removed once read and at the service's start (a read it ended in). A
-    database over 1 GB isn't copied. A database without a network table (Windows Server's) has none to count.
+    database over 1 GB isn't copied. A database without a network table (Windows Server's) has none to count. A row
+    after the copy's time but an hour (a clock once set ahead) is left; a read keeps at most 2,000,000 rows, those
+    from the oldest not kept the next read's.
   - **Decided:** each read takes the rows after `network_to` (none before the periods) up to its copy's newest row
-    but two hours (a copy without the database's logs may lack its last writes' rows: there at the next read), and
-    moves `network_to` there, kept after the days. So no row is counted twice, whatever was forgotten, sent or
-    changed since (the days kept, the computer's zone, an account made an employee's later: only the rows since the
-    last read are theirs).
+    but two hours, at most its copy's time but two hours (a copy without the database's logs may lack its last
+    writes' rows: there at the next read), and moves `network_to` there, kept after the days. So no row is counted
+    twice, whatever was forgotten, sent or changed since (the days kept, the computer's zone, an account made an
+    employee's later: only the rows since the last read are theirs).
   - **Counted:** the rows of a program by its path (a volume's device path given by its drive; SRUM's paths are
     lower case) and of an employee's account, whose hour (SRUM's rows are about an hour's) lies in a period, on
     their day among the days kept: per person, day and program (at most 500, then "other"). A service's rows and a

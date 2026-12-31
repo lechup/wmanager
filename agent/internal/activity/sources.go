@@ -111,12 +111,13 @@ type Sources struct {
 }
 
 // SRUM's network's reads (part 44b-4): toward a target, the time its rows are to be decided up to (the computer's
-// midnight while gathering is on, a period's end while off), from NetworkFrom after it, NetworkRetry apart, at most
+// midnight while gathering is on, a period's end while off), from NetworkFrom after it (the margin and SRUM's hourly
+// writes past it), NetworkRetry apart, at most
 // NetworkTries times (failing, falling short or the service ending in one); each read decides the rows up to its
 // copy's newest but NetworkMargin (a copy without the database's logs may lack its last writes' rows, there the next
 // time: trial 70's review).
 const (
-	NetworkFrom   = 2 * time.Hour
+	NetworkFrom   = 4 * time.Hour
 	NetworkRetry  = time.Hour
 	NetworkTries  = 3
 	NetworkMargin = 2 * time.Hour
@@ -157,6 +158,20 @@ func (s *Sources) NetworkTry(now time.Time) {
 	}
 	s.NetworkTried = now
 	s.NetworkTries++
+}
+
+// NetworkCut is the time a read of SRUM's decides its rows up to: its copy's newest row's but NetworkMargin, at
+// most its copy's time's (a clock once set ahead) but NetworkMargin, before the oldest row it didn't keep (past its
+// most); with no network table, its copy's time's but NetworkMargin (a row written later is newer).
+func NetworkCut(copied, newest, overAt time.Time, noTable bool) time.Time {
+	cut := newest.Add(-NetworkMargin)
+	if limit := copied.Add(-NetworkMargin); noTable || cut.After(limit) {
+		cut = limit
+	}
+	if !overAt.IsZero() && !cut.Before(overAt) {
+		cut = overAt.Add(-time.Millisecond)
+	}
+	return cut
 }
 
 // NetworkCounts tells a row of SRUM's at at is counted in a read deciding the rows up to cut: after the floor, up to
