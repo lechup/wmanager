@@ -173,33 +173,11 @@ func (s *Server) statisticsPage(w http.ResponseWriter, r *http.Request, ses auth
 }
 
 func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	c, scope, shown, ok := s.statisticsScope(w, r, ses)
+	p, scope, ok := s.personStatistics(w, r, ses)
 	if !ok {
 		return
 	}
-	// The employee's id as the agents give it (32 hex), or as the list's form has it (a UUID)
-	employee := strings.ReplaceAll(strings.ToLower(r.PathValue("employee")), "-", "")
-	p := PersonStatisticsPage{Company: c, Employee: employee, IsAdmin: c.Role == "admin", Computers: shown}
-	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
-		return
-	}
-	if p.IsAdmin { // the removed computers the person has days on, to choose one
-		ids, err := activity.ComputersOf(r.Context(), s.Store, c.ID, p.Employee)
-		if err != nil {
-			s.internal(w, r, err)
-			return
-		}
-		for _, id := range ids {
-			if !slices.ContainsFunc(p.Computers, func(pc computers.Computer) bool { return pc.ID == id }) {
-				p.Computers = append(p.Computers, computers.Computer{ID: id})
-			}
-		}
-	}
-	if p.Period.Computer != "" && !slices.ContainsFunc(p.Computers, func(pc computers.Computer) bool { return pc.ID == p.Period.Computer }) {
-		s.fail(w, r, http.StatusNotFound, "error.notfound")
-		return
-	}
-	v, err := activity.View(r.Context(), s.Store, ses.AccountID, c.ID, p.Employee, scope, p.Period)
+	v, err := activity.View(r.Context(), s.Store, ses.AccountID, p.Company.ID, p.Employee, scope, p.Period)
 	if errors.Is(err, activity.ErrNoDays) {
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
@@ -211,6 +189,38 @@ func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, se
 	p.Name, p.EmployeeID, p.Days, p.Totals = v.Name, v.EmployeeID, v.Days, v.Totals
 	p.Hours = hourBars(p.Totals.HoursMs)
 	s.render(w, r, http.StatusOK, "statistics_person", &ses, Page{Data: p})
+}
+
+// personStatistics is a person's page's or export's account's scope (nil: an administrator's), the employee, the
+// period and the computers to choose from; ok false, written, when it isn't one to read (not found, a bad request).
+func (s *Server) personStatistics(w http.ResponseWriter, r *http.Request, ses auth.Session) (PersonStatisticsPage, []string, bool) {
+	c, scope, shown, ok := s.statisticsScope(w, r, ses)
+	if !ok {
+		return PersonStatisticsPage{}, nil, false
+	}
+	// The employee's id as the agents give it (32 hex), or as the list's form has it (a UUID)
+	employee := strings.ReplaceAll(strings.ToLower(r.PathValue("employee")), "-", "")
+	p := PersonStatisticsPage{Company: c, Employee: employee, IsAdmin: c.Role == "admin", Computers: shown}
+	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
+		return p, nil, false
+	}
+	if p.IsAdmin { // the removed computers the person has days on, to choose one
+		ids, err := activity.ComputersOf(r.Context(), s.Store, c.ID, p.Employee)
+		if err != nil {
+			s.internal(w, r, err)
+			return p, nil, false
+		}
+		for _, id := range ids {
+			if !slices.ContainsFunc(p.Computers, func(pc computers.Computer) bool { return pc.ID == id }) {
+				p.Computers = append(p.Computers, computers.Computer{ID: id})
+			}
+		}
+	}
+	if p.Period.Computer != "" && !slices.ContainsFunc(p.Computers, func(pc computers.Computer) bool { return pc.ID == p.Period.Computer }) {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return p, nil, false
+	}
+	return p, scope, true
 }
 
 // statisticsPeriod is the period asked (the week to today when none is) and the first date to choose; ok false, a

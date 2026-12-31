@@ -2133,5 +2133,7 @@
  "stats.sumsaudit": "Diese Ansicht ist ein Eintrag im Audit-Log des Unternehmens, der jede Person ihrer Tage der letzten 90 Tage nennt (nach ihren IDs): wer sie geöffnet hat, wann, für welchen Zeitraum.",
  "stats.sumkept": "Frühere Daten aus den aufbewahrten Summen (jedes mit mindestens %d Personen, mit den Computern von damals und ohne Namen): %d · höchstens %d Personen pro Tag · Tage: %d",
  "retention.k.activity_sums": "Die Statistiksummen von Einheiten und Standorten, aufbewahrt nach den 90 Tagen der Tage der Personen (jeder Tag mit mindestens 5 Personen, ohne Namen)",
- "stats.sumkepthidden": "Frühere aufbewahrte Daten nicht angezeigt, da ein Computer, aus dem sie summiert wurden, jetzt nicht Ihrer ist: %d."
+ "stats.sumkepthidden": "Frühere aufbewahrte Daten nicht angezeigt, da ein Computer, aus dem sie summiert wurden, jetzt nicht Ihrer ist: %d.",
+ "stats.export": "Zeitraum exportieren (ZIP mit CSV-Dateien)",
+ "stats.exportnote": "Der Export ist ein Eintrag im Audit-Log des Unternehmens, wie diese Ansicht."
 }

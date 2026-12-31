@@ -704,7 +704,7 @@ server](agent.md#the-days-to-the-server)); the server keeps, of each, the one th
 - **Read by the server only:** the tables have no member's policy; the panel's pages read them through the server's
   own role after its check of the right "statistics". Neither the API's tokens nor the event receivers get them.
 
-The panel's pages (parts 44c-3, 44c-4a and 44c-4b), linked from the company's page for those who may see them,
+The panel's pages (parts 44c-3, 44c-4a, 44c-4b and 44c-4c), linked from the company's page for those who may see them,
 from an employee's form, and from a computer's page:
 
 - **Statistics of use** (`/c/{company}/statistics`): the people with days kept, each with how many and the latest,
@@ -719,6 +719,13 @@ from an employee's form, and from a computer's page:
   printer, the network per program (each the most first, 100 at most, the rest summed as others). Each day's sums are
   added to the period's as it is read, 5,000 names of a kind told apart at most (past them a new one goes to the
   others at once): a computer giving days of new names each can't fill the server's memory with one page.
+- **A person's export** (`/c/{company}/statistics/export/{employee}?from&to&computer`, part 44c-4c, decided
+  2026-12-31): the period their page shows, as it shows it, a ZIP of CSV files (UTF-8 with its mark for
+  spreadsheets, a value a spreadsheet would take for a formula quoted): `person.csv` (their name and id, the period,
+  the computer chosen), `days.csv` (each day by computer: the active time, the time not gathered and each hour's, in
+  seconds), and the period's sums, each the most first and its others last (`row`: `listed` or `others`):
+  `programs.csv`, `titles.csv`, `started.csv`, `prints.csv`, `network.csv`. Linked from the page when it has days;
+  who may see the page may export it, the same checks first.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
@@ -754,7 +761,7 @@ from an employee's form, and from a computer's page:
   anyone else (the right "data" alone too) nothing, the pages not found.
 - **The audit log:** each opening of a person's page is an entry (`activity.view`: who, whose by their id, the period
   and the computer chosen), written in the transaction that reads the days: no day shown without it, none for a page
-  refused. A computer's page is one such entry for each person it shows (the computer named, and `page`:
+  refused; each export of it one so (`activity.export`). A computer's page is one such entry for each person it shows (the computer named, and `page`:
   `computer`, as it shows less than a person's), none for its power alone; a unit's or a site's sums one naming
   everyone in them, none for no one. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
   statistics, nor the person's name.
@@ -777,6 +784,24 @@ sequenceDiagram
       D->>W: the days (committed with the entry)
       W->>M: the page: the days and the period's sums
     end
+  end
+```
+
+A person's export, the same checks first:
+
+```mermaid
+sequenceDiagram
+  participant M as A member (browser)
+  participant W as The panel
+  participant D as PostgreSQL
+  M->>W: GET /c/{company}/statistics/export/{employee}?from&to&computer
+  W->>D: the member's scope, as for the person's page
+  alt no right, a period out of its bounds, a computer not theirs, no such person
+    W->>M: 404 or 400 (no entry)
+  else
+    W->>D: one transaction: their days on those computers, the entry activity.export
+    D->>W: the days (committed with the entry)
+    W->>M: a ZIP of CSV files: the person and period, the days, the period's sums
   end
 ```
 

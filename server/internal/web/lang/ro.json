@@ -2133,5 +2133,7 @@
  "stats.sumsaudit": "Această vedere este o înregistrare în jurnalul de audit al companiei care numește fiecare persoană din zilele sale din ultimele 90 de zile (după identificatori): cine a deschis-o, când, pentru ce perioadă.",
  "stats.sumkept": "Date anterioare din sumele păstrate (fiecare de cel puțin %d persoane, cu calculatoarele de atunci și fără nume): %d · cel mult %d persoane pe zi · zile: %d",
  "retention.k.activity_sums": "Sumele statisticilor unităților și sediilor păstrate după cele 90 de zile ale zilelor persoanelor (fiecare zi de cel puțin 5 persoane, fără nume)",
- "stats.sumkepthidden": "Date anterioare păstrate neafișate, deoarece un calculator din care au fost însumate nu mai este al dumneavoastră: %d."
+ "stats.sumkepthidden": "Date anterioare păstrate neafișate, deoarece un calculator din care au fost însumate nu mai este al dumneavoastră: %d.",
+ "stats.export": "Exportă perioada (ZIP cu fișiere CSV)",
+ "stats.exportnote": "Exportul este o înregistrare în jurnalul de audit al companiei, la fel ca această vedere."
 }
