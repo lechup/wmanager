@@ -7,6 +7,7 @@
 {{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
 {{if .Saved}}<p class="ok" role="status">{{t "memberrights.saved"}}</p>{{end}}
 {{$f := .Form}}
+{{with .PerRight}}<div class="notice" role="status"><p>{{t "memberrights.perright"}}</p><ul>{{range .}}<li>{{t (print "memberrights.right." .Right)}}: {{if .Groups}}{{join .Groups}}{{else}}—{{end}}</li>{{end}}</ul><p>{{t "memberrights.perrightsave"}}</p></div>{{end}}
 <form method="post" action="/c/{{.Company.ID}}/member/{{.Member.AccountID}}" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <fieldset><legend>{{t "people.rights"}}</legend>
 {{range .Rights}}<label class="check"><input type="checkbox" name="rights" value="{{.}}"{{if has $f.Rights .}} checked{{end}}> {{t (print "memberrights.right." .)}}</label>{{end}}

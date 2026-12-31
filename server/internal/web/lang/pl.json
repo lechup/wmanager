@@ -2101,5 +2101,7 @@
  "stats.audited": "Ten widok to wpis w dzienniku audytu firmy: kto otworzył czyje statystyki, kiedy i za jaki okres.",
  "stats.kind.store": "Aplikacja ze Sklepu",
  "stats.kind.elevated": "Program uruchomiony jako administrator",
- "stats.kind.none": "Brak okna na pierwszym planie"
+ "stats.kind.none": "Brak okna na pierwszym planie",
+ "memberrights.perright": "Logowanie przez SSO dało każde uprawnienie na jego własne grupy:",
+ "memberrights.perrightsave": "Zapisanie tego formularza da każdemu zaznaczonemu uprawnieniu wszystkie jednostki poniżej, do następnego logowania, które ustawi je znowu."
 }

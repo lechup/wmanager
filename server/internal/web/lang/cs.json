@@ -2101,5 +2101,7 @@
  "stats.audited": "Toto zobrazení je záznam v auditním protokolu firmy: kdo otevřel čí statistiky, kdy a za jaké období.",
  "stats.kind.store": "Aplikace ze Storu",
  "stats.kind.elevated": "Program spuštěný jako správce",
- "stats.kind.none": "Žádné okno v popředí"
+ "stats.kind.none": "Žádné okno v popředí",
+ "memberrights.perright": "Přihlášení přes SSO dalo každé právo na jeho vlastní skupiny:",
+ "memberrights.perrightsave": "Uložení tohoto formuláře dá každému zaškrtnutému právu všechny jednotky níže, dokud je další přihlášení znovu nenastaví."
 }

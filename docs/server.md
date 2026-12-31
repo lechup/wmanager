@@ -244,7 +244,9 @@ Each right is given over its own units (decided 2026-12-31): the panel's form gi
 units it names, and an SSO sign-in each right over the units of the person's rules that give it, so rules joined
 never give a right over another rule's units (a rule giving "statistics" over one office and another giving "data"
 over two give "statistics" over the one). `member_rights` keeps the units of them all (the form shows those) and, for
-an SSO sign-in's, each right's groups (`right_groups`); a group's rename or removal follows both.
+an SSO sign-in's, each right's groups (`right_groups`); a group's rename or removal follows both. A person's form
+says each right's groups when a sign-in set them so, and that saving it gives every right ticked all its units (until
+the next sign-in sets them again).
 
 Their units are groups and single computers. A group's computers are those the company's newest state puts in it, its
 default groups too; a computer the newest state doesn't list (one just enrolled) is in no one's units. The rights are

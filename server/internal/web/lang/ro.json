@@ -2101,5 +2101,7 @@
  "stats.audited": "Această vizualizare este o intrare în jurnalul de audit al firmei: cine a deschis statisticile cui, când și pentru ce perioadă.",
  "stats.kind.store": "O aplicație din Store",
  "stats.kind.elevated": "Un program rulat ca administrator",
- "stats.kind.none": "Nicio fereastră în prim-plan"
+ "stats.kind.none": "Nicio fereastră în prim-plan",
+ "memberrights.perright": "Autentificarea SSO a dat fiecare drept peste propriile grupuri:",
+ "memberrights.perrightsave": "Salvarea acestui formular dă fiecărui drept bifat toate unitățile de mai jos, până când următoarea autentificare le setează din nou."
 }

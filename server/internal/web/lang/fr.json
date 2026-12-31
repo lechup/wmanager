@@ -2101,5 +2101,7 @@
  "stats.audited": "Cette vue est une entrée du journal d'audit de l'entreprise : qui a ouvert les statistiques de qui, quand, pour quelle période.",
  "stats.kind.store": "Une application du Store",
  "stats.kind.elevated": "Un programme lancé en administrateur",
- "stats.kind.none": "Aucune fenêtre au premier plan"
+ "stats.kind.none": "Aucune fenêtre au premier plan",
+ "memberrights.perright": "Sa connexion SSO a donné chaque droit sur ses propres groupes :",
+ "memberrights.perrightsave": "Enregistrer ce formulaire donne à chaque droit coché toutes les unités ci-dessous, jusqu'à sa prochaine connexion qui les redéfinit."
 }

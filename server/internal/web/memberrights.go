@@ -28,6 +28,15 @@ type MemberRightsPage struct {
 	Computers []verify.Computer // the computers the newest state lists
 	Saved     bool
 	Error     string
+	// PerRight are the person's rights each over its own groups, as an SSO sign-in gave them (none: every right
+	// over the units below), said before the form, whose saving gives every right its units
+	PerRight []RightGroups
+}
+
+// RightGroups is a right and the groups it is given over.
+type RightGroups struct {
+	Right  string
+	Groups []string
 }
 
 func (s *Server) memberRightsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -69,6 +78,11 @@ func (s *Server) showMemberRights(w http.ResponseWriter, r *http.Request, ses au
 			return
 		}
 		p.Form = all[p.Member.AccountID]
+		if len(p.Form.RightGroups) > 0 {
+			for _, right := range p.Form.Rights {
+				p.PerRight = append(p.PerRight, RightGroups{Right: right, Groups: p.Form.GroupsOf(right)})
+			}
+		}
 	}
 	st, err := s.newestState(r, ses, c.ID)
 	if err != nil {

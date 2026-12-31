@@ -2101,5 +2101,7 @@
  "stats.audited": "Deze weergave is een regel in het auditlogboek van het bedrijf: wie wiens statistieken opende, wanneer en voor welke periode.",
  "stats.kind.store": "Een Store-app",
  "stats.kind.elevated": "Een programma uitgevoerd als beheerder",
- "stats.kind.none": "Geen venster op de voorgrond"
+ "stats.kind.none": "Geen venster op de voorgrond",
+ "memberrights.perright": "De SSO-aanmelding gaf elk recht over zijn eigen groepen:",
+ "memberrights.perrightsave": "Dit formulier opslaan geeft elk aangevinkt recht alle eenheden hieronder, tot de volgende aanmelding ze weer instelt."
 }

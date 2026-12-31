@@ -2101,5 +2101,7 @@
  "stats.audited": "Questa vista è una voce nel registro di audit dell'azienda: chi ha aperto le statistiche di chi, quando e per quale periodo.",
  "stats.kind.store": "Un'app dello Store",
  "stats.kind.elevated": "Un programma eseguito come amministratore",
- "stats.kind.none": "Nessuna finestra in primo piano"
+ "stats.kind.none": "Nessuna finestra in primo piano",
+ "memberrights.perright": "Il suo accesso SSO ha dato ogni diritto sui propri gruppi:",
+ "memberrights.perrightsave": "Salvare questo modulo dà a ogni diritto selezionato tutte le unità qui sotto, finché il suo prossimo accesso non le reimposta."
 }

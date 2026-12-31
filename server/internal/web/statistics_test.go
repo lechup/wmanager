@@ -206,6 +206,19 @@ func TestStatisticsPages(t *testing.T) {
 	if views() != 5 {
 		t.Fatal("entries:", views())
 	}
+	// Each right over its own groups (an SSO sign-in's): said on the person's form, before its saving gives them all
+	owner.get("/c/" + acme + "/member/" + personID)
+	if strings.Contains(owner.last, "each right over its own groups") {
+		t.Fatalf("said for the form's own: %.8000s", owner.last)
+	}
+	exec(`UPDATE member_rights SET groups = '{desks,labs}', rights = '{data,statistics}', right_groups = '{"data": ["desks", "labs"], "statistics": ["desks"]}'
+	      WHERE account_id = $1 AND company_id = $2`, personID, acme)
+	owner.get("/c/" + acme + "/member/" + personID)
+	if !strings.Contains(owner.last, "Their SSO sign-in gave each right over its own groups:") ||
+		!strings.Contains(owner.last, "<li>Seeing the statistics of use: the days people spent on the computers: desks</li>") ||
+		!strings.Contains(owner.last, "<li>Seeing the data: the inventory, and the jobs&#39; and actions&#39; runs: desks, labs</li>") {
+		t.Fatalf("the form, rights per group: %.8000s", owner.last)
+	}
 	// The entry names whose and the period, never the statistics; the company's page lists it
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "activity.view") || strings.Contains(owner.last, "notepad") {

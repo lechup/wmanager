@@ -2101,5 +2101,7 @@
  "stats.audited": "Esta vista é uma entrada no registo de auditoria da empresa: quem abriu as estatísticas de quem, quando e para que período.",
  "stats.kind.store": "Uma aplicação da Store",
  "stats.kind.elevated": "Um programa executado como administrador",
- "stats.kind.none": "Nenhuma janela em primeiro plano"
+ "stats.kind.none": "Nenhuma janela em primeiro plano",
+ "memberrights.perright": "O seu início de sessão SSO deu cada direito sobre os seus próprios grupos:",
+ "memberrights.perrightsave": "Guardar este formulário dá a cada direito assinalado todas as unidades abaixo, até o próximo início de sessão as definir de novo."
 }

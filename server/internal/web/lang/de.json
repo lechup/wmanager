@@ -2101,5 +2101,7 @@
  "stats.audited": "Diese Ansicht ist ein Eintrag im Audit-Protokoll der Firma: wer wessen Statistik wann für welchen Zeitraum geöffnet hat.",
  "stats.kind.store": "Eine Store-App",
  "stats.kind.elevated": "Ein als Administrator ausgeführtes Programm",
- "stats.kind.none": "Kein Fenster im Vordergrund"
+ "stats.kind.none": "Kein Fenster im Vordergrund",
+ "memberrights.perright": "Die SSO-Anmeldung gab jedes Recht über seine eigenen Gruppen:",
+ "memberrights.perrightsave": "Das Speichern dieses Formulars gibt jedem angekreuzten Recht alle Einheiten unten, bis die nächste Anmeldung sie wieder setzt."
 }
