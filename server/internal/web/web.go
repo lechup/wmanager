@@ -291,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/employees", s.full(s.employeesPage))
 	mux.HandleFunc("GET /c/{company}/statistics", s.full(s.statisticsPage))
 	mux.HandleFunc("GET /c/{company}/statistics/{employee}", s.full(s.personStatisticsPage))
+	mux.HandleFunc("GET /c/{company}/computer/{computer}/statistics", s.full(s.computerStatisticsPage))
 	mux.HandleFunc("GET /c/{company}/employee/{employee}", s.full(s.employeePage))
 	mux.HandleFunc("POST /c/{company}/employee/{employee}", s.full(s.saveEmployee))
 	mux.HandleFunc("POST /c/{company}/employee/{employee}/remove", s.full(s.removeEmployee))

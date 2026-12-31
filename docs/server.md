@@ -696,11 +696,12 @@ server](agent.md#the-days-to-the-server)); the server keeps, of each, the one th
 - **Read by the server only:** the tables have no member's policy; the panel's pages read them through the server's
   own role after its check of the right "statistics". Neither the API's tokens nor the event receivers get them.
 
-The panel's pages (part 44c-3), linked from the company's page for those who may see them and from an employee's
-form:
+The panel's pages (parts 44c-3 and 44c-4a), linked from the company's page for those who may see them, from an
+employee's form, and from a computer's page:
 
-- **Statistics of use** (`/c/{company}/statistics`): the people with days kept, each with how many and the latest;
-  no time of theirs (decided 2026-12-31): that is a person's page's, which the audit log has.
+- **Statistics of use** (`/c/{company}/statistics`): the people with days kept, each with how many and the latest,
+  and the computers listed now with days kept, each with how many people and the latest; no time of theirs (decided
+  2026-12-31): that is a person's or a computer's page's, which the audit log has.
 - **A person's page** (`/c/{company}/statistics/{employee}`, the id as the agents give it or as the list has it): their
   days in a period (from and to, the week to today at first, at most 90 days within the 90 kept, by the computers'
   dates), on all the computers or one (an administrator's choice has the removed ones the person has days on too);
@@ -709,12 +710,20 @@ form:
   printer, the network per program (each the most first, 100 at most, the rest summed as others). Each day's sums are
   added to the period's as it is read, 5,000 names of a kind told apart at most (past them a new one goes to the
   others at once): a computer giving days of new names each can't fill the server's memory with one page.
+- **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
+  programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
+  and the rest summed, summed by the database), the most active first, 100 people at most (the rest counted, not
+  shown); and its own days of power (sleeps, hibernations, the time asleep, on the mains and on battery) and its
+  batteries as the newest day in the period gives them (their wear: the share of the design's capacity no longer
+  held), which are no person's. A person's name leads to their page for that computer, a day's computer on a
+  person's page to the computer's.
 - **Who sees what:** the company's administrators all of it, the days on removed computers too; a person with
   "statistics" the days on the computers of their units as they are now (the newest signed state's), the people with
   no day there not found; anyone else (the right "data" alone too) nothing, the pages not found.
 - **The audit log:** each opening of a person's page is an entry (`activity.view`: who, whose by their id, the period
   and the computer chosen), written in the transaction that reads the days: no day shown without it, none for a page
-  refused. The list of people is none. The log being every member's to read, it shows who looked, never the
+  refused. A computer's page is one such entry for each person it shows (the computer named), none for its power
+  alone. The list of people and computers is none. The log being every member's to read, it shows who looked, never the
   statistics, nor the person's name.
 
 ```mermaid
@@ -735,6 +744,25 @@ sequenceDiagram
       D->>W: the days (committed with the entry)
       W->>M: the page: the days and the period's sums
     end
+  end
+```
+
+A computer's page, the same scope checked first:
+
+```mermaid
+sequenceDiagram
+  participant M as A member (browser)
+  participant W as The panel
+  participant D as PostgreSQL
+  M->>W: GET /c/{company}/computer/{computer}/statistics?from&to
+  W->>D: the member's scope: the computer's statistics theirs?
+  alt not theirs, or a period out of its bounds
+    W->>M: 404 or 400 (no entry)
+  else
+    W->>D: one transaction: each person's sums on it (100 most active, 5 programs each), its power days
+    W->>D: an entry activity.view for each person shown (whose, the period, the computer)
+    D->>W: committed together
+    W->>M: the page: the people's time and programs, the power and batteries
   end
 ```
 

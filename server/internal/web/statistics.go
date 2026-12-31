@@ -28,8 +28,15 @@ const StatisticsPeriod = 7
 
 // StatisticsPage is the people with days kept on the computers the account may see them on.
 type StatisticsPage struct {
-	Company accounts.Company
-	People  []activity.Person
+	Company   accounts.Company
+	People    []activity.Person
+	Computers []StatisticsComputer
+}
+
+// StatisticsComputer is a computer with days kept on the list: its name, and how many people and the latest date.
+type StatisticsComputer struct {
+	computers.Computer
+	activity.Machine
 }
 
 // PersonStatisticsPage is a person's days in a period, on the computers the account may see them on.
@@ -108,16 +115,28 @@ func (s *Server) statisticsScope(w http.ResponseWriter, r *http.Request, ses aut
 }
 
 func (s *Server) statisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	c, scope, _, ok := s.statisticsScope(w, r, ses)
+	c, scope, shown, ok := s.statisticsScope(w, r, ses)
 	if !ok {
 		return
 	}
-	people, err := activity.People(r.Context(), s.Store, c.ID, scope)
+	p := StatisticsPage{Company: c}
+	var err error
+	if p.People, err = activity.People(r.Context(), s.Store, c.ID, scope); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	machines, err := activity.Machines(r.Context(), s.Store, c.ID, scope)
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "statistics", &ses, Page{Data: StatisticsPage{Company: c, People: people}})
+	// The computers listed now, by name (a removed one's days are on its people's pages)
+	for _, pc := range shown {
+		if i := slices.IndexFunc(machines, func(m activity.Machine) bool { return m.ID == pc.ID }); i >= 0 {
+			p.Computers = append(p.Computers, StatisticsComputer{pc, machines[i]})
+		}
+	}
+	s.render(w, r, http.StatusOK, "statistics", &ses, Page{Data: p})
 }
 
 func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -125,19 +144,10 @@ func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, se
 	if !ok {
 		return
 	}
-	now := s.Auth.Now()
-	today := now.UTC().Truncate(24 * time.Hour)
-	q := r.URL.Query()
 	// The employee's id as the agents give it (32 hex), or as the list's form has it (a UUID)
 	employee := strings.ReplaceAll(strings.ToLower(r.PathValue("employee")), "-", "")
-	p := PersonStatisticsPage{Company: c, Employee: employee, IsAdmin: c.Role == "admin", Computers: shown,
-		Period: activity.Period{From: q.Get("from"), To: q.Get("to"), Computer: q.Get("computer")},
-		Oldest: today.AddDate(0, 0, -activity.MaxPeriod+1).Format(time.DateOnly)}
-	if p.Period.From == "" && p.Period.To == "" {
-		p.Period.From, p.Period.To = today.AddDate(0, 0, -StatisticsPeriod+1).Format(time.DateOnly), today.Format(time.DateOnly)
-	}
-	if !activity.CheckPeriod(p.Period, now) {
-		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+	p := PersonStatisticsPage{Company: c, Employee: employee, IsAdmin: c.Role == "admin", Computers: shown}
+	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
 		return
 	}
 	if p.IsAdmin { // the removed computers the person has days on, to choose one
@@ -179,6 +189,64 @@ func (s *Server) personStatisticsPage(w http.ResponseWriter, r *http.Request, se
 		p.Hours = append(p.Hours, bar)
 	}
 	s.render(w, r, http.StatusOK, "statistics_person", &ses, Page{Data: p})
+}
+
+// statisticsPeriod is the period asked (the week to today when none is) and the first date to choose; ok false, a
+// bad request written, when it isn't one to read.
+func (s *Server) statisticsPeriod(w http.ResponseWriter, r *http.Request) (activity.Period, string, bool) {
+	now := s.Auth.Now()
+	today := now.UTC().Truncate(24 * time.Hour)
+	q := r.URL.Query()
+	p := activity.Period{From: q.Get("from"), To: q.Get("to"), Computer: q.Get("computer")}
+	if p.From == "" && p.To == "" {
+		p.From, p.To = today.AddDate(0, 0, -StatisticsPeriod+1).Format(time.DateOnly), today.Format(time.DateOnly)
+	}
+	if !activity.CheckPeriod(p, now) {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return p, "", false
+	}
+	return p, today.AddDate(0, 0, -activity.MaxPeriod+1).Format(time.DateOnly), true
+}
+
+// ComputerStatisticsPage is a computer's statistics in a period: each person's time and programs on it, and its
+// power.
+type ComputerStatisticsPage struct {
+	Company  accounts.Company
+	Computer computers.Computer
+	Period   activity.Period
+	Oldest   string
+	activity.ComputerViewed
+	// Batteries are its batteries as the newest day in the period that names them gives them
+	Batteries []activity.Battery
+}
+
+func (s *Server) computerStatisticsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, _, shown, ok := s.statisticsScope(w, r, ses)
+	if !ok {
+		return
+	}
+	i := slices.IndexFunc(shown, func(pc computers.Computer) bool { return pc.ID == r.PathValue("computer") })
+	if i < 0 {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	p := ComputerStatisticsPage{Company: c, Computer: shown[i]}
+	if p.Period, p.Oldest, ok = s.statisticsPeriod(w, r); !ok {
+		return
+	}
+	p.Period.Computer = p.Computer.ID
+	var err error
+	if p.ComputerViewed, err = activity.ViewComputer(r.Context(), s.Store, ses.AccountID, c.ID, p.Computer.ID, p.Period); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	for _, d := range p.Power {
+		if len(d.Power.Batteries) > 0 {
+			p.Batteries = activity.Batteries(d.Power.Batteries)
+			break
+		}
+	}
+	s.render(w, r, http.StatusOK, "statistics_computer", &ses, Page{Data: p})
 }
 
 // hoursMinutes is a time in milliseconds as hours and minutes (7:05).

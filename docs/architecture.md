@@ -411,7 +411,7 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
 | --- | --- | --- |
 | seeing the data | the inventory, reports, logs and the output of jobs, in the panel | the server |
 | actions approved in advance | starting them from the panel | the server; the computer still checks the action's own limits |
-| statistics (v1.5) | the days people spent on those computers: their statistics of use in the panel, each opening of a person's in the audit log ([Statistics of the computers' use](server.md#statistics-of-the-computers-use)) | the server |
+| statistics (v1.5) | the days people spent on those computers: their statistics of use in the panel (a person's, a computer's), each person shown in the audit log ([Statistics of the computers' use](server.md#statistics-of-the-computers-use)) | the server |
 | remote session (v2, planned) | view, control, files or privacy mode, as given; each session signed in `wmanager-sign` with the person's own key. Control lets the person do what the signed-in user can and answer a UAC prompt, so it can be full control of the computer | the computer |
 | remote work (v2, planned) | working on the computers given, in the person's own Windows account without administrator rights, behind a black screen; a second factor the computer checks before every connection (see [Remote work](#remote-work)) | the computer |
 | single jobs | scripts, signed with the person's own key, with only the secrets the state grants that person; that is as much as full control of those computers, including the secrets kept on them | the computer |

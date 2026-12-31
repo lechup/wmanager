@@ -92,3 +92,12 @@ func TestCheckPeriod(t *testing.T) {
 		}
 	}
 }
+
+// A battery's wear: the share of its design's capacity it no longer holds; none when unknown or not below it.
+func TestBatteries(t *testing.T) {
+	got := Batteries([]agentproto.ActivityBattery{{Name: "A", DesignMWh: 50000, FullMWh: 40000}, {Name: "B", DesignMWh: 0, FullMWh: 40000},
+		{Name: "C", DesignMWh: 40000, FullMWh: 45000}, {Name: "D", DesignMWh: 40000}})
+	if len(got) != 4 || got[0].WornPercent != 20 || got[1].WornPercent != 0 || got[2].WornPercent != 0 || got[3].WornPercent != 0 || got[0].Name != "A" {
+		t.Fatalf("%+v", got)
+	}
+}

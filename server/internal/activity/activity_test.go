@@ -193,3 +193,38 @@ func TestTake(t *testing.T) {
 		t.Fatal("not pruned after its 90 days:", n)
 	}
 }
+
+// The computers with days: each with its people (each one once) and its latest date, of the computers given only.
+func TestMachines(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	now := time.Date(2027, 3, 2, 3, 0, 0, 0, time.UTC)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	var acme, anna, ola string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Anna', $2) RETURNING replace(id::text, '-', '')`, acme, now).Scan(&anna); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Ola', $2) RETURNING replace(id::text, '-', '')`, acme, now).Scan(&ola)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []struct{ pc, emp, date string }{{a, anna, "2027-02-27"}, {a, anna, "2027-02-28"}, {a, ola, "2027-02-26"}, {b, ola, "2027-03-01"}} {
+		if kept, err := activity.Take(ctx, s, acme, d.pc, agentproto.ActivitySend{Rev: 1, Day: agentproto.ActivityDay{Date: d.date, Employee: d.emp, ActiveMs: 1000}}, now); err != nil || !kept {
+			t.Fatal(kept, err)
+		}
+	}
+	all, err := activity.Machines(ctx, s, acme, nil)
+	if err != nil || len(all) != 2 || all[0] != (activity.Machine{ID: a, People: 2, Last: "2027-02-28"}) || all[1] != (activity.Machine{ID: b, People: 1, Last: "2027-03-01"}) {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if one, err := activity.Machines(ctx, s, acme, []string{b}); err != nil || len(one) != 1 || one[0].ID != b {
+		t.Fatalf("%+v %v", one, err)
+	}
+	if none, err := activity.Machines(ctx, s, acme, []string{}); err != nil || none != nil {
+		t.Fatalf("%+v %v", none, err)
+	}
+}

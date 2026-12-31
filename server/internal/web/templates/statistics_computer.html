@@ -1,0 +1,31 @@
+{{define "title"}}{{t "stats.title"}}: {{.Data.Computer.Name}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$per := .Period}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/statistics">{{t "stats.title"}}</a></p>
+<h1>{{t "stats.title"}}: {{.Computer.Name}}</h1>
+<p class="muted">{{t "stats.computerintro"}}</p>
+<form method="get" action="/c/{{.Company.ID}}/computer/{{.Computer.ID}}/statistics">
+  <label>{{t "stats.from"}} <input type="date" name="from" value="{{.Period.From}}" min="{{.Oldest}}" required></label>
+  <label>{{t "stats.to"}} <input type="date" name="to" value="{{.Period.To}}" min="{{.Oldest}}" required></label>
+  <button>{{t "events.show"}}</button>
+</form>
+<h2>{{t "stats.people"}}</h2>
+{{if .Users}}<table>
+<thead><tr><th>{{t "stats.person"}}</th><th>{{t "stats.days"}}</th><th>{{t "stats.active"}}</th><th>{{t "stats.notgatheredcol"}}</th><th>{{t "stats.programs"}}</th></tr></thead>
+<tbody>{{range .Users}}<tr><td><a href="/c/{{$id}}/statistics/{{.ID}}?from={{$per.From}}&amp;to={{$per.To}}&amp;computer={{$per.Computer}}">{{.Name}}</a></td><td>{{.Days}}</td><td>{{hm .ActiveMs}}</td><td>{{hm .NotGatheredMs}}</td>
+<td>{{range $i, $x := .Programs}}{{if $i}}<br>{{end}}{{if .Name}}{{.Name}} {{end}}{{if .Program}}<code>{{.Program}}</code>{{else}}<span class="muted">{{t (print "stats.kind." .Kind)}}</span>{{end}}{{if .App}} <span class="muted">{{.App}}</span>{{end}} {{hm .Ms}}{{end}}{{if .OtherProgramsMs}}{{if .Programs}}<br>{{end}}<span class="muted">{{t "stats.others"}}</span> {{hm .OtherProgramsMs}}{{end}}</td></tr>{{end}}</tbody>
+</table>
+{{if .More}}<p class="muted">{{t "stats.morepeople" .More}}</p>{{end}}{{else}}<p class="muted">{{t "stats.nodays"}}</p>{{end}}
+<h2>{{t "stats.power"}}</h2>
+{{if .Power}}<table>
+<thead><tr><th>{{t "stats.date"}}</th><th>{{t "stats.sleeps"}}</th><th>{{t "stats.hibernations"}}</th><th>{{t "stats.slept"}}</th><th>{{t "stats.onmains"}}</th><th>{{t "stats.onbattery"}}</th></tr></thead>
+<tbody>{{range .Power}}<tr><td>{{.Date}}</td><td>{{.Power.Sleeps}}</td><td>{{.Power.Hibernations}}</td><td>{{hm .Power.SleptMs}}</td><td>{{hm .Power.OnMainsMs}}</td><td>{{hm .Power.OnBatteryMs}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "stats.nopower"}}</p>{{end}}
+{{if .Batteries}}<h2>{{t "stats.batteries"}}</h2>
+<table>
+<thead><tr><th>{{t "stats.battery"}}</th><th>{{t "stats.design"}}</th><th>{{t "stats.full"}}</th><th>{{t "stats.worn"}}</th><th>{{t "stats.cycles"}}</th></tr></thead>
+<tbody>{{range .Batteries}}<tr><td>{{.Name}}</td><td>{{.DesignMWh}}</td><td>{{.FullMWh}}</td><td>{{.WornPercent}}%</td><td>{{.Cycles}}</td></tr>{{end}}</tbody>
+</table>{{end}}
+<p class="muted">{{t "stats.computeraudited"}}</p>
+{{end}}
+{{end}}

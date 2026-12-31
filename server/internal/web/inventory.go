@@ -58,6 +58,7 @@ type ComputerPage struct {
 	RecordSite     string
 	RecordDiffers  bool
 	IsAdmin        bool
+	Statistics     bool // the account may see its statistics of use (v1.5, part 44c-4a)
 	// Events are its newest security events, Losses those not kept and stretches lost (v1.2, requirement 29)
 	Events   []events.Stored
 	Losses   []EventLoss
@@ -214,7 +215,7 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	p := ComputerPage{Company: c, Computer: list[i], IsAdmin: c.Role == "admin"}
+	p := ComputerPage{Company: c, Computer: list[i], IsAdmin: c.Role == "admin", Statistics: sc.May(statements.RightStatistics, list[i].ID)}
 	if p.Alerts, _, err = alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, func(pc string) bool { return pc == p.Computer.ID },
 		noNetwork, s.Auth.Now(), 0); err != nil {
 		s.internal(w, r, err)
