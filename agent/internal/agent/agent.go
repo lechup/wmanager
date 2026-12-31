@@ -173,6 +173,9 @@ type Agent struct {
 	// ReadEvents reads the security events after the bookmarks, at most max (winagent; v1.2, requirement 29); nil
 	// reads none, and none are given
 	ReadEvents func(ctx context.Context, bookmarks map[string]int64, max int) (EventsRead, error)
+	// ActivityDir is the folder of the statistics' days (agent/internal/activity's Store; v1.5, part 44c-2), given
+	// the server; "" gives none
+	ActivityDir string
 	// ReadAdapters reads the computer's connected physical network adapters by their MAC address (winagent; v1.4),
 	// put into the inventory's now.adapters as a report is given; nil reads none, and the report goes as written
 	ReadAdapters func() (map[string]agentproto.Adapter, error)
@@ -243,10 +246,11 @@ type Agent struct {
 	networksAt  time.Time
 	networksOf  *verify.State
 	// merged is the report written at mergedAt with its adapters, until the server has it
-	merged    []byte
-	mergedAt  time.Time
-	eventsAt  time.Time  // when the logs were last read
-	refusedMu sync.Mutex // RefusedFile's
+	merged     []byte
+	mergedAt   time.Time
+	eventsAt   time.Time  // when the logs were last read
+	activityAt time.Time  // when the statistics' days were last looked at
+	refusedMu  sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
@@ -681,6 +685,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipBIOSUpdate(ctx)
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
+		a.shipActivity(ctx)
 		a.prepareRelease(ctx)
 		if a.updateSelf(ctx, stopJobs) {
 			return ErrUpdated // the platform starts the new program; no install starts before (the lock kept)

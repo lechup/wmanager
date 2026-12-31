@@ -296,6 +296,18 @@ func (c *Client) SendEvents(ctx context.Context, send string, evs []agentproto.S
 	return out.Kept, out.Dropped, nil
 }
 
+// SendActivity gives the server a day of the statistics of the computer's use (v1.5, part 44c-2): whether it kept it
+// (false: it has the day as made later, or keeps none of it).
+func (c *Client) SendActivity(ctx context.Context, send agentproto.ActivitySend) (bool, error) {
+	var out struct {
+		Kept bool `json:"kept"`
+	}
+	if err := c.call(ctx, http.MethodPost, "activity", send, true, &out); err != nil {
+		return false, err
+	}
+	return out.Kept, nil
+}
+
 // SendMarkStep tells the server a step of the computer's acting on one of its marks (its statement's hash, hex; v1.2,
 // requirement 30): shutdown, locking, locked, relocked, found, wiping, wipefallback or failed, with what it says.
 func (c *Client) SendMarkStep(ctx context.Context, mark, step, detail string) error {

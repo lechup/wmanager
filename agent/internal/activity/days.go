@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lechup/wmanager/internal/agentproto"
 )
 
 // The day's sums (docs/v1.5.md, "How it reaches the server"): for each person and day on the computer, the active
@@ -707,4 +709,37 @@ func UserPath(path, profile string) string {
 		return path
 	}
 	return `%USERPROFILE%` + path[len(profile):]
+}
+
+// Wire is the day as the server takes it (agentproto.ActivitySend, part 44c-2): its sums, its marks left out (they
+// are the computer's own), fitted to the call's limits (agentproto.NormalActivityDay).
+func (d Day) Wire() agentproto.ActivityDay {
+	w := agentproto.ActivityDay{Date: d.Date, Employee: d.Employee, ActiveMs: d.ActiveMs, HoursMs: d.HoursMs,
+		OtherPrograms: d.OtherPrograms, OtherTitles: d.OtherTitles, NotGathered: d.NotGathered, OtherStarted: d.OtherStarted,
+		OtherPrints:  agentproto.ActivityPrints{Jobs: d.OtherPrints.Jobs, Pages: d.OtherPrints.Pages},
+		OtherNetwork: agentproto.ActivityNetwork{SentBytes: d.OtherNetwork.SentBytes, RecvBytes: d.OtherNetwork.RecvBytes}}
+	for _, p := range d.Programs {
+		w.Programs = append(w.Programs, agentproto.ActivityProgram{Program: p.Program, Name: p.Name, Kind: p.Kind, App: p.App, Ms: p.Ms})
+	}
+	for _, t := range d.Titles {
+		w.Titles = append(w.Titles, agentproto.ActivityTitle{Browser: t.Browser, Title: t.Title, Ms: t.Ms})
+	}
+	for _, s := range d.Started {
+		w.Started = append(w.Started, agentproto.ActivityStarted{Program: s.Program, Windows: s.Windows, Count: s.Count})
+	}
+	for _, p := range d.Prints {
+		w.Prints = append(w.Prints, agentproto.ActivityPrints{Printer: p.Printer, Jobs: p.Jobs, Pages: p.Pages})
+	}
+	for _, n := range d.Network {
+		w.Network = append(w.Network, agentproto.ActivityNetwork{Program: n.Program, SentBytes: n.SentBytes, RecvBytes: n.RecvBytes})
+	}
+	if p := d.Power; p != nil {
+		w.Power = &agentproto.ActivityPower{Sleeps: p.Sleeps, Hibernations: p.Hibernations, SleptMs: p.SleptMs,
+			OnMainsMs: p.OnMainsMs, OnBatteryMs: p.OnBatteryMs}
+		for _, b := range p.Batteries {
+			w.Power.Batteries = append(w.Power.Batteries, agentproto.ActivityBattery{Name: b.Name, DesignMWh: b.DesignMWh,
+				FullMWh: b.FullMWh, Cycles: b.Cycles})
+		}
+	}
+	return agentproto.NormalActivityDay(w)
 }
