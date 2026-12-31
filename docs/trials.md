@@ -2011,6 +2011,13 @@ last 40 days taken as gathered.
   under `%USERPROFILE%` and 8 others; services' and packages' rows and other accounts' left.
 - **Power, again:** the three hibernations of trial 69's day read (their boots of type 2), no Fast Startup.
 
+- **Again, after the review** (the rows decided up to a floor, the read in a goroutine of its own): the first read
+  1 minute 33 seconds, 301 rows after the floor (the last 10 days taken as gathered), the newest at 23:27 UTC, 16
+  counted (none of the last two hours' or of an hour partly before the period); the second, at once, 89 rows after
+  the new floor (the last two hours'), none counted: no row twice. A Windows program run in the person's account
+  (`C:\windows\system32\wermgr.exe`) is theirs by its path, as the design has it.
+- **On CI** (Windows Server): SRUM's database has no network table; the read (3 seconds, 219 ids) has none to count.
+
 **What it decides:** nothing new: trial 56's way holds in the service. SRUM's paths are lower case (the programs
 started keep Windows' own case): the server compares them so.
 
