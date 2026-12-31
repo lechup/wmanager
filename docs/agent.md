@@ -1809,7 +1809,7 @@ time, each hour's, the time not gathered, the power's) brought within their boun
 counted in two sessions at once past the day's, say); so an odd program or count doesn't cost the day. A member the
 call doesn't know is left out, not refused (a newer agent's day kept by an older server). A body is 8 MB at most, 2
 calls at once on the server. 400 is a day the server will never take (its date, its employee, a computer's own day
-holding more than its power or a person's holding power: the computer drops it); 429 one to give again later (the computer past 300 days kept in
+without its power or holding more, a person's holding power: the computer drops it); 429 one to give again later (the computer past 300 days kept in
 the hour); 200 with `kept` false one it has a later of, one older than it keeps (90 days), an employee's not on the
 company's list, or one past 200 people on the computer that date.
 
