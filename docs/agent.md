@@ -1807,17 +1807,19 @@ Part 44e-3 ([The notice and the start date](v1.5.md#the-notice-and-the-start-dat
 - **Shown:** at the first sign-in of an employee's session (its sign-in's time, `WTSSessionInfoEx`) after the agent
   set the notice, while the sign-in shows it: a setting the sign-in stopped showing before anyone signed in (the
   company's own set over it, an automatic sign-in) is void, and the notice set again counts from then; so does one
-  written again before it was shown. A sign-in ahead of the clock doesn't count, and a setting or a showing more than
-  a day ahead of it (a clock set back since) is counted again. The computer gathers from the start date (00:00 by its
+  written again before it was shown. A sign-in ahead of the clock doesn't count, and a setting or a showing ahead of
+  it (a clock set back since) is never moved back: it waits for the clock, so no sign-in while the clock is behind
+  counts. The computer gathers from the start date (00:00 by its
   clock), but never before 14 days after that sign-in: each computer counts its own, one enrolled later or installed
   again too, so a state hidden from an administrator can't skip the notice (decided 2027-01-01). A new announced day
   is a new notice, shown and counted again; a notice's text changed with the same day is written again, its days as
   they were.
 - **Kept:** `activity-notice.json`: the announced day, when the notice was set and shown, the legal notice as the
-  agent wrote it, kept before it is written at the sign-in (so none of the agent's is left there unknown), read when
-  the agent loads (the gathering starts before its loop). Gathering turned off, or the computer left out: its days
+  agent wrote it, kept before it is written at the sign-in with the agent's the sign-in held then (so a write that
+  fails, or is half done, leaves none of the agent's there unknown), read when the agent loads (the gathering starts
+  before its loop). Coming back from the helper's, the computer gathers again only once its notice is written. Gathering turned off, or the computer left out: its days
   made void first, then the agent's own legal notice taken off (the company's set since left as it is) and the file
-  removed. The uninstall takes it off too (`ClearLegalNotice`), and sets back the settings the gathering set
+  removed. The uninstall takes it off too, or half of it (`ClearNotice`), and sets back the settings the gathering set
   (`SetBackSources`), with the agent stopped, before its folder goes.
 - **Turned on or off:** told to the gathering at once (`OnGathering`: the sources read and the sessions looked at),
   each look and each read asking `Gathering` again. The print log's clears the gathering made are noted before the

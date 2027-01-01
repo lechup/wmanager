@@ -90,15 +90,4 @@ func EmployeeSignIns() ([]time.Time, error) {
 
 // ClearLegalNotice takes the statistics' notice off the sign-in, as the agent's folder dir keeps it (the agent's
 // uninstall): the legal notice left as it is when it isn't the agent's.
-func ClearLegalNotice(dir string) error {
-	caption, text, ok, err := agent.NoticeWritten(dir)
-	if err != nil || !ok {
-		return err
-	}
-	l := LegalNotice{}
-	c, t, err := l.Read()
-	if err != nil || c != caption || t != text {
-		return err
-	}
-	return l.Write("", "")
-}
+func ClearLegalNotice(dir string) error { return agent.ClearNotice(dir, LegalNotice{}) }

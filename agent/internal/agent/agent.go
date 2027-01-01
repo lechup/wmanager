@@ -261,6 +261,7 @@ type Agent struct {
 	noticeNow    atomic.Pointer[noticeKept]
 	noticeLoaded bool
 	noticeNote   string // what reading it said, logged at the loop's first round
+	noticeAhead  bool   // set or shown ahead of the clock, as last told
 	gatheringWas bool
 	refusedMu    sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
@@ -672,6 +673,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	var applyAt time.Time
 	failedFor := "" // the state the waiting is for: a newer one is tried at once
 	for ctx.Err() == nil {
+		a.syncNotice() // first: what changed at the sign-in while the service was stopped, or since the last round
 		if a.Due() && failedFor != statementHash(*a.Held.State) {
 			applyAt, applyFails = time.Time{}, 0
 		}
@@ -699,7 +701,6 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
 		a.shipActivity(ctx)
-		a.syncNotice()
 		a.prepareRelease(ctx)
 		if a.updateSelf(ctx, stopJobs) {
 			return ErrUpdated // the platform starts the new program; no install starts before (the lock kept)

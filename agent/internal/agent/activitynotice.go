@@ -38,8 +38,17 @@ type noticeKept struct {
 	Shown     time.Time `json:"shown,omitzero"`
 	Caption   string    `json:"caption,omitempty"`
 	Text      string    `json:"text,omitempty"`
+	// WasCaption and WasText: what of the agent's the sign-in held when it wrote another, until that one is in place
+	// (a write that failed leaves it there, still the agent's)
+	WasCaption string `json:"was_caption,omitempty"`
+	WasText    string `json:"was_text,omitempty"`
 	// Helper: the sign-in screen can't show it (the company's own legal notice there, or an automatic sign-in)
 	Helper bool `json:"helper,omitempty"`
+}
+
+// written are the legal notices the agent wrote, as kept.
+func (k *noticeKept) written() [][2]string {
+	return [][2]string{{k.Caption, k.Text}, {k.WasCaption, k.WasText}}
 }
 
 // activityHere is the held state's statistics member and whether it has this computer gather (on, none of its groups
@@ -109,6 +118,9 @@ func (a *Agent) keepNotice(k *noticeKept) error {
 		}
 	} else if err := write(a.Dir, ActivityNoticeFile, *k); err != nil {
 		return err
+	} else {
+		c := *k // a copy: the caller's goes on changing, the gathering reading this one
+		k = &c
 	}
 	a.noticeNow.Store(k)
 	return nil
@@ -164,7 +176,7 @@ func (a *Agent) syncNotice() {
 		}
 		// Its days void first (a failure below mustn't leave them for a later turning on), what it wrote kept
 		if kept.Announced != "" || !kept.Set.IsZero() {
-			void := &noticeKept{Caption: kept.Caption, Text: kept.Text}
+			void := &noticeKept{Caption: kept.Caption, Text: kept.Text, WasCaption: kept.WasCaption, WasText: kept.WasText}
 			if err := a.keepNotice(void); err != nil {
 				a.Log.Warn("the statistics' notice kept can't be changed", "err", err)
 				return
@@ -176,7 +188,7 @@ func (a *Agent) syncNotice() {
 			a.Log.Warn("the sign-in's legal notice can't be read", "err", err)
 			return
 		}
-		if theAgents(caption, text, [2]string{kept.Caption, kept.Text}) {
+		if theAgents(caption, text, kept.written()...) {
 			if err := a.Legal.Write("", ""); err != nil {
 				a.Log.Warn("the statistics' notice can't be taken off the sign-in", "err", err)
 				return
@@ -193,13 +205,18 @@ func (a *Agent) syncNotice() {
 	if kept != nil {
 		next = *kept
 		if kept.Announced != act.Announced { // a new notice: shown again, its days counted again
-			next = noticeKept{Announced: act.Announced, Caption: kept.Caption, Text: kept.Text}
+			next = noticeKept{Announced: act.Announced, Caption: kept.Caption, Text: kept.Text, WasCaption: kept.WasCaption,
+				WasText: kept.WasText}
 		}
 	}
-	if next.Set.After(now.Add(24*time.Hour)) || next.Shown.After(now.Add(24*time.Hour)) {
-		a.Log.Warn("the statistics' notice was set or shown ahead of the clock: shown again", "set", next.Set,
-			"shown", next.Shown)
-		next.Set, next.Shown = time.Time{}, time.Time{}
+	// Set or shown ahead of the clock (one set back since): never moved back, so a sign-in while the clock is behind
+	// isn't one past the notice; it waits for the clock (a new announced day starts it again)
+	if ahead := next.Set.After(now.Add(24*time.Hour)) || next.Shown.After(now.Add(24*time.Hour)); ahead != a.noticeAhead {
+		a.noticeAhead = ahead
+		if ahead {
+			a.Log.Warn("the statistics' notice was set or shown ahead of the clock: waiting for it", "set", next.Set,
+				"shown", next.Shown)
+		}
 	}
 	caption, text, err := a.Legal.Read()
 	if err != nil {
@@ -213,7 +230,7 @@ func (a *Agent) syncNotice() {
 	}
 	want := [2]string{}
 	want[0], want[1] = noticeOf(act.Notice)
-	mine := theAgents(caption, text, [2]string{next.Caption, next.Text}, want)
+	mine := theAgents(caption, text, append(next.written(), want)...)
 	free := caption == "" && text == "" || mine
 	switch {
 	case auto || !free: // the helper's to show (part 44e-3b): what the sign-in shows isn't its notice
@@ -228,9 +245,14 @@ func (a *Agent) syncNotice() {
 			next.Set = time.Time{}
 		}
 	case caption != want[0] || text != want[1]:
-		// Kept first as written, then written: the sign-in's new notice counted from its write
-		next.Caption, next.Text, next.Helper = want[0], want[1], false
-		if err := a.keepNotice(&next); err != nil {
+		// Kept first as it is to be written, with what of the agent's the sign-in holds now (still its own should the
+		// write fail), as the helper's or not as before; then written: the sign-in's new notice counted from its write
+		pre := next
+		pre.Caption, pre.Text, pre.WasCaption, pre.WasText = want[0], want[1], "", ""
+		if mine {
+			pre.WasCaption, pre.WasText = caption, text
+		}
+		if err := a.keepNotice(&pre); err != nil {
 			a.Log.Warn("the statistics' notice can't be kept", "err", err)
 			return
 		}
@@ -238,12 +260,14 @@ func (a *Agent) syncNotice() {
 			a.Log.Warn("the statistics' notice can't be set at the sign-in", "err", err)
 			return
 		}
+		next = pre
+		next.Helper, next.WasCaption, next.WasText = false, "", ""
 		if next.Shown.IsZero() {
 			next.Set = a.now()
 		}
 		a.Log.Info("the statistics' notice set at the sign-in", "announced", act.Announced)
-	default:
-		next.Caption, next.Text, next.Helper = want[0], want[1], false
+	default: // in place
+		next.Caption, next.Text, next.Helper, next.WasCaption, next.WasText = want[0], want[1], false, "", ""
 		if next.Set.IsZero() {
 			next.Set = now
 		}
@@ -272,14 +296,18 @@ func (a *Agent) syncNotice() {
 	}
 }
 
-// NoticeWritten is the legal notice the agent wrote for the statistics, as its folder dir keeps it (ok: one written),
-// for the uninstall to take it off.
-func NoticeWritten(dir string) (caption, text string, ok bool, err error) {
+// ClearNotice takes the statistics' notice off the sign-in l, as the agent's folder dir keeps it (the agent's
+// uninstall): a legal notice that isn't the agent's left as it is.
+func ClearNotice(dir string, l LegalNotice) error {
 	var k noticeKept
 	if err := read(dir, ActivityNoticeFile, &k); errors.Is(err, os.ErrNotExist) {
-		return "", "", false, nil
+		return nil
 	} else if err != nil {
-		return "", "", false, err
+		return err
 	}
-	return k.Caption, k.Text, k.Caption != "", nil
+	caption, text, err := l.Read()
+	if err != nil || !theAgents(caption, text, k.written()...) {
+		return err
+	}
+	return l.Write("", "")
 }

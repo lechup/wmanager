@@ -261,8 +261,12 @@ func TestActivityNoticeGuards(t *testing.T) {
 		LeftOut: []string{}}}})
 	l.failWrite = errors.New("access denied")
 	round(now.Add(time.Minute))
-	if c, tx, ok, err := NoticeWritten(a.Dir); !ok || err != nil || c != "Statistics" || tx != "Another text." {
-		t.Fatalf("kept first: %q %q %v %v", c, tx, ok, err)
+	if k := keptOf(t, a.Dir); k == nil || k.Caption != "Statistics" || k.Text != "Another text." ||
+		k.WasText != "We gather the active time." {
+		t.Fatalf("kept first: %+v", k)
+	}
+	if !a.Gathering(later) { // the notice shown before still at the sign-in: the same announced day's
+		t.Fatal("kept first: gathering")
 	}
 	// Half written (the title only): the agent's, written whole at the next round
 	l.failWrite = nil
@@ -288,24 +292,127 @@ func TestActivityNoticeGuards(t *testing.T) {
 	if a.noticeNow.Load() != nil || l.caption != "" {
 		t.Fatalf("off: %+v %+v", a.noticeNow.Load(), l)
 	}
-	if _, _, ok, err := NoticeWritten(a.Dir); ok || err != nil {
+	if keptOf(t, a.Dir) != nil {
 		t.Fatal("off: still kept")
 	}
 
-	// Set and shown ahead of the clock (a clock set back since): shown again
+	// Set ahead of the clock (a clock set back since): never moved back, a sign-in while it is behind not counted;
+	// the clock right again, one after the setting counts
 	a.view.Store(&heldView{state: &verify.State{Activity: on}})
 	round(now.Add(time.Minute))
-	signIns = []time.Time{now.Add(time.Minute)}
-	round(now.Add(2 * time.Minute))
-	back := now.AddDate(0, 0, -3)
-	round(back)
-	if k := a.noticeNow.Load(); !k.Shown.IsZero() || !k.Set.Equal(back) {
+	setAt = now
+	back := now.AddDate(-7, 0, 0)
+	signIns = []time.Time{back.Add(30 * time.Second)}
+	round(back.Add(time.Minute))
+	if k := a.noticeNow.Load(); !k.Shown.IsZero() || !k.Set.Equal(setAt) {
 		t.Fatalf("ahead of the clock: %+v", k)
 	}
 	// A sign-in ahead of the clock isn't one past the notice either
-	signIns = []time.Time{back.Add(time.Hour)}
-	round(back.Add(time.Minute))
+	signIns = []time.Time{setAt.Add(time.Hour)}
+	round(setAt.Add(time.Minute))
 	if !a.noticeNow.Load().Shown.IsZero() {
 		t.Fatal("a sign-in ahead of the clock")
+	}
+	round(setAt.Add(2 * time.Hour))
+	if !a.noticeNow.Load().Shown.Equal(setAt.Add(time.Hour)) {
+		t.Fatal("the clock right again")
+	}
+}
+
+// keptOf is the notice kept in dir (nil: none).
+func keptOf(t *testing.T, dir string) *noticeKept {
+	t.Helper()
+	var k noticeKept
+	if err := read(dir, ActivityNoticeFile, &k); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return &k
+}
+
+// A write of another notice that fails keeps the one the sign-in holds the agent's: taken off when gathering turns
+// off, and by the uninstall (ClearNotice), a half one too; back from the helper's, the computer gathers only once its
+// notice is written; the gathering reads the notice while a round changes it.
+func TestActivityNoticeWrites(t *testing.T) {
+	now := time.Date(2027, 2, 1, 9, 0, 0, 0, time.Local)
+	signIns := []time.Time{}
+	l := &legal{}
+	a := &Agent{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: func() time.Time { return now },
+		Legal: l, SignIns: func() ([]time.Time, error) { return signIns, nil }}
+	a.Identity.Computer = strings.Repeat("a", 64)
+	text := func(s string) *verify.Activity {
+		return &verify.Activity{On: true, Announced: "2027-01-01", Start: "2027-01-15",
+			Notice: []verify.ActivityNotice{{Lang: "en", Title: "Statistics", Text: s}}, LeftOut: []string{}}
+	}
+	held := func(act *verify.Activity) { a.view.Store(&heldView{state: &verify.State{Activity: act}}) }
+	round := func(at time.Time) { now = at; a.syncNotice() }
+	later := time.Date(2027, 4, 1, 0, 0, 0, 0, time.Local)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { // the gathering's reads, meanwhile
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				a.Gathering(later)
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+
+	held(text("Old text."))
+	round(now)
+	signIns = []time.Time{now.Add(time.Minute)}
+	round(now.Add(2 * time.Minute))
+	// Another text, its write failing twice: the old one still the agent's
+	held(text("New text."))
+	l.failWrite = errors.New("access denied")
+	round(now.Add(time.Minute))
+	round(now.Add(time.Minute))
+	if k := a.noticeNow.Load(); k.Helper || k.WasText != "Old text." || l.text != "Old text." {
+		t.Fatalf("a write failing: %+v %+v", k, l)
+	}
+	// Gathering off: the old one taken off
+	l.failWrite = nil
+	held(nil)
+	round(now.Add(time.Minute))
+	if l.caption != "" || l.text != "" || a.noticeNow.Load() != nil {
+		t.Fatalf("off after a write failing: %+v", l)
+	}
+	// The uninstall: the agent's, or half of it, taken off; another's left
+	held(text("New text."))
+	round(now.Add(time.Minute))
+	for _, c := range []struct{ caption, text, left string }{
+		{"Statistics", "New text.", ""}, {"Statistics", "", ""}, {"Acme", "Authorized use only.", "Acme"},
+	} {
+		l.caption, l.text = c.caption, c.text
+		if err := ClearNotice(a.Dir, l); err != nil || l.caption != c.left {
+			t.Errorf("the uninstall, %q %q: %v %+v", c.caption, c.text, err, l)
+		}
+	}
+	if err := ClearNotice(t.TempDir(), l); err != nil {
+		t.Error("the uninstall, none kept:", err)
+	}
+	// Shown, then the company's own: the helper's; taken off by the company, the agent's write failing: not gathered
+	// until it is written
+	l.caption, l.text = "Statistics", "New text."
+	round(now.Add(time.Minute))
+	signIns = []time.Time{now.Add(time.Minute)}
+	round(now.Add(2 * time.Minute))
+	l.caption, l.text = "Acme", "Authorized use only."
+	round(now.Add(time.Minute))
+	l.caption, l.text = "", ""
+	l.failWrite = errors.New("access denied")
+	round(now.Add(time.Minute))
+	if a.Gathering(later) || !a.noticeNow.Load().Helper {
+		t.Fatalf("back, not written: %+v", a.noticeNow.Load())
+	}
+	l.failWrite = nil
+	round(now.Add(time.Minute))
+	if !a.Gathering(later) {
+		t.Fatalf("back, written: %+v", a.noticeNow.Load())
 	}
 }
