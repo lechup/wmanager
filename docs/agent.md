@@ -1800,12 +1800,22 @@ Part 44e-3 ([The notice and the start date](v1.5.md#the-notice-and-the-start-dat
   text under its title. A computer in a group left out shows nothing, and takes its own notice off (decided
   2027-01-01).
 - **Where the sign-in screen can't show it:** a legal notice of the company's own there (some of its title or text
-  neither empty nor the agent's, as it wrote it or would write it: one the agent's write left half done is its own),
-  which the agent leaves as it is; or Windows signing in by itself (`AutoAdminLogon`), which the legal notice would
-  hold until someone presses OK (trial 53), the agent's own taken off. The helper shows it there in each session
-  (part 44e-3b); until then such a computer doesn't gather, even one whose notice was shown before.
+  neither empty nor the agent's, as it wrote it or would write it: one the agent's write left half done is its own;
+  a value that isn't text, as a `REG_MULTI_SZ` one, which Windows shows too), which the agent leaves as it is; a
+  legal notice in Winlogon's older place (`Winlogon\LegalNoticeCaption` and `LegalNoticeText`), which Windows shows
+  while the policy's place is empty and hides once the agent's is there
+  ([trial 71](trials.md#trial-71-the-notices-window-and-the-sign-ins-legal-notice-v15-44e-3b)); or Windows signing
+  in by itself (`AutoAdminLogon`), which the legal notice would hold until someone presses OK (trial 53). In those two
+  the agent's own is taken off (`LegalNotice.Held`). There the service shows it itself (part
+  44e-3b): in each employee's connected session, one already open too, a window of its own (`wmanager-agent
+  activity-notice`, started with the session's token as the helper is, the notice given on its input: the title,
+  the text to scroll, OK, no other way to close it), until an employee first presses its OK (decided 2027-01-01);
+  then no window again until a new announced day. A window ended otherwise (by the employee, or not started) is shown
+  again a minute after.
 - **Shown:** at the first sign-in of an employee's session (its sign-in's time, `WTSSessionInfoEx`) after the agent
-  set the notice, while the sign-in shows it: a setting the sign-in stopped showing before anyone signed in (the
+  set the notice, while the sign-in shows it; or, where it can't, when an employee presses the window's OK
+  (`NoticeOK`, the service's time, not counted with the clock behind the setting it follows: shown again). Shown
+  once, the computer gathers whatever the sign-in shows since (decided 2027-01-01). At the sign-in: a setting the sign-in stopped showing before anyone signed in (the
   company's own set over it, an automatic sign-in) is void, and the notice set again counts from then; so does one
   written again before it was shown. A sign-in ahead of the clock doesn't count, and a setting or a showing ahead of
   it (a clock set back since) is never moved back: it waits for the clock. A notice set again (the sign-in free again,
@@ -1818,25 +1828,24 @@ Part 44e-3 ([The notice and the start date](v1.5.md#the-notice-and-the-start-dat
 - **Kept:** `activity-notice.json`: the announced day, when the notice was set and shown, the legal notice as the
   agent wrote it, kept before it is written at the sign-in with the agent's the sign-in held then (so a write that
   fails, or is half done, leaves none of the agent's there unknown), read when the agent loads (the gathering starts
-  before its loop). Coming back from the helper's, the computer gathers again only once its notice is written. Gathering turned off, or the computer left out: its days
+  before its loop). Gathering turned off, or the computer left out: its days
   made void first, then the agent's own legal notice taken off (the company's set since left as it is) and the file
   removed. The uninstall takes it off too, or half of it (`ClearNotice`), and sets back the settings the gathering set
   (`SetBackSources`), with the agent stopped, before its folder goes.
 - **Turned on or off:** told to the gathering at once (`OnGathering`: the sources read and the sessions looked at),
-  each look and each read asking `Gathering` again. The print log's clears the gathering made are noted before the
+  as is the window's notice coming or going (`NoticeToShow`), each look and each read asking `Gathering` again. The print log's clears the gathering made are noted before the
   security events are read, at the service's start (`NoteSourcesClears`), so none is taken for another's.
 
 ```mermaid
 stateDiagram-v2
     [*] --> None
     None --> Set: the state has the computer gather (the legal notice written)
-    None --> Helper: the company's own legal notice, or an automatic sign-in
-    Helper --> Set: the sign-in screen free again (shown before: shown, or gathering, as it was)
+    None --> Helper: the company's own legal notice, or an automatic sign-in (the window in the sessions)
+    Helper --> Set: the sign-in screen free again
     Set --> Helper: the company's own set over it, or an automatic sign-in (the setting void)
-    Shown --> Helper: the same, shown before (not gathered while so)
-    Gathering --> Helper: the same
     Set --> Shown: an employee signs in after it
-    Shown --> Gathering: the start date, and 14 days after that sign-in
+    Helper --> Shown: an employee presses the window's OK
+    Shown --> Gathering: the start date, and 14 days after it was shown
     Set --> Set: another text, the same announced day
     Shown --> Set: a new announced day
     Gathering --> Set: a new announced day
@@ -1844,6 +1853,9 @@ stateDiagram-v2
     Shown --> None: gathering off, or a group left out
     Gathering --> None: gathering off, or a group left out
 ```
+
+Shown, or gathering, a computer stays so whatever the sign-in shows since: the agent's notice written there again
+when it is free, taken off for an automatic sign-in, the window not shown.
 
 ### The days to the server
 
@@ -2021,6 +2033,7 @@ wmanager-agent bios-password [new | taken <id> | held | problem <problem>]  the 
 wmanager-agent bios-update mark [now] | fetch | status | clear  the job bios-update's mark, its BIOS fetched and checked (v1.4)
 wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and networks, what is in C:\ProgramData\wmanager
 wmanager-agent activity      the helper the service starts in an employee's session while the statistics are gathered (v1.5)
+wmanager-agent activity-notice  the statistics' notice the service shows in an employee's session where the sign-in can't (v1.5)
 ```
 
 Without a command it enrolls a computer that isn't enrolled, and shows the status of one that is. `-server` gives

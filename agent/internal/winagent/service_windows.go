@@ -422,7 +422,8 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		close(activityDone)
 	} else {
 		NoteSourcesClears(ActivityDir(dir), log)
-		act := &Activity{Dir: ActivityDir(dir), Helper: helper, Log: log, Gathering: a.Gathering}
+		act := &Activity{Dir: ActivityDir(dir), Helper: helper, Log: log, Gathering: a.Gathering,
+			Notice: a.NoticeToShow, NoticeOK: a.NoticeOK}
 		go func() {
 			defer close(activityDone)
 			if err := act.Run(ctx); err != nil {

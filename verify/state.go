@@ -422,9 +422,10 @@ type Window struct {
 // tells none (level 1); 2 took the maintenance without Windows' updates; 3 took them (MaintenanceLevel); 4 takes the
 // audit log's period (AuditKeepLevel), and jobs of a library item with values (JobValuesLevel); 5 the networks, the
 // computers' MAC addresses and the wake action (NetworksLevel); 6 a Chocolatey install script's SHA-256
-// (InstallHashLevel). An agent parses a state strictly, so a state is given only what every computer of the company
-// takes.
-const StateLevel = InstallHashLevel
+// (InstallHashLevel); 7 the statistics of the computers' use (ActivityLevel, v1.5; told from part 44e-3b, the agent
+// showing their notice). An agent parses a state strictly, so a state is given only what every computer of the
+// company takes.
+const StateLevel = ActivityLevel
 
 // MaintenanceLevel is the level a computer must take for a state with Maintenance (v1.1).
 const MaintenanceLevel = 3

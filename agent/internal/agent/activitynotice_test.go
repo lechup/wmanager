@@ -31,7 +31,7 @@ func (l *legal) Write(c, t string) error {
 	l.writes++
 	return nil
 }
-func (l *legal) AutoSignIn() (bool, error) { return l.auto, nil }
+func (l *legal) Held() (bool, error) { return l.auto, nil }
 
 // The statistics' notice (v1.5, part 44e-3): set as the sign-in's legal notice while the held state has the computer
 // gather; gathering from the start but only 14 days after an employee first signed in past the notice; counted again
@@ -236,7 +236,7 @@ func TestActivityNoticeGuards(t *testing.T) {
 	if k := a.noticeNow.Load(); !k.Helper || !k.Set.IsZero() || !k.Shown.IsZero() || l.caption != "" {
 		t.Fatalf("an automatic sign-in: %+v %+v", k, l)
 	}
-	// Turned off again: set, shown; then the company's own: not gathered while the sign-in doesn't show it
+	// Turned off again: set, shown; then the company's own: shown before, gathered still, the helper showing nothing
 	l.auto = false
 	round(now.Add(time.Minute))
 	signIns = append(signIns, now.Add(time.Minute))
@@ -246,7 +246,7 @@ func TestActivityNoticeGuards(t *testing.T) {
 	}
 	l.caption, l.text = "Acme", "Authorized use only."
 	round(now.Add(time.Minute))
-	if a.Gathering(later) || a.noticeNow.Load().Shown.IsZero() {
+	if _, _, _, show := a.NoticeToShow(); !a.Gathering(later) || a.noticeNow.Load().Shown.IsZero() || show {
 		t.Fatalf("the company's own, shown before: %+v", a.noticeNow.Load())
 	}
 	l.caption, l.text = "", ""
@@ -423,8 +423,8 @@ func TestActivityNoticeWrites(t *testing.T) {
 	if err := ClearNotice(t.TempDir(), l); err != nil {
 		t.Error("the uninstall, none kept:", err)
 	}
-	// Shown, then the company's own: the helper's; taken off by the company, the agent's write failing: not gathered
-	// until it is written
+	// Shown, then the company's own: the helper's; taken off by the company, the agent's write failing: the helper's
+	// still until it is written, gathered all along (shown before)
 	l.caption, l.text = "Statistics", "New text."
 	round(now.Add(time.Minute))
 	signIns = []time.Time{now.Add(time.Minute)}
@@ -434,12 +434,113 @@ func TestActivityNoticeWrites(t *testing.T) {
 	l.caption, l.text = "", ""
 	l.failWrite = errors.New("access denied")
 	round(now.Add(time.Minute))
-	if a.Gathering(later) || !a.noticeNow.Load().Helper {
+	if !a.Gathering(later) || !a.noticeNow.Load().Helper {
 		t.Fatalf("back, not written: %+v", a.noticeNow.Load())
 	}
 	l.failWrite = nil
 	round(now.Add(time.Minute))
-	if !a.Gathering(later) {
+	if !a.Gathering(later) || a.noticeNow.Load().Helper || l.text != "New text." {
 		t.Fatalf("back, written: %+v", a.noticeNow.Load())
+	}
+}
+
+// Where the sign-in can't show the notice, the helper shows it (part 44e-3b) until an employee first presses its OK
+// (decided 2027-01-01): the OK is the showing, its 14 days counted from it; an OK of another announced day, or with the
+// clock behind the setting it follows, isn't counted; the gathering is told when the helper's notice comes and goes.
+func TestActivityNoticeHelper(t *testing.T) {
+	now := time.Date(2027, 2, 1, 9, 0, 0, 0, time.Local)
+	l := &legal{caption: "Acme", text: "Authorized use only."}
+	told := 0
+	a := &Agent{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: func() time.Time { return now },
+		Legal: l, SignIns: func() ([]time.Time, error) { return []time.Time{now.Add(-time.Second)}, nil },
+		OnGathering: func() { told++ }}
+	a.Identity.Computer = strings.Repeat("a", 64)
+	on := &verify.Activity{On: true, Announced: "2027-01-01", Start: "2027-01-15", LeftOut: []string{},
+		Notice: []verify.ActivityNotice{{Lang: "en", Title: "Statistics", Text: "We gather\nthe active time."}}}
+	held := func(act *verify.Activity) { a.view.Store(&heldView{state: &verify.State{Activity: act}}) }
+	round := func(at time.Time) { now = at; a.syncNotice() }
+	later := time.Date(2027, 4, 1, 0, 0, 0, 0, time.Local)
+	if _, _, _, show := a.NoticeToShow(); show || a.NoticeOK("2027-01-01") {
+		t.Fatal("none held: shown")
+	}
+	// The company's own notice: the helper's to show, the sign-in's own left
+	held(on)
+	round(now)
+	day, caption, text, show := a.NoticeToShow()
+	if !show || day != "2027-01-01" || caption != "Statistics" || text != "We gather\r\nthe active time." ||
+		l.caption != "Acme" || told != 1 {
+		t.Fatalf("the helper's: %v %q %q %q %+v %d", show, day, caption, text, l, told)
+	}
+	// Another announced day held, before the round sees it: none shown, no OK of either day counted
+	other := *on
+	other.Announced, other.Start = "2027-01-10", "2027-01-24"
+	held(&other)
+	if _, _, _, show := a.NoticeToShow(); show || a.NoticeOK("2027-01-10") || a.NoticeOK("2027-01-01") {
+		t.Fatalf("another day held: %v %+v", show, a.noticeNow.Load())
+	}
+	held(on)
+	// A sign-in past the company's notice isn't a showing; an OK of another announced day isn't counted
+	round(now.Add(time.Minute))
+	if a.NoticeOK("2026-12-01") || !a.noticeNow.Load().Shown.IsZero() || a.Gathering(later) {
+		t.Fatalf("another day's OK: %+v", a.noticeNow.Load())
+	}
+	// The clock behind the setting it follows (the sign-in's notice set, then the company's own): not counted; an OK
+	// while the sign-in shows it isn't the helper's
+	l.caption, l.text = "", ""
+	a.SignIns = func() ([]time.Time, error) { return nil, nil }
+	round(now.Add(time.Hour))
+	setAt := now
+	if _, _, _, show := a.NoticeToShow(); show || a.NoticeOK("2027-01-01") || !a.noticeNow.Load().Shown.IsZero() {
+		t.Fatalf("the sign-in's: %v %+v", show, a.noticeNow.Load())
+	}
+	l.caption, l.text = "Acme", "Authorized use only."
+	now = setAt.Add(time.Second)
+	round(now)
+	now = setAt.AddDate(0, 0, -3)
+	if a.NoticeOK("2027-01-01") || !a.noticeNow.Load().Shown.IsZero() {
+		t.Fatalf("an OK with the clock behind: %+v", a.noticeNow.Load())
+	}
+	// An employee presses OK: shown then, nothing more to show, gathering 14 days after; kept across a restart
+	now = setAt.Add(time.Hour)
+	okAt := now
+	if !a.NoticeOK("2027-01-01") {
+		t.Fatal("the OK not counted")
+	}
+	if a.NoticeOK("2027-01-01") || !a.noticeNow.Load().Shown.Equal(okAt) {
+		t.Fatalf("a second OK: %+v", a.noticeNow.Load())
+	}
+	told = 0
+	round(okAt.Add(time.Minute))
+	if _, _, _, show := a.NoticeToShow(); show || told != 1 || a.Gathering(okAt.AddDate(0, 0, 14).Add(-time.Minute)) ||
+		!a.Gathering(okAt.AddDate(0, 0, 14)) {
+		t.Fatalf("shown by the OK: %v %d %+v", show, told, a.noticeNow.Load())
+	}
+	b := &Agent{Dir: a.Dir, Log: a.Log, Clock: a.Clock}
+	b.view.Store(a.view.Load())
+	b.loadNotice()
+	if !b.Gathering(later) {
+		t.Fatal("the OK not kept")
+	}
+	// A new announced day: shown again by the helper, until its own OK
+	anew := *on
+	anew.Announced, anew.Start = "2027-03-01", "2027-03-15"
+	held(&anew)
+	round(okAt.Add(2 * time.Minute))
+	if day, _, _, show := a.NoticeToShow(); !show || day != "2027-03-01" || a.Gathering(later) ||
+		a.NoticeOK("2027-01-01") {
+		t.Fatalf("a new announced day: %v %q", show, day)
+	}
+	// Left out, or off: none shown
+	out := anew
+	out.LeftOut = []string{"Board"}
+	a.view.Store(&heldView{state: &verify.State{Activity: &out,
+		Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "PC", Groups: []string{"Board"}}}}})
+	if _, _, _, show := a.NoticeToShow(); show || a.NoticeOK("2027-03-01") {
+		t.Fatal("left out: shown")
+	}
+	held(nil)
+	round(okAt.Add(3 * time.Minute))
+	if _, _, _, show := a.NoticeToShow(); show {
+		t.Fatal("off: shown")
 	}
 }

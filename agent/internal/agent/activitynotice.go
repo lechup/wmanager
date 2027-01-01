@@ -22,12 +22,13 @@ import (
 // ActivityNoticeFile is what the agent keeps of the notice.
 const ActivityNoticeFile = "activity-notice.json"
 
-// LegalNotice is Windows' legal notice at the sign-in (LegalNoticeCaption and LegalNoticeText), and whether Windows
-// signs in by itself.
+// LegalNotice is Windows' legal notice at the sign-in (LegalNoticeCaption and LegalNoticeText), and Held: whether the
+// sign-in can't show the agent's though its place is free (Windows signing in by itself, which the notice would hold;
+// a company's notice in an older place, which the agent's would hide).
 type LegalNotice interface {
 	Read() (caption, text string, err error)
 	Write(caption, text string) error // both empty: none
-	AutoSignIn() (bool, error)
+	Held() (bool, error)
 }
 
 // noticeKept is ActivityNoticeFile: the announced day whose notice is set, when it was set at the sign-in screen, the
@@ -76,13 +77,14 @@ func (a *Agent) activityHere() (verify.Activity, bool) {
 }
 
 // Gathering says whether the computer gathers the statistics at now: the held state has it gather, from its start
-// date (00:00 on the computer's clock), 14 days have passed since an employee first signed in past its notice, and
-// the sign-in shows it still (until part 44e-3b's helper shows it where the sign-in can't).
+// date (00:00 on the computer's clock), and 14 days have passed since its notice was first shown: an employee signed
+// in past it, or pressed the OK of the helper's (NoticeOK). Shown once, it gathers whatever the sign-in shows since
+// (decided 2027-01-01: the helper's notice only until the first OK).
 func (a *Agent) Gathering(now time.Time) bool {
 	act, gathers := a.activityHere()
 	k := a.noticeNow.Load()
-	if !gathers || k == nil || k.Announced != act.Announced || k.Shown.IsZero() || k.Helper {
-		return false // (the helper's notice, part 44e-3b: not yet)
+	if !gathers || k == nil || k.Announced != act.Announced || k.Shown.IsZero() {
+		return false
 	}
 	day, ok := verify.ParseDay(act.Start)
 	if !ok {
@@ -119,6 +121,7 @@ func (a *Agent) loadNotice() {
 	case err == nil:
 		a.noticeNow.Store(&k)
 		a.gatheringWas = a.Gathering(a.now())
+		_, _, _, a.helperNoticeWas = a.NoticeToShow()
 	case !errors.Is(err, os.ErrNotExist): // told once the agent's log is there (its loop's first round)
 		a.noticeNote = err.Error()
 	}
@@ -160,6 +163,47 @@ func theAgents(caption, text string, mine ...[2]string) bool {
 	return is(caption, 0) && is(text, 1)
 }
 
+// NoticeToShow is the notice the helper shows in the employees' sessions (part 44e-3b), with its announced day: while
+// the held state has the computer gather, the sign-in can't show it (the company's own legal notice there, or an
+// automatic sign-in), and nobody pressed its OK yet (decided 2027-01-01); ok false otherwise.
+func (a *Agent) NoticeToShow() (announced, caption, text string, ok bool) {
+	act, gathers := a.activityHere()
+	k := a.noticeNow.Load()
+	if !gathers || k == nil || k.Announced != act.Announced || !k.Helper || !k.Shown.IsZero() {
+		return "", "", "", false
+	}
+	caption, text = noticeOf(act.Notice)
+	return act.Announced, caption, text, true
+}
+
+// NoticeOK notes that an employee pressed the OK of the helper's notice of the announced day: shown then, its 14 days
+// counted from it. False when it isn't counted: not the notice the helper is to show (NoticeToShow), or the clock
+// behind the setting it follows (the OK is asked for again).
+func (a *Agent) NoticeOK(announced string) bool {
+	a.noticeMu.Lock()
+	defer a.noticeMu.Unlock()
+	kept := a.noticeNow.Load()
+	act, gathers := a.activityHere()
+	if !gathers || kept == nil || kept.Announced != announced || act.Announced != announced || !kept.Helper ||
+		!kept.Shown.IsZero() {
+		return false
+	}
+	now := a.now()
+	if floor := later(kept.Floor, kept.Set); now.Before(floor) {
+		a.Log.Warn("the statistics' notice: an OK with the clock behind its setting, not counted", "set", floor)
+		return false
+	}
+	next := *kept
+	next.Shown = now
+	if err := a.keepNotice(&next); err != nil {
+		a.Log.Warn("the statistics' notice can't be kept", "err", err)
+		return false
+	}
+	a.Log.Info("the statistics' notice shown by the helper: an employee pressed its OK", "at", now,
+		"gathering from", max(now.AddDate(0, 0, verify.ActivityNoticeDays).Format(verify.DayLayout), act.Start))
+	return true
+}
+
 // syncNotice sets the legal notice as the held state says, notes when an employee first signed in past it, and tells
 // OnGathering when gathering turns on or off. What it can't read or write is tried again at the next round; what it
 // writes at the sign-in it keeps first, so none of the agent's is left there unknown.
@@ -167,15 +211,21 @@ func (a *Agent) syncNotice() {
 	if a.Legal == nil {
 		return
 	}
+	a.noticeMu.Lock() // NoticeOK's, from the gathering
+	defer a.noticeMu.Unlock()
 	a.loadNotice()
 	if a.noticeNote != "" {
 		a.Log.Warn("the statistics' notice kept can't be read: shown again", "err", a.noticeNote)
 		a.noticeNote = ""
 	}
 	defer func() {
-		if on := a.Gathering(a.now()); on != a.gatheringWas {
-			a.gatheringWas = on
+		on := a.Gathering(a.now())
+		_, _, _, show := a.NoticeToShow()
+		if on != a.gatheringWas {
 			a.Log.Info("the statistics' gathering", "on", on)
+		}
+		if on != a.gatheringWas || show != a.helperNoticeWas {
+			a.gatheringWas, a.helperNoticeWas = on, show
 			if a.OnGathering != nil {
 				a.OnGathering()
 			}
@@ -237,9 +287,9 @@ func (a *Agent) syncNotice() {
 		a.Log.Warn("the sign-in's legal notice can't be read", "err", err)
 		return
 	}
-	auto, err := a.Legal.AutoSignIn()
+	held, err := a.Legal.Held()
 	if err != nil {
-		a.Log.Warn("whether Windows signs in by itself can't be read", "err", err)
+		a.Log.Warn("whether the sign-in can show the notice can't be read", "err", err)
 		return
 	}
 	want := [2]string{}
@@ -247,9 +297,9 @@ func (a *Agent) syncNotice() {
 	mine := theAgents(caption, text, append(next.written(), want)...)
 	free := caption == "" && text == "" || mine
 	switch {
-	case auto || !free: // the helper's to show (part 44e-3b): what the sign-in shows isn't its notice
+	case held || !free: // the window's to show (NoticeToShow): what the sign-in shows isn't its notice
 		if mine {
-			if err := a.Legal.Write("", ""); err != nil { // it would hold the automatic sign-in
+			if err := a.Legal.Write("", ""); err != nil { // it would hold the automatic sign-in, or hide another's
 				a.Log.Warn("the statistics' notice can't be taken off the sign-in", "err", err)
 				return
 			}

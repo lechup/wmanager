@@ -23,7 +23,11 @@ type LegalNotice struct{}
 
 var _ agent.LegalNotice = LegalNotice{}
 
-// Read reads the legal notice's title and text ("" where none is set).
+// otherNotice stands for a value of the legal notice the agent can't read as text (a company's of another type): one
+// the agent never wrote (no notice of the state holds a control character), so left as it is.
+const otherNotice = "\x00"
+
+// Read reads the legal notice's title and text ("" where none is set; otherNotice for a value that isn't text).
 func (LegalNotice) Read() (caption, text string, err error) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, legalNoticeKey, registry.QUERY_VALUE)
 	if errors.Is(err, registry.ErrNotExist) {
@@ -35,8 +39,11 @@ func (LegalNotice) Read() (caption, text string, err error) {
 	defer k.Close()
 	value := func(name string) (string, error) {
 		v, _, err := k.GetStringValue(name)
-		if errors.Is(err, registry.ErrNotExist) {
+		switch {
+		case errors.Is(err, registry.ErrNotExist):
 			return "", nil
+		case errors.Is(err, registry.ErrUnexpectedType):
+			return otherNotice, nil
 		}
 		return v, err
 	}
@@ -57,14 +64,27 @@ func (LegalNotice) Write(caption, text string) error {
 	return errors.Join(k.SetStringValue("LegalNoticeCaption", caption), k.SetStringValue("LegalNoticeText", text))
 }
 
-// AutoSignIn says whether Windows signs in by itself (Winlogon's AutoAdminLogon), which the legal notice would hold
-// until someone presses OK (trial 53).
-func (LegalNotice) AutoSignIn() (bool, error) {
+// Held says whether the sign-in can't show the agent's notice though its place is free: Windows signs in by itself
+// (Winlogon's AutoAdminLogon), which the notice would hold until someone presses OK (trial 53); or a legal notice in
+// Winlogon's older place (a company's), which Windows shows while the policy's place is empty and hides once anything
+// is there (trial 71).
+func (LegalNotice) Held() (bool, error) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, winlogonKey, registry.QUERY_VALUE)
 	if err != nil {
 		return false, err
 	}
 	defer k.Close()
+	for _, name := range []string{"LegalNoticeCaption", "LegalNoticeText"} {
+		v, _, err := k.GetStringValue(name)
+		switch {
+		case errors.Is(err, registry.ErrUnexpectedType):
+			return true, nil // one of another type: not the agent's, as the policy's place's (Read)
+		case err == nil && v != "":
+			return true, nil
+		case err != nil && !errors.Is(err, registry.ErrNotExist):
+			return false, err
+		}
+	}
 	v, _, err := k.GetStringValue("AutoAdminLogon")
 	if errors.Is(err, registry.ErrNotExist) {
 		return false, nil

@@ -232,7 +232,8 @@ type Agent struct {
 	BootedAt func() time.Time
 	// Legal is Windows' legal notice at the sign-in, where the statistics' notice is shown (v1.5, part 44e-3; nil: no
 	// notice, nothing gathered); SignIns the sign-in times of the employees' sessions signed in now, the notice seen
-	// at the first after it was set; OnGathering is told when gathering turns on or off (Gathering)
+	// at the first after it was set; OnGathering is told when gathering turns on or off (Gathering), or the helper's
+	// notice comes or goes (NoticeToShow)
 	Legal       LegalNotice
 	SignIns     func() ([]time.Time, error)
 	OnGathering func()
@@ -259,11 +260,14 @@ type Agent struct {
 	// noticeNow is the statistics' notice kept (ActivityNoticeFile; nil: none), noticeLoaded: read since the agent
 	// started; gatheringWas: Gathering at the last round (syncNotice)
 	noticeNow    atomic.Pointer[noticeKept]
+	noticeMu     sync.Mutex // the notice's rounds (syncNotice) and the helper's OK (NoticeOK)
 	noticeLoaded bool
 	noticeNote   string // what reading it said, logged at the loop's first round
 	noticeAhead  bool   // set or shown ahead of the clock, as last told
 	gatheringWas bool
-	refusedMu    sync.Mutex // RefusedFile's
+	// helperNoticeWas: the helper's notice to show (NoticeToShow) at the last round
+	helperNoticeWas bool
+	refusedMu       sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);

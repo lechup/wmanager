@@ -10,6 +10,8 @@
 //	                             C:\ProgramData\wmanager (the isolation lifted first; -yes: nothing asked)
 //	wmanager-agent activity      the helper the service starts in an employee's session while the statistics are
 //	                             gathered (v1.5): a sample of the session every 5 seconds on its output
+//	wmanager-agent activity-notice  the statistics' notice the service shows in an employee's session where the
+//	                             sign-in can't (v1.5): its text from the input, "ok" on the output at its OK
 //
 // Without a command it enrolls a computer that isn't enrolled yet, and shows the status of one that is. Windows
 // starts it as the service "wmanager", as SYSTEM. Nothing secret is taken on its command line: the token is typed.
@@ -51,6 +53,9 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "activity" { // as the employee: nothing of the agent's folder read
 		os.Exit(winagent.ActivityHelper(os.Stdout))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "activity-notice" { // the statistics' notice, as the employee (part 44e-3b)
+		os.Exit(winagent.NoticeWindow(os.Stdin, os.Stdout))
 	}
 	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "the server's address (else asked)")
