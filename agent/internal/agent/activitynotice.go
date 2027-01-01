@@ -53,12 +53,13 @@ func (a *Agent) activityHere() (verify.Activity, bool) {
 }
 
 // Gathering says whether the computer gathers the statistics at now: the held state has it gather, from its start
-// date (00:00 on the computer's clock), and 14 days have passed since an employee first signed in past its notice.
+// date (00:00 on the computer's clock), 14 days have passed since an employee first signed in past its notice, and
+// the sign-in shows it still (until part 44e-3b's helper shows it where the sign-in can't).
 func (a *Agent) Gathering(now time.Time) bool {
 	act, gathers := a.activityHere()
 	k := a.noticeNow.Load()
-	if !gathers || k == nil || k.Announced != act.Announced || k.Shown.IsZero() {
-		return false
+	if !gathers || k == nil || k.Announced != act.Announced || k.Shown.IsZero() || k.Helper {
+		return false // (the helper's notice, part 44e-3b: not yet)
 	}
 	day, ok := verify.ParseDay(act.Start)
 	if !ok {
@@ -83,15 +84,70 @@ func noticeOf(ns []verify.ActivityNotice) (caption, text string) {
 	return strings.Join(titles, " / "), strings.Join(texts, "\r\n\r\n")
 }
 
+// loadNotice reads the notice kept, once since the agent started (at its load, so the gathering, which starts before
+// the agent's loop, knows it at once).
+func (a *Agent) loadNotice() {
+	if a.noticeLoaded {
+		return
+	}
+	a.noticeLoaded = true
+	var k noticeKept
+	switch err := read(a.Dir, ActivityNoticeFile, &k); {
+	case err == nil:
+		a.noticeNow.Store(&k)
+		a.gatheringWas = a.Gathering(a.now())
+	case !errors.Is(err, os.ErrNotExist): // told once the agent's log is there (its loop's first round)
+		a.noticeNote = err.Error()
+	}
+}
+
+// keepNotice keeps the notice as k (nil: none).
+func (a *Agent) keepNotice(k *noticeKept) error {
+	if k == nil {
+		if err := os.Remove(filepath.Join(a.Dir, ActivityNoticeFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else if err := write(a.Dir, ActivityNoticeFile, *k); err != nil {
+		return err
+	}
+	a.noticeNow.Store(k)
+	return nil
+}
+
+// theAgents says whether a legal notice is the agent's (some of it set): each of its title and text empty or one the
+// agent wrote or writes (a write cut between the two, the agent's too).
+func theAgents(caption, text string, mine ...[2]string) bool {
+	if caption == "" && text == "" {
+		return false
+	}
+	is := func(v string, i int) bool {
+		if v == "" {
+			return true
+		}
+		for _, m := range mine {
+			if m[i] != "" && v == m[i] {
+				return true
+			}
+		}
+		return false
+	}
+	return is(caption, 0) && is(text, 1)
+}
+
 // syncNotice sets the legal notice as the held state says, notes when an employee first signed in past it, and tells
-// OnGathering when gathering turns on or off. What it can't read or write is tried again at the next round.
+// OnGathering when gathering turns on or off. What it can't read or write is tried again at the next round; what it
+// writes at the sign-in it keeps first, so none of the agent's is left there unknown.
 func (a *Agent) syncNotice() {
 	if a.Legal == nil {
 		return
 	}
-	now := a.now()
+	a.loadNotice()
+	if a.noticeNote != "" {
+		a.Log.Warn("the statistics' notice kept can't be read: shown again", "err", a.noticeNote)
+		a.noticeNote = ""
+	}
 	defer func() {
-		if on := a.Gathering(now); on != a.gatheringWas {
+		if on := a.Gathering(a.now()); on != a.gatheringWas {
 			a.gatheringWas = on
 			a.Log.Info("the statistics' gathering", "on", on)
 			if a.OnGathering != nil {
@@ -99,38 +155,37 @@ func (a *Agent) syncNotice() {
 			}
 		}
 	}()
-	if !a.noticeLoaded {
-		var k noticeKept
-		switch err := read(a.Dir, ActivityNoticeFile, &k); {
-		case err == nil:
-			a.noticeNow.Store(&k)
-		case !errors.Is(err, os.ErrNotExist):
-			a.Log.Warn("the statistics' notice kept can't be read: shown again", "err", err)
-		}
-		a.noticeLoaded = true
-	}
+	now := a.now()
 	kept := a.noticeNow.Load()
 	act, gathers := a.activityHere()
-	caption, text, err := a.Legal.Read()
-	if err != nil {
-		a.Log.Warn("the sign-in's legal notice can't be read", "err", err)
-		return
-	}
 	if !gathers {
 		if kept == nil {
 			return
 		}
-		if kept.Caption != "" && caption == kept.Caption && text == kept.Text { // the agent's, as it wrote it
+		// Its days void first (a failure below mustn't leave them for a later turning on), what it wrote kept
+		if kept.Announced != "" || !kept.Set.IsZero() {
+			void := &noticeKept{Caption: kept.Caption, Text: kept.Text}
+			if err := a.keepNotice(void); err != nil {
+				a.Log.Warn("the statistics' notice kept can't be changed", "err", err)
+				return
+			}
+			kept = void
+		}
+		caption, text, err := a.Legal.Read()
+		if err != nil {
+			a.Log.Warn("the sign-in's legal notice can't be read", "err", err)
+			return
+		}
+		if theAgents(caption, text, [2]string{kept.Caption, kept.Text}) {
 			if err := a.Legal.Write("", ""); err != nil {
 				a.Log.Warn("the statistics' notice can't be taken off the sign-in", "err", err)
 				return
 			}
 		}
-		if err := os.Remove(filepath.Join(a.Dir, ActivityNoticeFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := a.keepNotice(nil); err != nil {
 			a.Log.Warn("the statistics' notice kept can't be removed", "err", err)
 			return
 		}
-		a.noticeNow.Store(nil)
 		a.Log.Info("the statistics' notice taken off")
 		return
 	}
@@ -141,43 +196,66 @@ func (a *Agent) syncNotice() {
 			next = noticeKept{Announced: act.Announced, Caption: kept.Caption, Text: kept.Text}
 		}
 	}
+	if next.Set.After(now.Add(24*time.Hour)) || next.Shown.After(now.Add(24*time.Hour)) {
+		a.Log.Warn("the statistics' notice was set or shown ahead of the clock: shown again", "set", next.Set,
+			"shown", next.Shown)
+		next.Set, next.Shown = time.Time{}, time.Time{}
+	}
+	caption, text, err := a.Legal.Read()
+	if err != nil {
+		a.Log.Warn("the sign-in's legal notice can't be read", "err", err)
+		return
+	}
 	auto, err := a.Legal.AutoSignIn()
 	if err != nil {
 		a.Log.Warn("whether Windows signs in by itself can't be read", "err", err)
 		return
 	}
-	wantCaption, wantText := noticeOf(act.Notice)
-	written := next.Caption != "" && caption == next.Caption && text == next.Text
-	ours := written || caption == "" && text == "" || caption == wantCaption && text == wantText
+	want := [2]string{}
+	want[0], want[1] = noticeOf(act.Notice)
+	mine := theAgents(caption, text, [2]string{next.Caption, next.Text}, want)
+	free := caption == "" && text == "" || mine
 	switch {
-	case auto || !ours: // the helper's to show (part 44e-3b)
-		if auto && written {
+	case auto || !free: // the helper's to show (part 44e-3b): what the sign-in shows isn't its notice
+		if mine {
 			if err := a.Legal.Write("", ""); err != nil { // it would hold the automatic sign-in
 				a.Log.Warn("the statistics' notice can't be taken off the sign-in", "err", err)
 				return
 			}
 		}
 		next.Caption, next.Text, next.Helper = "", "", true
-	default:
-		if caption != wantCaption || text != wantText {
-			if err := a.Legal.Write(wantCaption, wantText); err != nil {
-				a.Log.Warn("the statistics' notice can't be set at the sign-in", "err", err)
-				return
-			}
-			a.Log.Info("the statistics' notice set at the sign-in", "announced", act.Announced)
+		if next.Shown.IsZero() { // set again once the sign-in shows it
+			next.Set = time.Time{}
 		}
-		next.Caption, next.Text, next.Helper = wantCaption, wantText, false
+	case caption != want[0] || text != want[1]:
+		// Kept first as written, then written: the sign-in's new notice counted from its write
+		next.Caption, next.Text, next.Helper = want[0], want[1], false
+		if err := a.keepNotice(&next); err != nil {
+			a.Log.Warn("the statistics' notice can't be kept", "err", err)
+			return
+		}
+		if err := a.Legal.Write(want[0], want[1]); err != nil {
+			a.Log.Warn("the statistics' notice can't be set at the sign-in", "err", err)
+			return
+		}
+		if next.Shown.IsZero() {
+			next.Set = a.now()
+		}
+		a.Log.Info("the statistics' notice set at the sign-in", "announced", act.Announced)
+	default:
+		next.Caption, next.Text, next.Helper = want[0], want[1], false
 		if next.Set.IsZero() {
 			next.Set = now
 		}
 	}
-	if !next.Set.IsZero() && next.Shown.IsZero() && a.SignIns != nil {
+	// Shown at the first employee's sign-in after it was set, while the sign-in shows it
+	if !next.Set.IsZero() && next.Shown.IsZero() && a.SignIns != nil { // (none set while the helper's)
 		ins, err := a.SignIns()
 		if err != nil {
 			a.Log.Warn("the sessions' sign-ins can't be read", "err", err)
 		}
 		for _, t := range ins {
-			if t.After(next.Set) && (next.Shown.IsZero() || t.Before(next.Shown)) {
+			if t.After(next.Set) && !t.After(now.Add(time.Minute)) && (next.Shown.IsZero() || t.Before(next.Shown)) {
 				next.Shown = t
 			}
 		}
@@ -189,11 +267,9 @@ func (a *Agent) syncNotice() {
 	if kept != nil && next == *kept {
 		return
 	}
-	if err := write(a.Dir, ActivityNoticeFile, next); err != nil {
+	if err := a.keepNotice(&next); err != nil {
 		a.Log.Warn("the statistics' notice can't be kept", "err", err)
-		return
 	}
-	a.noticeNow.Store(&next)
 }
 
 // NoticeWritten is the legal notice the agent wrote for the statistics, as its folder dir keeps it (ok: one written),

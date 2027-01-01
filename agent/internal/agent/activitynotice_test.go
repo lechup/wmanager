@@ -19,11 +19,19 @@ type legal struct {
 	auto          bool
 	writes        int
 	failRead      error
+	failWrite     error
 }
 
 func (l *legal) Read() (string, string, error) { return l.caption, l.text, l.failRead }
-func (l *legal) Write(c, t string) error       { l.caption, l.text = c, t; l.writes++; return nil }
-func (l *legal) AutoSignIn() (bool, error)     { return l.auto, nil }
+func (l *legal) Write(c, t string) error {
+	if l.failWrite != nil {
+		return l.failWrite
+	}
+	l.caption, l.text = c, t
+	l.writes++
+	return nil
+}
+func (l *legal) AutoSignIn() (bool, error) { return l.auto, nil }
 
 // The statistics' notice (v1.5, part 44e-3): set as the sign-in's legal notice while the held state has the computer
 // gather; gathering from the start but only 14 days after an employee first signed in past the notice; counted again
@@ -95,6 +103,10 @@ func TestActivityNotice(t *testing.T) {
 	b := &Agent{Dir: a.Dir, Log: a.Log, Clock: a.Clock, Legal: l, SignIns: a.SignIns}
 	b.Identity = a.Identity
 	b.view.Store(a.view.Load())
+	b.loadNotice() // as Load does: gathering known before the loop's first round
+	if !b.Gathering(now) {
+		t.Fatal("kept: not known at the load")
+	}
 	b.syncNotice()
 	if !b.Gathering(now) || l.writes != 1 {
 		t.Fatalf("kept: %d", l.writes)
@@ -169,5 +181,131 @@ func TestActivityNotice(t *testing.T) {
 	round(now.Add(time.Minute))
 	if a.noticeNow.Load() != nil {
 		t.Fatal("unreadable")
+	}
+}
+
+// The notice's guards (part 44e-3a's review): shown only while the sign-in shows the agent's notice (the company's
+// own set after it, or an automatic sign-in, voids its setting, and a sign-in meanwhile isn't counted; set again, it
+// counts from then), nor gathered then; kept before it is written, so a write that fails, or half done, isn't left
+// behind; its days voided first when gathering turns off; a day ahead of the clock counted again.
+func TestActivityNoticeGuards(t *testing.T) {
+	now := time.Date(2027, 1, 2, 9, 0, 0, 0, time.Local)
+	var signIns []time.Time
+	l := &legal{}
+	a := &Agent{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: func() time.Time { return now },
+		Legal: l, SignIns: func() ([]time.Time, error) { return signIns, nil }}
+	a.Identity.Computer = strings.Repeat("a", 64)
+	on := &verify.Activity{On: true, Announced: "2027-01-01", Start: "2027-01-15",
+		Notice: []verify.ActivityNotice{{Lang: "en", Title: "Statistics", Text: "We gather the active time."}}, LeftOut: []string{}}
+	a.view.Store(&heldView{state: &verify.State{Activity: on}})
+	round := func(at time.Time) { now = at; a.syncNotice() }
+	later := time.Date(2027, 3, 1, 0, 0, 0, 0, time.Local)
+
+	// The company's own set after the agent's, before anyone signed in: a sign-in past it isn't the notice shown
+	round(now)
+	l.caption, l.text = "Acme", "Authorized use only."
+	round(now.Add(time.Minute))
+	signIns = []time.Time{now.Add(time.Minute)}
+	round(now.Add(2 * time.Minute))
+	if k := a.noticeNow.Load(); !k.Helper || !k.Set.IsZero() || !k.Shown.IsZero() || l.caption != "Acme" {
+		t.Fatalf("the company's own after: %+v %+v", k, l)
+	}
+	// The sign-in free again: set anew, the sign-in before not counted
+	l.caption, l.text = "", ""
+	round(now.Add(time.Minute))
+	setAt := now
+	if k := a.noticeNow.Load(); k.Helper || !k.Set.Equal(setAt) || !k.Shown.IsZero() || l.caption != "Statistics" {
+		t.Fatalf("free again: %+v", k)
+	}
+	// Written again before anyone signed in (another text): counted from the new write
+	signIns = []time.Time{now.Add(30 * time.Second)}
+	other := *on
+	other.Notice = []verify.ActivityNotice{{Lang: "en", Title: "Statistics", Text: "A text changed."}}
+	a.view.Store(&heldView{state: &verify.State{Activity: &other}})
+	round(now.Add(time.Minute))
+	if k := a.noticeNow.Load(); !k.Set.Equal(now) || !k.Shown.IsZero() {
+		t.Fatalf("written again: %+v", k)
+	}
+	a.view.Store(&heldView{state: &verify.State{Activity: on}})
+	round(now.Add(time.Minute))
+	// An automatic sign-in turned on: the agent's taken off, its setting void, the sign-in by itself not counted
+	l.auto = true
+	round(now.Add(time.Minute))
+	signIns = append(signIns, now.Add(time.Minute))
+	round(now.Add(2 * time.Minute))
+	if k := a.noticeNow.Load(); !k.Helper || !k.Set.IsZero() || !k.Shown.IsZero() || l.caption != "" {
+		t.Fatalf("an automatic sign-in: %+v %+v", k, l)
+	}
+	// Turned off again: set, shown; then the company's own: not gathered while the sign-in doesn't show it
+	l.auto = false
+	round(now.Add(time.Minute))
+	signIns = append(signIns, now.Add(time.Minute))
+	round(now.Add(2 * time.Minute))
+	if !a.Gathering(later) {
+		t.Fatalf("shown: %+v", a.noticeNow.Load())
+	}
+	l.caption, l.text = "Acme", "Authorized use only."
+	round(now.Add(time.Minute))
+	if a.Gathering(later) || a.noticeNow.Load().Shown.IsZero() {
+		t.Fatalf("the company's own, shown before: %+v", a.noticeNow.Load())
+	}
+	l.caption, l.text = "", ""
+	round(now.Add(time.Minute))
+	if !a.Gathering(later) {
+		t.Fatal("free again, shown before")
+	}
+
+	// A write that fails: kept first, so gathering off takes nothing of the company's and leaves none of the agent's
+	a.view.Store(&heldView{state: &verify.State{Activity: &verify.Activity{On: true, Announced: "2027-01-01",
+		Start: "2027-01-15", Notice: []verify.ActivityNotice{{Lang: "en", Title: "Statistics", Text: "Another text."}},
+		LeftOut: []string{}}}})
+	l.failWrite = errors.New("access denied")
+	round(now.Add(time.Minute))
+	if c, tx, ok, err := NoticeWritten(a.Dir); !ok || err != nil || c != "Statistics" || tx != "Another text." {
+		t.Fatalf("kept first: %q %q %v %v", c, tx, ok, err)
+	}
+	// Half written (the title only): the agent's, written whole at the next round
+	l.failWrite = nil
+	l.caption, l.text = "Statistics", ""
+	round(now.Add(time.Minute))
+	if l.text != "Another text." || a.noticeNow.Load().Helper {
+		t.Fatalf("half written: %+v", l)
+	}
+	// Gathering off, the legal notice unreadable: the days void at once, so turning on again shows it again
+	l.failRead = errors.New("access denied")
+	a.view.Store(&heldView{state: &verify.State{}})
+	round(now.Add(time.Minute))
+	if k := a.noticeNow.Load(); k == nil || k.Announced != "" || !k.Shown.IsZero() || k.Caption != "Statistics" {
+		t.Fatalf("off, unreadable: %+v", k)
+	}
+	l.failRead = nil
+	a.view.Store(&heldView{state: &verify.State{Activity: on}})
+	if a.Gathering(later) {
+		t.Fatal("on again, the same day: not shown again yet")
+	}
+	a.view.Store(&heldView{state: &verify.State{}})
+	round(now.Add(time.Minute))
+	if a.noticeNow.Load() != nil || l.caption != "" {
+		t.Fatalf("off: %+v %+v", a.noticeNow.Load(), l)
+	}
+	if _, _, ok, err := NoticeWritten(a.Dir); ok || err != nil {
+		t.Fatal("off: still kept")
+	}
+
+	// Set and shown ahead of the clock (a clock set back since): shown again
+	a.view.Store(&heldView{state: &verify.State{Activity: on}})
+	round(now.Add(time.Minute))
+	signIns = []time.Time{now.Add(time.Minute)}
+	round(now.Add(2 * time.Minute))
+	back := now.AddDate(0, 0, -3)
+	round(back)
+	if k := a.noticeNow.Load(); !k.Shown.IsZero() || !k.Set.Equal(back) {
+		t.Fatalf("ahead of the clock: %+v", k)
+	}
+	// A sign-in ahead of the clock isn't one past the notice either
+	signIns = []time.Time{back.Add(time.Hour)}
+	round(back.Add(time.Minute))
+	if !a.noticeNow.Load().Shown.IsZero() {
+		t.Fatal("a sign-in ahead of the clock")
 	}
 }

@@ -260,6 +260,7 @@ type Agent struct {
 	// started; gatheringWas: Gathering at the last round (syncNotice)
 	noticeNow    atomic.Pointer[noticeKept]
 	noticeLoaded bool
+	noticeNote   string // what reading it said, logged at the loop's first round
 	gatheringWas bool
 	refusedMu    sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
@@ -388,6 +389,7 @@ func Load(dir string, key client.Signer) (*Agent, error) {
 	a.chain = chain
 	a.setView(chain, a.Held)
 	a.loadMark()
+	a.loadNotice() // the statistics' notice, for the gathering started before the agent's loop
 	c, err := client.New(a.Identity.Server, key)
 	if err != nil {
 		return nil, err
@@ -704,6 +706,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		start := time.Now()
 		took, err := a.Step(jctx)
+		a.syncNotice() // a state that turns gathering off, at once
 		// The mark, after the poll: at the start, a newer one the server holds comes first
 		a.actOnMark(ctx)
 		a.notePoll(ctx, err)

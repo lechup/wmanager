@@ -441,7 +441,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	var runErr error
 	go func() { runErr = a.Run(ctx); close(done) }()
 	// The sessions' notices: a cue for the statistics' gathering to read the sessions again (v1.5, part 44a; Activity,
-	// which the service runs once the state turns gathering on, part 44e)
+	// which the service runs while the agent runs, part 44e-3)
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
 	for {
 		select {
