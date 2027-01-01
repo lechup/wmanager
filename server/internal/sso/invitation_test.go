@@ -144,16 +144,23 @@ func TestInvitationSignIn(t *testing.T) {
 	// The company's log, every member's, has no e-mail nor subject of its employee's account (the server's has them)
 	if count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND (convert_from(entry, 'UTF8') LIKE '%eva@acme.example%' OR convert_from(entry, 'UTF8') LIKE '%s-eva%')`,
 		"company:"+e.acme) != 0 ||
-		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'`, "company:"+e.acme) != 5 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"non_member":true%'`, "company:"+e.acme) != 5 ||
 		count(`SELECT count(*) FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"sso.signin"%' AND convert_from(entry, 'UTF8') LIKE '%eva@acme.example%'`) != 3 {
 		t.Fatal("the logs of an employee's account's sign-ins")
 	}
-	// Unbound (her employee removed): the next sign-in removes it, as an account of SSO's with no role is
+	// Unbound (her employee removed), a member of another company: signed in, her e-mail not in the company's log
+	// (which still names her employee by id)
+	e.exec(`INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'person')`, res.AccountID, e.other)
 	e.exec(`DELETE FROM employees WHERE id = $1`, ev)
+	if r, err := signIn(t, e, p, "eva@acme.example", "", eva, now); err != nil || r.AccountID != res.AccountID {
+		t.Fatalf("signed in, unbound, a member elsewhere: %+v %v", r, err)
+	}
+	// No member anywhere: the next sign-in removes it, as an account of SSO's with no role is
+	e.exec(`DELETE FROM memberships WHERE account_id = $1`, res.AccountID)
 	if _, err := signIn(t, e, p, "eva@acme.example", "", eva, now); !errors.Is(err, sso.ErrNoRole) ||
 		count(`SELECT count(*) FROM accounts WHERE id = $1`, res.AccountID) != 0 ||
 		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%eva@acme.example%'`, "company:"+e.acme) != 0 ||
-		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"removed":true%' AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'`,
+		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"removed":true%' AND convert_from(entry, 'UTF8') LIKE '%"non_member":true%'`,
 			"company:"+e.acme) != 1 {
 		t.Fatalf("signed in, unbound: %v", err)
 	}

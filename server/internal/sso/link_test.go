@@ -243,10 +243,10 @@ func TestLink(t *testing.T) {
 	// Its refusal in the company's log (every member's) without its e-mail; the server's has it
 	var inCompany, inServer int
 	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'),
+		return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"non_member":true%'),
 		                                count(*) FILTER (WHERE chain = 'server')
 		                           FROM audit_log WHERE convert_from(entry, 'UTF8') LIKE '%"sso.refused"%' AND convert_from(entry, 'UTF8') LIKE '%pia@acme.example%'
-		                              OR chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"sso.refused"%' AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'`,
+		                              OR chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"sso.refused"%' AND convert_from(entry, 'UTF8') LIKE '%"non_member":true%'`,
 			"company:"+e.acme).Scan(&inCompany, &inServer)
 	}); err != nil || inCompany != 1 || inServer != 1 {
 		t.Fatalf("the refusal's entries: %d %d %v", inCompany, inServer, err)

@@ -565,18 +565,15 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				return err
 			}
 		}
-		// employeeOnly says an account is no member of the connection's company and an employee's there, or no member of
-		// any (an employee's elsewhere, one of a passkey alone, one left with no role): its company's entries leave its
-		// e-mail and subject out (v1.5, part 44d: the company's log is every member's, and names the employees by id
-		// alone; the server's has them)
-		employeeOnly := func(account string) (bool, error) {
+		// nonMember says an account is no member of the connection's company: its company's entries leave its e-mail and
+		// subject out (v1.5, part 44d: the company's log is every member's, and names its employees by id alone, a
+		// leaver's and a replaced account's too; the server's log has them)
+		nonMember := func(account string) (bool, error) {
 			if account == "" || c.company == "" {
 				return false, nil
 			}
 			var yes bool
-			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM memberships WHERE account_id::text = $1 AND company_id::text = $2)
-			                           AND (NOT EXISTS (SELECT 1 FROM memberships WHERE account_id::text = $1)
-			                                OR EXISTS (SELECT 1 FROM employee_accounts WHERE account_id::text = $1 AND company_id::text = $2))`,
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM memberships WHERE account_id = $1::uuid AND company_id = $2::uuid)`,
 				account, c.company).Scan(&yes)
 			return yes, err
 		}
@@ -592,13 +589,13 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			}
 			cd := d
 			for _, account := range accounts {
-				if only, err := employeeOnly(account); err != nil {
+				if non, err := nonMember(account); err != nil {
 					return err
-				} else if only {
+				} else if non {
 					cd = maps.Clone(d)
 					delete(cd, "email")
 					delete(cd, "subject")
-					cd["employee_account"] = true
+					cd["non_member"] = true
 					break
 				}
 			}
@@ -802,10 +799,10 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 		if invited != "" {
 			d["invitation"] = invited // the employee's
 		}
-		// An employee's account's entry in its company's log (no member there, an employee's or an invitation's or one
-		// left with no role, and no role taken there by this sign-in: v1.3's entry of a role taken keeps its e-mail)
-		// without its e-mail and subject; the account of an invitation's is no member anywhere
-		ownOnly, err := employeeOnly(accountID)
+		// The connection's company's entry of an account no member there and given or taken no role by this sign-in
+		// (an employee's, an invitation's, a leaver's, a member elsewhere's) without its e-mail and subject: v1.3's
+		// entry of a role given or taken keeps it
+		ownOnly, err := nonMember(accountID)
 		if err != nil {
 			return err
 		}
@@ -836,7 +833,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			if ownOnly && !closed && company == c.company {
 				delete(cd, "email")
 				delete(cd, "subject")
-				cd["employee_account"] = true
+				cd["non_member"] = true
 			}
 			if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.signin", cd); err != nil {
 				return err
