@@ -99,12 +99,13 @@ func TestNoticeWindowsKept(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no look after the OK")
 	}
-	// An OK of the text before: told with it, not counted
-	c = run(noticeKey{2, 200}, "An older text.", "cmd.exe", "/c", "echo ok")
+	// An OK of the text before: told with it, not counted, the new one shown at once (no wait noted)
+	k = noticeKey{2, 200}
+	c = run(k, "An older text.", "cmd.exe", "/c", "echo ok")
 	a.wg.Wait()
 	c.Wait()
-	if len(oks) != 2 || oks[1][2] != "An older text." {
-		t.Fatalf("the text before: %v", oks)
+	if shown, ended := kept(k); len(oks) != 2 || oks[1][2] != "An older text." || shown || ended {
+		t.Fatalf("the text before: %v %v %v", oks, shown, ended)
 	}
 	// Ended by the service: none told
 	k = noticeKey{3, 300}
@@ -115,6 +116,50 @@ func TestNoticeWindowsKept(t *testing.T) {
 	if shown, ended := kept(k); len(oks) != 2 || shown || !ended {
 		t.Fatalf("ended by the service: %v %v %v", oks, shown, ended)
 	}
+	// A window whose input its account holds without reading it: the notice's write, blocked (more than a pipe's
+	// buffer), cancelled as the service ends the window
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ir, iw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ir.Close() // held here, as the account's other process would, never read
+	c = exec.Command("cmd.exe", "/c", "pause")
+	c.Stdout, c.Stdin = pw, ir
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pw.Close()
+	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION,
+		false, uint32(c.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k = noticeKey{4, 400}
+	n := noticeShown{h, pr, iw, "2027-01-01", "Statistics", "Text."}
+	a.mu.Lock()
+	a.notices[k] = n
+	a.mu.Unlock()
+	a.wg.Add(2)
+	go func() {
+		defer a.wg.Done()
+		iw.Write(make([]byte, 80<<10))
+		iw.Close()
+	}()
+	go a.readNotice(k, n)
+	time.Sleep(time.Second) // the write blocked by then
+	a.endNotices(func(noticeShown) bool { return true })
+	done := make(chan struct{})
+	go func() { a.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the notice's write blocked still after the window's end")
+	}
+	c.Wait()
 }
 
 // trialNotice is the statistics' notice of WMANAGER_NOTICE_LANGS languages (2), each text of WMANAGER_NOTICE_CHARS

@@ -389,9 +389,17 @@ func (a *Activity) readNotice(k noticeKey, n noticeShown) {
 	if err := windows.GetExitCodeProcess(n.proc, &code); err != nil {
 		code = 1
 	}
+	// The notice it showed still the one to show: shown again after NoticeAgain; another (a text changed), at once
+	still := false
+	if !counted && a.Notice != nil {
+		announced, caption, text, show := a.Notice()
+		still = show && announced == n.announced && caption == n.caption && text == n.text
+	}
 	a.mu.Lock() // out of the windows first: endNotices never terminates a handle closed, whose value Windows gives again
 	delete(a.notices, k)
-	a.noticeEnded[k] = time.Now()
+	if counted || still {
+		a.noticeEnded[k] = time.Now()
+	}
 	a.mu.Unlock()
 	n.in.Close()
 	windows.CloseHandle(n.proc)
@@ -399,16 +407,13 @@ func (a *Activity) readNotice(k noticeKey, n noticeShown) {
 	case counted:
 		a.Log.Info("the statistics' notice: an employee pressed its OK", "session", k.id)
 		a.kickAfter(time.Millisecond) // the other sessions' windows ended at once
-	case a.Notice == nil:
-	default:
-		if announced, caption, text, show := a.Notice(); !show || announced != n.announced || caption != n.caption ||
-			text != n.text {
-			a.Log.Info("the statistics' notice: its window ended, the notice to show no more", "session", k.id)
-			return
-		}
+	case still:
 		a.Log.Info("the statistics' notice: its window ended without a counted OK", "session", k.id, "exit",
 			fmt.Sprintf("%#x", code), "again in", NoticeAgain.String())
 		a.kickAfter(NoticeAgain)
+	default:
+		a.Log.Info("the statistics' notice: its window ended, its notice to show no more", "session", k.id)
+		a.kickAfter(time.Millisecond) // another in its place at once, or none
 	}
 }
 

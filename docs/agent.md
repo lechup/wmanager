@@ -1813,10 +1813,10 @@ Part 44e-3 ([The notice and the start date](v1.5.md#the-notice-and-the-start-dat
   then no window again until a new announced day. The text has the focus first and Enter presses the OK only once it
   has it (Tab), so a key that wakes the screen, or typed elsewhere, doesn't. A window ended otherwise (by the
   employee, or not started) is shown again a minute after; one of a text no longer to show is ended, its OK not
-  counted, and the new one shown; none is shown while the clock is behind the setting it follows.
+  counted, and the new one shown at once; none is shown while the clock is behind the setting it follows.
 - **Shown:** at the first sign-in of an employee's session (its sign-in's time, `WTSSessionInfoEx`) after the agent
   set the notice, while the sign-in shows it; or, where it can't, when an employee presses the window's OK
-  (`NoticeOK`, the service's time, not counted with the clock behind the setting it follows: shown again). Shown
+  (`NoticeOK`, the service's time; with the clock behind the setting it follows, no window is shown). Shown
   once, the computer gathers whatever the sign-in shows since (decided 2027-01-01). At the sign-in: a setting the sign-in stopped showing before anyone signed in (the
   company's own set over it, an automatic sign-in) is void, and the notice set again counts from then; so does one
   written again before it was shown. A sign-in ahead of the clock doesn't count, and a setting or a showing ahead of
