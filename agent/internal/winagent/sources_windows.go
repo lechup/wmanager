@@ -217,6 +217,17 @@ func setBack(f activity.Found, printLog bool, log *slog.Logger) error {
 	return errors.Join(errs...)
 }
 
+// NoteSourcesClears notes the print log's clears the gathering kept, as the folder dir keeps them: called before the
+// security events are read, which would take them for another's (the gathering's Run notes them again).
+func NoteSourcesClears(dir string, log *slog.Logger) {
+	s, err := activity.Store{Dir: dir}.LoadSources()
+	if err != nil {
+		log.Warn("the activity: the sources' state not read, the print log's clears not noted", "err", err)
+		return
+	}
+	noteOwnClears(s.Cleared...)
+}
+
 // SetBackSources sets back Windows' settings the gathering set, as the folder dir keeps them (the agent's uninstall,
 // part 44e): nothing when it set none.
 func SetBackSources(dir string, log *slog.Logger) error {

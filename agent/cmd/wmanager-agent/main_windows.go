@@ -21,6 +21,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -405,6 +406,10 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 	}
 	errs = append(errs, winagent.RemoveTasks(), winagent.RemoveProfiles(root, lib))
 	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey())
+	// With the agent stopped, what the statistics' gathering set in Windows set back (its audit settings, the print
+	// log) and its notice taken off the sign-in, as the agent's folder keeps them, before the folder goes (v1.5)
+	errs = append(errs, winagent.SetBackSources(winagent.ActivityDir(dir), slog.New(slog.DiscardHandler)),
+		winagent.ClearLegalNotice(dir))
 	// What is under wmanager's folder only once it is checked as wmanager's: none of it removed through a link
 	// somebody put in a folder that isn't
 	if claimed != nil {

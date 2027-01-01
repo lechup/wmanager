@@ -230,6 +230,12 @@ type Agent struct {
 	BootMarked func() (bool, error)
 	// BootedAt is when Windows last started (nil: an install is taken as never restarted after; winagent)
 	BootedAt func() time.Time
+	// Legal is Windows' legal notice at the sign-in, where the statistics' notice is shown (v1.5, part 44e-3; nil: no
+	// notice, nothing gathered); SignIns the sign-in times of the employees' sessions signed in now, the notice seen
+	// at the first after it was set; OnGathering is told when gathering turns on or off (Gathering)
+	Legal       LegalNotice
+	SignIns     func() ([]time.Time, error)
+	OnGathering func()
 	// biosFlash keeps the agent's own update from replacing its program while a BIOS update installs, and an install
 	// from starting once it has; biosInstalling says one runs (the service's stop waits for it)
 	biosFlash      sync.Mutex
@@ -248,9 +254,16 @@ type Agent struct {
 	// merged is the report written at mergedAt with its adapters, until the server has it
 	merged     []byte
 	mergedAt   time.Time
-	eventsAt   time.Time  // when the logs were last read
-	activityAt time.Time  // when the statistics' days were last looked at
-	refusedMu  sync.Mutex // RefusedFile's
+	eventsAt   time.Time // when the logs were last read
+	activityAt time.Time // when the statistics' days were last looked at
+	// noticeNow is the statistics' notice kept (ActivityNoticeFile; nil: none), noticeLoaded: read since the agent
+	// started; gatheringWas: Gathering at the last round (syncNotice)
+	noticeNow    atomic.Pointer[noticeKept]
+	noticeLoaded bool
+	noticeNote   string // what reading it said, logged at the loop's first round
+	noticeAhead  bool   // set or shown ahead of the clock, as last told
+	gatheringWas bool
+	refusedMu    sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
@@ -377,6 +390,7 @@ func Load(dir string, key client.Signer) (*Agent, error) {
 	a.chain = chain
 	a.setView(chain, a.Held)
 	a.loadMark()
+	a.loadNotice() // the statistics' notice, for the gathering started before the agent's loop
 	c, err := client.New(a.Identity.Server, key)
 	if err != nil {
 		return nil, err
@@ -659,6 +673,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	var applyAt time.Time
 	failedFor := "" // the state the waiting is for: a newer one is tried at once
 	for ctx.Err() == nil {
+		a.syncNotice() // first: what changed at the sign-in while the service was stopped, or since the last round
 		if a.Due() && failedFor != statementHash(*a.Held.State) {
 			applyAt, applyFails = time.Time{}, 0
 		}
@@ -692,6 +707,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		start := time.Now()
 		took, err := a.Step(jctx)
+		a.syncNotice() // a state that turns gathering off, at once
 		// The mark, after the poll: at the start, a newer one the server holds comes first
 		a.actOnMark(ctx)
 		a.notePoll(ctx, err)

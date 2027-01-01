@@ -97,9 +97,15 @@ func TestActivitySend(t *testing.T) {
 	}
 	// Changed (a late source): given again whole, the server's in its place; across a restart too
 	save(1, person(2500))
+	if err := write(a.Dir, ActivityNoticeFile, noticeKept{Announced: "2027-01-01"}); err != nil {
+		t.Fatal(err)
+	}
 	b, err := Load(a.Dir, a.Client.Key)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if k := b.noticeNow.Load(); k == nil || k.Announced != "2027-01-01" { // (v1.5, part 44e-3a)
+		t.Fatal("the statistics' notice kept isn't read at the load")
 	}
 	b.Client.HTTP.Transport, b.Log, b.ActivityDir = a.Client.HTTP.Transport, a.Log, a.ActivityDir
 	b.Identity.EnrolledAt = a.Identity.EnrolledAt

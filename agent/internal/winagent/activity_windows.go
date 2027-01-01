@@ -26,9 +26,9 @@ import (
 // Activity gathers the statistics of the computer's use (v1.5, requirement 44; docs/v1.5.md, "What a computer
 // gathers"): a helper, wmanager-agent activity, in each session of an employee's account, started with the session's
 // token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own; and
-// the sources besides (sources_windows.go). From part 44e the service runs it while the agent runs, Gathering telling
-// it whether gathering is on (its sources' periods closed and Windows' settings set back once it isn't), CueSources
-// at each state's change; cancelling Run stops neither.
+// the sources besides (sources_windows.go). The service runs it while the agent runs (part 44e-3), Gathering telling
+// it whether gathering is on (its helpers started only then; its sources' periods closed and Windows' settings set
+// back once it isn't), CueSources when gathering turns on or off; cancelling Run stops neither.
 type Activity struct {
 	Dir    string // where the days are kept: a folder under ProgramData, SYSTEM's and the administrators' only
 	Helper string // the program the helper runs: the agent's own, in its folder under Program Files
@@ -53,6 +53,7 @@ type Activity struct {
 	ctx         context.Context // Run's
 	today       string
 	kick        chan struct{}
+	helpersOn   bool // the helpers started: gathering on at the last look
 	mu          sync.Mutex
 	procs       map[uint64]helperProc // the helpers running, by their start's Gen
 	wg          sync.WaitGroup
@@ -68,10 +69,10 @@ type helperProc struct {
 // sessions again, never the notice's own data, which Go's svc package may have let go by then (trial 53).
 var sessionCues = make(chan struct{}, 1)
 
-// sourceCues are the state's changes (part 44e): gathering turned on or off is read at once, not at the next read.
+// sourceCues are gathering turned on or off (part 44e-3): read at once, not at the next read.
 var sourceCues = make(chan struct{}, 1)
 
-// CueSources passes a change of the state on to the gathering.
+// CueSources tells the gathering's sources that gathering turned on or off.
 func CueSources() {
 	select {
 	case sourceCues <- struct{}{}:
@@ -195,13 +196,28 @@ func (a *Activity) save() bool {
 	return all
 }
 
+// look reads the sessions and starts the helpers while gathering is on (Gathering); turned off, the helpers are ended
+// and nothing of the sessions kept, so a session is counted from the look that turns it on again.
 func (a *Activity) look() {
+	now := time.Now()
+	on := a.Gathering != nil && a.Gathering(now)
+	if on != a.helpersOn {
+		a.helpersOn = on
+		a.Log.Info("the activity: the helpers", "on", on)
+		CueSources() // the sources' periods turned at once with them
+		if !on {
+			a.endAll()
+			a.ss = activity.NewSessions(a.g)
+		}
+	}
+	if !on {
+		return
+	}
 	list, err := readSessions()
 	if err != nil {
 		a.Log.Warn("the activity: the sessions not read", "err", err)
 		return
 	}
-	now := time.Now()
 	starts := a.ss.Look(now, list)
 	for _, st := range a.ss.Stalled(now) {
 		a.Log.Warn("the activity: the helper gave no sample for a while: ended", "session", st.ID)
