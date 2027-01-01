@@ -21,14 +21,21 @@ import (
 type ActivityPage struct {
 	Company   accounts.Company
 	Next      statements.Next
-	Activity  verify.Activity                  // the draft's (off, empty, when it has none)
-	Notices   map[string]verify.ActivityNotice // by language, the draft's
+	Activity  verify.Activity                  // the draft's (off, empty, when it has none), or as typed
+	Notices   map[string]verify.ActivityNotice // by language, the draft's or as typed
 	Languages []string
 	Names     map[string]string // each language's own name
 	Groups    []string          // the draft's groups, to leave out
 	Earliest  string            // the earliest start the panel takes now
 	Flash     *Flash
 	Saved     bool
+	OldShown  bool // the flash says the computers don't all take it
+}
+
+// activityForm is the member as typed: shown again when refused, rather than lost.
+type activityForm struct {
+	Activity verify.Activity
+	Notices  map[string]verify.ActivityNotice
 }
 
 // languageNames are the notice's languages by their own names.
@@ -49,10 +56,10 @@ func activityEarliest(n statements.Next, now time.Time) time.Time {
 }
 
 func (s *Server) activityPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.showActivity(w, r, ses, nil)
+	s.showActivity(w, r, ses, nil, nil)
 }
 
-func (s *Server) showActivity(w http.ResponseWriter, r *http.Request, ses auth.Session, f *Flash) {
+func (s *Server) showActivity(w http.ResponseWriter, r *http.Request, ses auth.Session, f *Flash, typed *activityForm) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
 		return
@@ -62,8 +69,12 @@ func (s *Server) showActivity(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	p := ActivityPage{Company: c, Next: n, Languages: verify.ActivityLanguages, Names: languageNames, Notices: map[string]verify.ActivityNotice{},
-		Earliest: activityEarliest(n, s.Auth.Now()).Format(verify.DayLayout), Flash: f, Saved: r.URL.Query().Get("saved") == "1"}
-	if a := n.Draft.Activity; a != nil {
+		Earliest: activityEarliest(n, s.Auth.Now()).Format(verify.DayLayout), Flash: f, Saved: r.URL.Query().Get("saved") == "1",
+		OldShown: f != nil && f.Key == "activity.old"}
+	switch a := n.Draft.Activity; {
+	case typed != nil:
+		p.Activity, p.Notices = typed.Activity, typed.Notices
+	case a != nil:
 		p.Activity = *a
 		for _, x := range a.Notice {
 			p.Notices[x.Lang] = x
@@ -78,15 +89,10 @@ func (s *Server) showActivity(w http.ResponseWriter, r *http.Request, ses auth.S
 // saveActivity sets the next state's statistics member from the form. On: a start from the earliest the panel takes
 // (activityEarliest) and a notice in one language at least, each language's title and text both given or neither.
 // Off: the start, the notice and the groups kept for later; while some computer doesn't take the member yet, off
-// takes it out, so the state is one every computer takes.
+// takes it out, so the state is one every computer takes. What is refused is shown again as typed.
 func (s *Server) saveActivity(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
-		return
-	}
-	show := func(f *Flash) { s.showActivity(w, r, ses, f) }
-	if err := r.ParseForm(); err != nil {
-		s.fail(w, r, http.StatusBadRequest, "error.badinput")
 		return
 	}
 	n, ok := s.nextOf(w, r, ses, c)
@@ -96,31 +102,46 @@ func (s *Server) saveActivity(w http.ResponseWriter, r *http.Request, ses auth.S
 	on := r.PostFormValue("on") == "1"
 	a := verify.Activity{On: on, Start: strings.TrimSpace(r.PostFormValue("start")), Notice: []verify.ActivityNotice{},
 		LeftOut: []string{}}
+	typed := &activityForm{Notices: map[string]verify.ActivityNotice{}}
+	show := func(f *Flash) { s.showActivity(w, r, ses, f, typed) }
+	var refused *Flash
 	for _, l := range verify.ActivityLanguages {
 		title := strings.TrimSpace(r.PostFormValue("title_" + l))
 		text := noticeText(r.PostFormValue("text_" + l))
+		typed.Notices[l] = verify.ActivityNotice{Lang: l, Title: title, Text: text}
 		switch {
 		case title == "" && text == "":
-			continue
 		case title == "" || text == "":
-			show(&Flash{Key: "activity.half", Args: []any{l}, Status: http.StatusBadRequest})
-			return
+			if refused == nil {
+				refused = &Flash{Key: "activity.half", Args: []any{languageNames[l]}, Status: http.StatusBadRequest}
+			}
+		default:
+			a.Notice = append(a.Notice, verify.ActivityNotice{Lang: l, Title: title, Text: text})
 		}
-		a.Notice = append(a.Notice, verify.ActivityNotice{Lang: l, Title: title, Text: text})
 	}
+	// A group left out is one of the draft's, by its name there (as it is renamed, regardless of case)
 	groups := statements.Groups(n.Draft)
 	for _, g := range r.PostForm["left_out"] {
-		if !slices.ContainsFunc(groups, func(x statements.Group) bool { return x.Name == g }) {
-			show(&Flash{Key: "editor.nogroup", Status: http.StatusBadRequest})
-			return
+		i := slices.IndexFunc(groups, func(x statements.Group) bool { return strings.EqualFold(x.Name, g) })
+		if i < 0 {
+			if refused == nil {
+				refused = &Flash{Key: "editor.nogroup", Status: http.StatusBadRequest}
+			}
+			continue
 		}
-		a.LeftOut = append(a.LeftOut, g)
+		if !slices.ContainsFunc(a.LeftOut, func(x string) bool { return strings.EqualFold(x, groups[i].Name) }) {
+			a.LeftOut = append(a.LeftOut, groups[i].Name)
+		}
 	}
+	typed.Activity = a
 	if a.Start != "" {
-		if _, ok := verify.ParseDay(a.Start); !ok {
-			show(&Flash{Key: "activity.badstart", Status: http.StatusBadRequest})
-			return
+		if _, ok := verify.ParseDay(a.Start); !ok && refused == nil {
+			refused = &Flash{Key: "activity.badstart", Status: http.StatusBadRequest}
 		}
+	}
+	if refused != nil {
+		show(refused)
+		return
 	}
 	var next *verify.Activity
 	switch {
@@ -136,13 +157,18 @@ func (s *Server) saveActivity(w http.ResponseWriter, r *http.Request, ses auth.S
 			show(&Flash{Key: "activity.early", Args: []any{earliest.Format(verify.DayLayout)}, Status: http.StatusBadRequest})
 			return
 		}
+		// While gathering stays on, the newest state's announced day (wmanager-sign keeps it): a draft saved as it is
+		// is the newest's; turned on anew, none (wmanager-sign's day)
+		if n.Activity != nil && n.Activity.On {
+			a.Announced = n.Activity.Announced
+		}
 		next = &a
 	case n.OldActivity > 0: // off, with a computer that doesn't take the member: none, as such a computer takes
 	default:
 		next = &a
 	}
 	s.editNext(w, r, ses, "/state/activity?saved=1", show, func(d *verify.StateDraft) error {
-		d.Activity = next // its announced day is wmanager-sign's
+		d.Activity = next
 		return nil
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +89,7 @@ func TestActivityPage(t *testing.T) {
 	owner.post("/c/"+acme+"/state/groups/new", url.Values{"seen": {seen()}, "name": {"laptops"}})
 	owner.get(base)
 	if strings.Contains(owner.last, "doesn&#39;t take this yet") || !strings.Contains(owner.last, `name="left_out" value="laptops"`) ||
-		!strings.Contains(owner.last, `min="`+day(14)+`"`) || !strings.Contains(owner.last, "Polski (pl)") {
+		!strings.Contains(owner.last, "Polski (pl)") {
 		t.Fatalf("every computer of v1.5: %.4000s", owner.last)
 	}
 	for name, c := range map[string]struct {
@@ -99,8 +100,8 @@ func TestActivityPage(t *testing.T) {
 		"no start":         {form(true, ""), "must be " + day(14) + " or later"},
 		"not a date":       {form(true, "18.01.2027"), "isn&#39;t a date"},
 		"no notice":        {url.Values{"on": {"1"}, "start": {day(14)}}, "needs the notice in one language at least"},
-		"a title alone":    {form(true, day(14), "title_en", "Work statistics"), "The notice in en needs both a title and a text"},
-		"a text alone":     {form(true, day(14), "text_de", "Die Computer zählen."), "The notice in de needs both a title and a text"},
+		"a title alone":    {form(true, day(14), "title_en", "Work statistics"), "The notice in English needs both a title and a text"},
+		"a text alone":     {form(true, day(14), "text_de", "Die Computer zählen."), "The notice in Deutsch needs both a title and a text"},
 		"no such group":    {form(true, day(14), "left_out", "office"), ""},
 		"a title too long": {form(true, day(14), "title_en", strings.Repeat("a", 101), "text_en", "x"), "a notice&#39;s title"},
 	} {
@@ -109,6 +110,9 @@ func TestActivityPage(t *testing.T) {
 		code, body := owner.post(base, c.v)
 		if code != http.StatusBadRequest || !strings.Contains(body, c.want) || next().Draft.Activity != nil {
 			t.Errorf("%s: %d %.300s", name, code, body)
+		}
+		if c.v.Get("title_pl") != "" && !strings.Contains(body, `value="Statystyki pracy"`) {
+			t.Errorf("%s: not shown as typed: %.3000s", name, body)
 		}
 	}
 
@@ -180,14 +184,282 @@ func TestActivityPage(t *testing.T) {
 		t.Fatalf("made from the newest: %+v", a)
 	}
 	owner.get(base)
-	if !strings.Contains(owner.last, "on, announced "+day(-10)+", gathered from "+day(4)) || !strings.Contains(owner.last, `min="`+day(4)+`"`) {
+	if !strings.Contains(owner.last, "on, announced "+day(-10)+", gathered from "+day(4)) || !strings.Contains(owner.last, "Earliest start now: "+day(4)) {
 		t.Fatalf("the newest on: %.3000s", owner.last)
 	}
 	if code, _ := owner.post(base, form(true, day(4))); code != http.StatusOK {
 		t.Fatalf("a start 14 days after the announced day: %d %.2000s", code, owner.last)
 	}
+	if a := next().Draft.Activity; a == nil || a.Announced != day(-10) || a.Start != day(4) {
+		t.Fatalf("kept on: the newest's announced day: %+v", a)
+	}
 	owner.get(base)
 	if code, body := owner.post(base, form(true, day(3))); code != http.StatusBadRequest || !strings.Contains(body, "must be "+day(4)+" or later") {
 		t.Fatalf("13 days after the announced day: %d", code)
+	}
+}
+
+// activityEnv is a company with an administrator whose key signs states as wmanager-sign does.
+type activityEnv struct {
+	t      *testing.T
+	e      *env
+	owner  *browser
+	acme   string
+	me     string
+	anna   *softkey.Key
+	chain  string
+	serial int64
+}
+
+func newActivityEnv(t *testing.T) *activityEnv {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, first)
+	h := first.Hash()
+	x := &activityEnv{t: t, e: e, owner: owner, acme: acme, me: me, anna: anna, chain: hex.EncodeToString(h[:])}
+	x.exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $2, '\x00', 'OFFICE-01', $3)`,
+		strings.Repeat("a", 64), acme, verify.ActivityLevel)
+	return x
+}
+
+func (x *activityEnv) exec(sql string, args ...any) {
+	x.t.Helper()
+	ctx := context.Background()
+	if err := x.e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+		x.t.Fatal(err)
+	}
+}
+
+func (x *activityEnv) next() statements.Next {
+	x.t.Helper()
+	n, err := statements.NextState(context.Background(), x.e.panel.Store, x.me, x.acme, x.e.panel.draftDefaults())
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return n
+}
+
+func (x *activityEnv) seen() string {
+	if m := regexp.MustCompile(`name="seen" value="([0-9a-f]+)"`).FindStringSubmatch(x.owner.last); m != nil {
+		return m[1]
+	}
+	return "00"
+}
+
+func (x *activityEnv) day(n int) string {
+	return x.e.clock.now().Local().AddDate(0, 0, n).Format(verify.DayLayout)
+}
+
+// sign signs a state from the draft as wmanager-sign does, the announced day its own while on (announced), and keeps
+// it, as sent from the next state when draftID is given.
+func (x *activityEnv) sign(d verify.StateDraft, announced, draftID string) {
+	x.t.Helper()
+	x.serial++
+	d = d.Filled()
+	if d.Release == "" {
+		d.Release = strings.Repeat("ab", 32)
+	}
+	if d.Version.Name == "" {
+		d.Version.Name = "v1.0.0"
+	}
+	st := verify.State{Format: 1, Type: "state", SignedAt: x.e.clock.now().UTC().Truncate(time.Second), Company: x.chain,
+		Admins: 1, Serial: x.serial, Server: "https://wm.example.com", Release: d.Release, Computers: d.Computers,
+		Default: d.Default, DefaultNew: d.DefaultNew, Files: d.Files, Version: d.Version, Settings: d.Settings,
+		Secrets: map[string]string{}, People: d.People, Actions: d.Actions, Maintenance: d.Maintenance, AuditKeep: d.AuditKeep,
+		Networks: d.Networks, Activity: d.Activity}
+	if st.Activity != nil {
+		a := *st.Activity
+		a.Announced = ""
+		if a.On {
+			a.Announced = announced
+		}
+		st.Activity = &a
+	}
+	raw, err := verify.Marshal(st)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	signed, err := x.anna.SignStatement(raw, softkey.Options{})
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	if _, err := statements.SubmitState(context.Background(), x.e.panel.Store, "https://wm.example.com", x.me, x.acme, signed, draftID, nil); err != nil {
+		x.t.Fatal(err)
+	}
+}
+
+// send sends the next state to be signed, as the state's page does.
+func (x *activityEnv) send() (statements.Next, string) {
+	x.t.Helper()
+	n := x.next()
+	id, err := statements.SendNext(context.Background(), x.e.panel.Store, x.me, x.acme, n.Seen, x.e.panel.draftDefaults())
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return n, id
+}
+
+func (x *activityEnv) on(start string, more ...string) int {
+	x.t.Helper()
+	x.owner.get("/c/" + x.acme + "/state/activity")
+	v := url.Values{"seen": {x.seen()}, "on": {"1"}, "start": {start}, "title_en": {"Work statistics"}, "text_en": {"The computers count."}}
+	for i := 0; i+1 < len(more); i += 2 {
+		v[more[i]] = append(v[more[i]], more[i+1])
+	}
+	code, _ := x.owner.post("/c/"+x.acme+"/state/activity", v)
+	return code
+}
+
+// The next state settles once the state signed from it is kept, its announced day wmanager-sign's: a give isn't
+// refused after; kept on, the draft is the newest's. A draft saved before the newest state had the member takes it
+// when that state is kept, and settles once signed; off with a computer of v1.4 takes the member out for good.
+func TestActivitySettle(t *testing.T) {
+	ctx := context.Background()
+	x := newActivityEnv(t)
+	x.sign(x.next().Draft, "", "") // a first state, without the member
+	if code := x.on(x.day(14)); code != http.StatusOK {
+		t.Fatalf("on: %d %.2000s", code, x.owner.last)
+	}
+	n, id := x.send()
+	x.sign(n.Draft, x.day(0), id)
+	if n := x.next(); n.Revision != 0 || n.Activity == nil || n.Activity.Announced != x.day(0) {
+		t.Fatalf("signed from the next state: revision %d, newest %+v", n.Revision, n.Activity)
+	}
+	// Saved again as it is: still the newest's (its announced day kept), so a give goes on
+	if code := x.on(x.day(14)); code != http.StatusOK {
+		t.Fatalf("saved again: %d", code)
+	}
+	if n := x.next(); n.Revision == 0 || n.Draft.Activity == nil || n.Draft.Activity.Announced != x.day(0) {
+		t.Fatalf("saved again: %d %+v", n.Revision, n.Draft.Activity)
+	}
+	if err := x.e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := statements.NextDraft(ctx, tx, x.me, x.acme, x.e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Default = []string{"all"}
+			return nil
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("a give after: %v", err)
+	}
+
+	// A draft saved without the member, a state with it kept from elsewhere: the draft takes it, then settles
+	x.exec(`DELETE FROM next_states WHERE company_id = $1`, x.acme)
+	x.exec(`DELETE FROM drafts WHERE company_id = $1`, x.acme)
+	x.owner.get("/c/" + x.acme + "/state/groups")
+	x.owner.post("/c/"+x.acme+"/state/groups/new", url.Values{"seen": {x.seen()}, "name": {"office"}})
+	x.owner.get("/c/" + x.acme + "/state/activity")
+	x.owner.post("/c/"+x.acme+"/state/activity", url.Values{"seen": {x.seen()}}) // off
+	x.owner.get("/c/" + x.acme + "/state/activity")
+	x.exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.ActivityLevel-1, x.acme)
+	x.owner.post("/c/"+x.acme+"/state/activity", url.Values{"seen": {x.seen()}}) // off with a computer of v1.4: none
+	x.exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.ActivityLevel, x.acme)
+	if n := x.next(); n.Revision == 0 || n.Draft.Activity != nil {
+		t.Fatalf("saved without the member: %d %+v", n.Revision, n.Draft.Activity)
+	}
+	other := verify.StateDraft{Settings: verify.DefaultSettings()} // without the group "office"
+	other.Activity = &verify.Activity{On: true, Start: x.day(14), Notice: []verify.ActivityNotice{{Lang: "de", Title: "T", Text: "x"}}}
+	x.sign(other, x.day(0), "")
+	if n := x.next(); n.Revision == 0 || n.Draft.Activity == nil || n.Draft.Activity.Notice[0].Lang != "de" {
+		t.Fatalf("taken when kept: %d %+v", n.Revision, n.Draft.Activity)
+	}
+	n, id = x.send()
+	x.sign(n.Draft, x.day(0), id)
+	if n := x.next(); n.Revision != 0 {
+		t.Fatalf("taken, then signed: revision %d", n.Revision)
+	}
+
+	// Off with a computer of v1.4 while the newest has the member: none, and none stays
+	x.exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $2, '\x00', 'OLD', $3)`,
+		strings.Repeat("c", 64), x.acme, verify.ActivityLevel-1)
+	x.owner.get("/c/" + x.acme + "/state/activity")
+	if code, _ := x.owner.post("/c/"+x.acme+"/state/activity", url.Values{"seen": {x.seen()}}); code != http.StatusOK {
+		t.Fatalf("off with a computer of v1.4: %d", code)
+	}
+	if n := x.next(); n.Draft.Activity != nil || n.Activity == nil {
+		t.Fatalf("off with a computer of v1.4: %+v", n.Draft.Activity)
+	}
+	x.owner.get("/c/" + x.acme + "/state/activity")
+	if strings.Contains(x.owner.last, ` name="on" value="1" checked`) || strings.Contains(x.owner.last, "run an agent that refuses it") {
+		t.Fatalf("off with a computer of v1.4, the page: %.3000s", x.owner.last)
+	}
+	x.owner.get("/c/" + x.acme + "/state")
+	if strings.Contains(x.owner.last, "run an agent that refuses it") {
+		t.Fatalf("off with a computer of v1.4, the state's page: %.3000s", x.owner.last)
+	}
+}
+
+// A group left out stays so when renamed (in another case too), and isn't when removed; a name in another case is
+// the group's; only an administrator sees or sets the member.
+func TestActivityGroups(t *testing.T) {
+	x := newActivityEnv(t)
+	groups := "/c/" + x.acme + "/state/groups"
+	for _, g := range []string{"management", "office"} {
+		x.owner.get(groups)
+		x.owner.post(groups+"/new", url.Values{"seen": {x.seen()}, "name": {g}})
+	}
+	if code := x.on(x.day(14), "left_out", "MANAGEMENT", "left_out", "office", "left_out", "Office"); code != http.StatusOK {
+		t.Fatalf("on: %d %.2000s", code, x.owner.last)
+	}
+	if a := x.next().Draft.Activity; a == nil || !slices.Equal(a.LeftOut, []string{"management", "office"}) {
+		t.Fatalf("by the draft's names: %+v", a)
+	}
+	x.owner.get(groups)
+	x.owner.post(groups+"/rename", url.Values{"seen": {x.seen()}, "group": {"management"}, "name": {"board"}})
+	x.owner.get(groups)
+	x.owner.post(groups+"/rename", url.Values{"seen": {x.seen()}, "group": {"office"}, "name": {"Office"}})
+	if a := x.next().Draft.Activity; a == nil || !slices.Equal(a.LeftOut, []string{"board", "Office"}) {
+		t.Fatalf("renamed: %+v", a)
+	}
+	x.owner.get("/c/" + x.acme + "/state/activity")
+	if !strings.Contains(x.owner.last, `name="left_out" value="board" checked`) || !strings.Contains(x.owner.last, `name="left_out" value="Office" checked`) {
+		t.Fatalf("renamed, the page: %.3000s", x.owner.last)
+	}
+	x.owner.get(groups)
+	x.owner.post(groups+"/remove", url.Values{"seen": {x.seen()}, "group": {"board"}, "confirm": {"board"}})
+	if a := x.next().Draft.Activity; a == nil || !slices.Equal(a.LeftOut, []string{"Office"}) {
+		t.Fatalf("removed: %+v", a)
+	}
+
+	// A state signed elsewhere naming the group in another case (the computers fold it): the page shows it left out
+	signed := x.next().Draft
+	other := *signed.Activity
+	other.LeftOut = []string{"OFFICE"}
+	signed.Activity = &other
+	x.sign(signed, x.day(0), "")
+	x.exec(`DELETE FROM next_states WHERE company_id = $1`, x.acme) // the draft made from it
+	x.owner.get("/c/" + x.acme + "/state/activity")
+	if !strings.Contains(x.owner.last, `name="left_out" value="Office" checked`) {
+		t.Fatalf("another case, the page: %.3000s", x.owner.last)
+	}
+
+	// The notice at its largest in every language: the form taken whole
+	var big []string
+	for _, l := range verify.ActivityLanguages {
+		big = append(big, "title_"+l, strings.Repeat("ż", verify.MaxNoticeTitle), "text_"+l, strings.Repeat("ż", verify.MaxNoticeText))
+	}
+	if code := x.on(x.day(14), big...); code != http.StatusOK {
+		t.Fatalf("the largest notice: %d %.500s", code, x.owner.last)
+	}
+	if a := x.next().Draft.Activity; a == nil || len(a.Notice) != len(verify.ActivityLanguages) {
+		t.Fatalf("the largest notice: %d", len(a.Notice))
+	}
+
+	person := x.e.person(x.owner, "person@example.com", x.acme, "person")
+	if code, _ := person.get("/c/" + x.acme + "/state/activity"); code != http.StatusForbidden {
+		t.Fatalf("a person's page: %d", code)
+	}
+	person.get("/account")
+	if code, _ := person.post("/c/"+x.acme+"/state/activity", url.Values{"start": {x.day(20)}}); code != http.StatusForbidden ||
+		x.next().Draft.Activity == nil || !x.next().Draft.Activity.On {
+		t.Fatalf("a person's save: %d", code)
 	}
 }

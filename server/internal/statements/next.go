@@ -62,8 +62,8 @@ type Next struct {
 	// (verify.InstallHashLevel); OldActivity how many refuse one with the statistics' member (v1.4's and before:
 	// verify.ActivityLevel)
 	Computers, Old, OldAudit, OldNetworks, OldInstallHash, OldActivity int
-	// Activity is the newest state's statistics member, as the computers have it (nil: none, or no state): its
-	// announced day is what a start is counted from while gathering stays on
+	// Activity is the newest state's statistics member, as the computers have it (nil: none, no state, or one this
+	// server can't read): its announced day is what a start is counted from while gathering stays on
 	Activity *verify.Activity
 }
 
@@ -140,20 +140,20 @@ func nextStateOf(ctx context.Context, tx pgx.Tx, companyID string, def Defaults,
 		verify.ActivityLevel).Scan(&n.Computers, &n.Old, &n.OldAudit, &n.OldNetworks, &n.OldInstallHash, &n.OldActivity); err != nil {
 		return n, err
 	}
+	// The newest state as this server reads states now: its statistics' member for the panel (what a start is counted
+	// from); one it can't read fails only what needs it (the maintenance of a draft without any)
 	var newest *verify.State
+	var unreadable error
 	if raw != nil {
-		if newest, err = stateOf(raw); err != nil {
-			return n, err
+		if newest, unreadable = stateOf(raw); unreadable == nil {
+			n.Activity = newest.Activity
 		}
-		n.Activity = newest.Activity
-	}
-	// A draft saved before the newest state had the statistics' member keeps the newest's: gathering isn't turned
-	// off unseen (v1.5, part 44e-2)
-	if n.Draft.Activity == nil && newest != nil {
-		n.Draft.Activity = newest.Activity
 	}
 	if n.Draft.Maintenance == nil {
 		// A draft saved before the newest state had it keeps the newest's: none is dropped unseen
+		if unreadable != nil {
+			return n, unreadable
+		}
 		if newest != nil && newest.Maintenance != nil {
 			n.Draft.Maintenance = newest.Maintenance
 		}
@@ -543,12 +543,40 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	if d.Version.Name == "" {
 		d.Version.Name = st.Version.Name
 	}
-	saved, err1 := verify.Marshal(d.Filled())
+	// The statistics' member (v1.5, part 44e-2): a draft without any takes the state's, kept in it if it stays (not
+	// when read, so a draft's none, set while a computer doesn't take the member, stays none); its announced day is
+	// the state's, as wmanager-sign set it
+	filled := d.Activity == nil && st.Activity != nil
+	if filled {
+		d.Activity = st.Activity
+	}
+	compared := d
+	if d.Activity != nil && st.Activity != nil {
+		a := *d.Activity
+		a.Announced = st.Activity.Announced
+		compared.Activity = &a
+	}
+	saved, err1 := verify.Marshal(compared.Filled())
 	kept, err2 := verify.Marshal(verify.DraftOf(st).Filled())
-	switch {
-	case err1 == nil && err2 == nil && bytes.Equal(saved, kept):
+	if err1 == nil && err2 == nil && bytes.Equal(saved, kept) {
 		_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
 		return waiting, err
+	}
+	if filled {
+		var withActivity verify.StateDraft
+		if err := json.Unmarshal(body, &withActivity, json.RejectUnknownMembers(true)); err != nil {
+			return nil, err
+		}
+		withActivity.Activity = st.Activity
+		b, err := verify.Marshal(withActivity)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE next_states SET body = $2 WHERE company_id = $1`, companyID, b); err != nil {
+			return nil, err
+		}
+	}
+	switch {
 	case fromNext:
 		var done, left []GroupEdit
 		for _, e := range waiting {
