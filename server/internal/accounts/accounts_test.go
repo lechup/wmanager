@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -53,6 +54,24 @@ func TestOnlyTheOwnerMakesAccountsAndCompanies(t *testing.T) {
 	}
 	if cs, _ := accounts.CompaniesOf(ctx, s, owner); len(cs) != 0 {
 		t.Fatalf("the owner is in %d companies", len(cs))
+	}
+	// An employee's account of a passkey alone (v1.5, part 44d-2): removed by the owner only, and only such an account
+	var alone string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO accounts (email, name, passkey_only) VALUES ('alone@example.com', 'E', true) RETURNING id`).Scan(&alone)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.RemovePasskeyOnly(ctx, s, accounts.Actor{AccountID: admin}, alone); !errors.Is(err, accounts.ErrNotOwner) {
+		t.Fatalf("removed by one that isn't the owner: %v", err)
+	}
+	for _, id := range []string{admin, "x"} {
+		if err := accounts.RemovePasskeyOnly(ctx, s, by, id); !errors.Is(err, accounts.ErrNoAccount) {
+			t.Fatalf("%s removed so: %v", id, err)
+		}
+	}
+	if err := accounts.RemovePasskeyOnly(ctx, s, by, alone); err != nil {
+		t.Fatal(err)
 	}
 	// Each change is in the audit log: the server's chain and the company's.
 	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {

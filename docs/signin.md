@@ -296,11 +296,22 @@ fingerprint, the phone's lock); a security key answering with the touch alone is
   refuses its membership, its password, its TOTP and a provider's sign-in or a link taking it; no setup link, no
   `wmanager-sign` code;
 - adds a second passkey on its page in a fresh session (10 minutes), resident and verifying too, and never removes its
-  only one; a passkey lost, a new invitation's page makes another in place of all its passkeys (`passkey.replace`),
-  ending its sessions and removing its bindings to other employees (of other companies too, each company's log saying
-  `employee.unbind`): whoever holds the link sees no other company's statistics of the person's;
-- goes with its last binding (the employee left or removed, or their company deleted), checked when the transaction
-  commits, so one moving the binding keeps it.
+  only one; a passkey lost, a new invitation of a company it is bound in makes another at its page in place of all its
+  passkeys (`passkey.replace`), ending its sessions and removing its bindings to other employees (of other companies
+  too, each company's log saying `employee.unbind`): whoever holds the link sees no other company's statistics of the
+  person's. Another company's invitation replaces nothing (decided 2027-01-01: an administrator shown its link
+  unbinds no one): its page says to sign in with the passkey and accept, or to ask a company already showing the
+  statistics for a new invitation;
+- left with no binding (the employee left or removed, their company deleted, or the employee bound to another
+  account), is removed by the server within the hour, with `account.remove` in the server's log (its retention's
+  hourly run: each account locked, then judged, so a binding made meanwhile keeps it);
+- is removed by the owner of the server at any time ("Remove the employee's account" on the owner's page; decided
+  2027-01-01: an e-mail a company's administrator took for one, with a link shown and none sent, is freed for an
+  account of its own): its bindings go, each company's log saying `employee.unbind`, the server's `account.remove`.
+
+The invitation's page says which passkey it makes, and its request says so too: a page shown for a new account once
+the e-mail has one (another company's invitation used first), or shown for the e-mail's account once that account is
+gone, is refused, and opened again it says what its passkey does; a passkey never replaces an account's unwarned.
 
 A member's passkey offered alone is refused with "sign in with your password first".
 
@@ -314,16 +325,16 @@ sequenceDiagram
   participant A as auth
   participant DB as PostgreSQL
   B->>W: GET /invite/{token} (signed out)
-  W->>DB: the invitation good, the e-mail's account: none, or one of a passkey alone, the company with no SSO of its own
+  W->>DB: the invitation good, the e-mail's account: none, or one of a passkey alone bound in the company,<br/>the company with no SSO of its own
   W-->>B: "Make the passkey" (or "a new passkey", replacing)
-  B->>W: POST /invite/{token}/passkey/begin
+  B->>W: POST /invite/{token}/passkey/begin?for=new (or replace)
   W->>R: BeginPasskeyInvitation
-  R->>DB: the employee then the invitation locked, the ceremony kept with it (5 minutes, the account's id: a new one's or its)
+  R->>DB: the employee then the invitation locked, the e-mail's account still the page's and bound there<br/>(else refused: open it again), the ceremony kept with it (5 minutes, the account's id: a new one's or its, and which)
   W-->>B: options: resident, the person verified
   B->>P: make the passkey, PIN or biometrics
   B->>W: POST /invite/{token}/passkey/finish?name= (attestation)
   W->>R: TakePasskeyInvitation
-  R->>DB: one transaction: the ceremony used up, checked (refused: committed, answered once)
+  R->>DB: one transaction: the ceremony used up, the e-mail's account still its, checked (refused: committed, answered once)
   alt no account of the e-mail
     R->>DB: the account, passkey_only (account.create), its passkey (passkey.add)
   else an account of a passkey alone
@@ -626,7 +637,7 @@ sequenceDiagram
 | All the account's sessions, `wmanager-sign` codes and tokens | "End all my sessions"; an administrator of its company or the server's owner ends them (`account.sessions.end`, the administrator's passkey checked when signed in through SSO); the account linked to SSO |
 | A disabled account's sessions | at once: every lookup checks the account (`accounts.disabled`: nothing in the panel sets it yet) |
 | An account with everything of it (sessions, passkeys, `wmanager-sign` codes and tokens) | its last company deleted, 168 hours after its closing, when it is in no other company and isn't the owner's; an SSO connection's account too ([Removing a company](server.md#removing-a-company)) |
-| An employee's account of a passkey alone, with everything of it | its last binding gone: the employee left or removed, or their company deleted ([An employee's passkey alone](#an-employees-passkey-alone)) |
+| An employee's account of a passkey alone, with everything of it | within the hour of its last binding gone: the employee left or removed, or their company deleted; or by the owner at once ([An employee's passkey alone](#an-employees-passkey-alone)) |
 | An account of a passkey alone's sessions and `wmanager-sign` codes | a new invitation's passkey replacing its passkeys |
 | The sessions of an SSO connection's accounts | the connection removed, its issuer changed, or the e-mail's domain refused (with the accounts' `wmanager-sign` codes and tokens) |
 
@@ -641,6 +652,7 @@ sequenceDiagram
 | `totp.set` | the TOTP secret kept |
 | `passkey.add`, `passkey.remove` | a passkey added or removed (`alone`: an employee's of a passkey alone, made at an invitation) |
 | `passkey.replace` | an employee's account of a passkey alone: a new invitation's passkey in place of its passkeys (how many went) |
+| `account.remove` | an employee's account of a passkey alone removed: left with no binding, by the server (`system`), or by the owner |
 | `passkey.vouch`, `passkey.withdraw` | a company vouched for a passkey, or withdrew it |
 | `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven |
 | `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, another subject of an account's e-mail, a link refused, disabled) |

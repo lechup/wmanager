@@ -2161,11 +2161,11 @@
  "invite.invited": "Um convite aguarda até %s.",
  "invite.send": "Convidar",
  "invite.again": "Convidar novamente",
- "invite.help": "Um convite para %s, válido 7 dias e uma vez; aceite pela conta desse e-mail, liga-lhe o empregado em vez de uma conta ligada antes.",
+ "invite.help": "Um convite para %s, válido 7 dias e uma vez; aceite pela conta desse e-mail, liga-lhe o empregado em vez de uma conta ligada antes. Sem conta desse e-mail, numa empresa sem SSO próprio, a sua página cria uma que inicia sessão só com uma chave de acesso.",
  "invite.needemail": "Um convite precisa do e-mail do empregado na lista e de um empregado que não saiu.",
  "invite.noemail": "O empregado não tem e-mail na lista, ou saiu: nenhum convite criado.",
  "invite.mail.subject": "%s: as suas estatísticas de utilização",
- "invite.mail.body": "%s convida-o a ver as suas próprias estatísticas de utilização nos computadores dela no seu painel:\n\n%s\n\nA ligação funciona uma vez, até %s. Inicie sessão com a sua conta deste e-mail para o aceitar.",
+ "invite.mail.body": "%s convida-o a ver as suas próprias estatísticas de utilização nos computadores dela no seu painel:\n\n%s\n\nA ligação funciona uma vez, até %s. Inicie sessão com a sua conta deste e-mail para o aceitar ou, sem nenhuma aqui, crie a sua chave de acesso na ligação.",
  "signin.alonetitle": "Chave de acesso de um funcionário",
  "signin.alonetext": "Um funcionário convidado a ver as suas próprias estatísticas, cuja conta só tem uma chave de acesso, inicia sessão com ela: sem e-mail nem palavra-passe.",
  "signin.alone": "Iniciar sessão com uma chave de acesso",
@@ -2183,5 +2183,7 @@
  "account.onlykey": "a sua única chave de acesso",
  "account.lastpasskey": "A sua conta inicia sessão só com as suas chaves de acesso: a única fica. Adicione outra primeiro.",
  "admin.passkeyonly": "chave de um funcionário",
- "error.passkeyonly": "A conta de um funcionário só com chave de acesso nunca é membro de uma empresa."
+ "error.passkeyonly": "A conta de um funcionário só com chave de acesso nunca é membro de uma empresa.",
+ "admin.removepasskeyonly": "Remover a conta do funcionário",
+ "invite.replaceelsewhere": "Perdeu a chave de acesso? Substitui-a um novo convite de uma empresa que já lhe mostra as suas estatísticas."
 }

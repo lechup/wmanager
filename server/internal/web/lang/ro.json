@@ -2161,11 +2161,11 @@
  "invite.invited": "O invitație așteaptă până la %s.",
  "invite.send": "Invită",
  "invite.again": "Invită din nou",
- "invite.help": "O invitație la %s, valabilă 7 zile și o dată; acceptată de contul acelui e-mail, leagă angajatul de el în locul unui cont legat înainte.",
+ "invite.help": "O invitație la %s, valabilă 7 zile și o dată; acceptată de contul acelui e-mail, leagă angajatul de el în locul unui cont legat înainte. Fără cont pentru acel e-mail, într-o companie fără SSO propriu, pagina lui creează unul care se autentifică doar cu o cheie de acces.",
  "invite.needemail": "O invitație cere e-mailul angajatului în listă și un angajat care nu a plecat.",
  "invite.noemail": "Angajatul nu are e-mail în listă sau a plecat: nicio invitație creată.",
  "invite.mail.subject": "%s: statisticile tale de utilizare",
- "invite.mail.body": "%s te invită să vezi propriile tale statistici de utilizare pe calculatoarele ei în panoul ei:\n\n%s\n\nLinkul funcționează o dată, până la %s. Autentifică-te cu contul tău cu acest e-mail pentru a o accepta.",
+ "invite.mail.body": "%s te invită să vezi propriile tale statistici de utilizare pe calculatoarele ei în panoul ei:\n\n%s\n\nLinkul funcționează o dată, până la %s. Autentifică-te cu contul tău cu acest e-mail pentru a o accepta sau, fără cont aici, creează-ți cheia de acces la link.",
  "signin.alonetitle": "Cheia de acces a unui angajat",
  "signin.alonetext": "Un angajat invitat să-și vadă propriile statistici, al cărui cont are doar o cheie de acces, se autentifică cu ea: fără e-mail și fără parolă.",
  "signin.alone": "Autentificare cu o cheie de acces",
@@ -2183,5 +2183,7 @@
  "account.onlykey": "singura dvs. cheie de acces",
  "account.lastpasskey": "Contul dvs. se autentifică doar cu cheile sale de acces: singura rămâne. Adăugați mai întâi alta.",
  "admin.passkeyonly": "cheia unui angajat",
- "error.passkeyonly": "Contul unui angajat doar cu cheie de acces nu este niciodată membru al unei companii."
+ "error.passkeyonly": "Contul unui angajat doar cu cheie de acces nu este niciodată membru al unei companii.",
+ "admin.removepasskeyonly": "Elimină contul angajatului",
+ "invite.replaceelsewhere": "Ați pierdut cheia de acces? O înlocuiește o nouă invitație de la o companie care vă arată deja statisticile."
 }

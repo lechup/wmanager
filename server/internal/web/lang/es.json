@@ -2161,11 +2161,11 @@
  "invite.invited": "Una invitación espera hasta el %s.",
  "invite.send": "Invitar",
  "invite.again": "Invitar de nuevo",
- "invite.help": "Una invitación a %s, válida 7 días y una vez; aceptada por la cuenta de ese correo, vincula a ella al empleado en lugar de una cuenta vinculada antes.",
+ "invite.help": "Una invitación a %s, válida 7 días y una vez; aceptada por la cuenta de ese correo, vincula a ella al empleado en lugar de una cuenta vinculada antes. Sin cuenta de ese correo, en una empresa sin SSO propio, su página crea una que inicia sesión solo con una llave de acceso.",
  "invite.needemail": "Una invitación necesita el correo del empleado en la lista y un empleado que no se haya ido.",
  "invite.noemail": "El empleado no tiene correo en la lista o se ha ido: no se creó la invitación.",
  "invite.mail.subject": "%s: sus estadísticas de uso",
- "invite.mail.body": "%s le invita a ver sus propias estadísticas de uso en sus ordenadores en su panel:\n\n%s\n\nEl enlace vale una vez, hasta el %s. Inicie sesión con su cuenta de este correo para aceptarla.",
+ "invite.mail.body": "%s le invita a ver sus propias estadísticas de uso en sus ordenadores en su panel:\n\n%s\n\nEl enlace vale una vez, hasta el %s. Inicie sesión con su cuenta de este correo para aceptarla o, si no tiene ninguna aquí, cree su llave de acceso en el enlace.",
  "signin.alonetitle": "Llave de acceso de un empleado",
  "signin.alonetext": "Un empleado invitado a ver sus propias estadísticas, cuya cuenta solo tiene una llave de acceso, inicia sesión con ella: sin correo ni contraseña.",
  "signin.alone": "Iniciar sesión con una llave de acceso",
@@ -2183,5 +2183,7 @@
  "account.onlykey": "su única llave de acceso",
  "account.lastpasskey": "Su cuenta inicia sesión solo con sus llaves de acceso: la única se queda. Añada otra primero.",
  "admin.passkeyonly": "llave de un empleado",
- "error.passkeyonly": "La cuenta de un empleado con solo una llave de acceso nunca es miembro de una empresa."
+ "error.passkeyonly": "La cuenta de un empleado con solo una llave de acceso nunca es miembro de una empresa.",
+ "admin.removepasskeyonly": "Eliminar la cuenta del empleado",
+ "invite.replaceelsewhere": "¿Ha perdido su llave de acceso? La sustituye una nueva invitación de una empresa que ya le muestra sus estadísticas."
 }

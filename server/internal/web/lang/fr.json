@@ -2161,11 +2161,11 @@
  "invite.invited": "Une invitation attend jusqu'au %s.",
  "invite.send": "Inviter",
  "invite.again": "Inviter de nouveau",
- "invite.help": "Une invitation à %s, valable 7 jours et une fois ; acceptée par le compte de cette adresse, elle y lie l'employé à la place d'un compte lié auparavant.",
+ "invite.help": "Une invitation à %s, valable 7 jours et une fois ; acceptée par le compte de cette adresse, elle y lie l'employé à la place d'un compte lié auparavant. Sans compte pour cette adresse, dans une entreprise sans SSO propre, sa page en crée un qui se connecte avec une clé d'accès seule.",
  "invite.needemail": "Une invitation demande l'e-mail de l'employé dans la liste, et un employé qui n'est pas parti.",
  "invite.noemail": "L'employé n'a pas d'e-mail dans la liste, ou est parti : aucune invitation créée.",
  "invite.mail.subject": "%s : vos statistiques d'utilisation",
- "invite.mail.body": "%s vous invite à voir vos propres statistiques d'utilisation sur ses ordinateurs dans son panneau :\n\n%s\n\nLe lien est valable une fois, jusqu'au %s. Connectez-vous avec votre compte de cette adresse pour l'accepter.",
+ "invite.mail.body": "%s vous invite à voir vos propres statistiques d'utilisation sur ses ordinateurs dans son panneau :\n\n%s\n\nLe lien est valable une fois, jusqu'au %s. Connectez-vous avec votre compte de cette adresse pour l'accepter ou, sans compte ici, créez votre clé d'accès depuis le lien.",
  "signin.alonetitle": "Clé d'accès d'un employé",
  "signin.alonetext": "Un employé invité à voir ses propres statistiques, dont le compte n'a qu'une clé d'accès, se connecte avec elle : sans e-mail ni mot de passe.",
  "signin.alone": "Se connecter avec une clé d'accès",
@@ -2183,5 +2183,7 @@
  "account.onlykey": "votre seule clé d'accès",
  "account.lastpasskey": "Votre compte se connecte avec ses clés d'accès seules : la seule reste. Ajoutez-en d'abord une autre.",
  "admin.passkeyonly": "clé d'un employé",
- "error.passkeyonly": "Le compte d'un employé avec une clé d'accès seule n'est jamais membre d'une entreprise."
+ "error.passkeyonly": "Le compte d'un employé avec une clé d'accès seule n'est jamais membre d'une entreprise.",
+ "admin.removepasskeyonly": "Supprimer le compte de l'employé",
+ "invite.replaceelsewhere": "Clé d'accès perdue ? Une nouvelle invitation d'une entreprise qui vous montre déjà vos statistiques la remplace."
 }

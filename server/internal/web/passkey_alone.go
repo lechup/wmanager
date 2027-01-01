@@ -70,7 +70,8 @@ func (s *Server) invitePasskeyBegin(w http.ResponseWriter, r *http.Request) {
 	rp, err := s.rp()
 	if err == nil {
 		var opts []byte
-		if opts, err = records.BeginPasskeyInvitation(r.Context(), s.Store, s.Auth, rp, r.PathValue("token"), s.Auth.Now()); err == nil {
+		replace := r.URL.Query().Get("for") == "replace" // the page's: a new account's, or the e-mail's account's replaced
+		if opts, err = records.BeginPasskeyInvitation(r.Context(), s.Store, s.Auth, rp, r.PathValue("token"), replace, s.Auth.Now()); err == nil {
 			jsonOut(w, http.StatusOK, opts)
 			return
 		}
@@ -106,7 +107,8 @@ func (s *Server) inviteJSONFail(w http.ResponseWriter, r *http.Request, err erro
 	switch {
 	case errors.Is(err, records.ErrNoInvitation):
 		jsonOut(w, http.StatusNotFound, []byte(`{"error":"invalid"}`))
-	case errors.Is(err, records.ErrHasAccount), errors.Is(err, records.ErrAccountDisabled), errors.Is(err, records.ErrSSOCompany):
+	case errors.Is(err, records.ErrHasAccount), errors.Is(err, records.ErrAccountDisabled), errors.Is(err, records.ErrSSOCompany),
+		errors.Is(err, records.ErrAccountChanged), errors.Is(err, records.ErrNotBound):
 		jsonOut(w, http.StatusConflict, []byte(`{"error":"account"}`))
 	default:
 		s.jsonFail(w, r, err)

@@ -533,7 +533,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				Scan(&existing, &isSSO, &conn, &disabled, &alone)
 			if err == nil && alone {
 				// An employee's account of a passkey alone (v1.5, part 44d-2) is no SSO account: a provider takes none over
-				return refused(ErrAccountExists, map[string]any{"account": existing, "passkey_only": true})
+				return refused(ErrAccountExists, map[string]any{}) // as another account's: nothing of it told the company
 			}
 			// The owner's consent: for this connection, its provider the same as then (an issuer changed since is another
 			// provider), not past its time, its owner still the server's; for an account not disabled. One given after

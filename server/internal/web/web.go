@@ -416,6 +416,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/company/reopen", s.owner(s.reopenCompany))
 	mux.HandleFunc("POST /admin/invite", s.owner(s.invite))
 	mux.HandleFunc("POST /admin/link", s.owner(s.newLink))
+	mux.HandleFunc("POST /admin/account/remove", s.owner(s.removePasskeyOnly))
 	mux.HandleFunc("POST /admin/member", s.owner(s.member))
 	mux.HandleFunc("POST /admin/unlock", s.owner(s.unlock))
 
@@ -1580,6 +1581,12 @@ func (s *Server) newLink(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		return
 	}
 	s.showLink(w, r, ses, email, tok)
+}
+
+// removePasskeyOnly is POST /admin/account/remove: an employee's account of a passkey alone removed by the owner.
+func (s *Server) removePasskeyOnly(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	err := accounts.RemovePasskeyOnly(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID}, r.PostFormValue("account"))
+	s.afterAdmin(w, r, ses, err)
 }
 
 func (s *Server) member(w http.ResponseWriter, r *http.Request, ses auth.Session) {

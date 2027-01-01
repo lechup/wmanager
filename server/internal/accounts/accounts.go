@@ -394,6 +394,51 @@ func List(ctx context.Context, s *store.Store, by Actor) ([]AccountInfo, error) 
 	return out, err
 }
 
+// RemovePasskeyOnly removes an employee's account of a passkey alone, for the owner of the server (v1.5, part 44d-2,
+// decided 2027-01-01: an e-mail a company's administrator took for one, freed for an account of its own): its
+// bindings go, each company's log saying so (employee.unbind), and the server's (account.remove). ErrNoAccount for
+// an account that isn't one.
+func RemovePasskeyOnly(ctx context.Context, s *store.Store, by Actor, accountID string) error {
+	if !isUUID(accountID) {
+		return ErrNoAccount
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := isOwner(ctx, tx, by); err != nil {
+			return err
+		}
+		var email string
+		if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id = $1 AND passkey_only FOR UPDATE`, accountID).Scan(&email); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoAccount
+		} else if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `DELETE FROM employee_accounts WHERE account_id = $1 RETURNING company_id::text, employee_id::text`, accountID)
+		if err != nil {
+			return err
+		}
+		type gone struct{ company, employee string }
+		bound, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (gone, error) {
+			var g gone
+			return g, r.Scan(&g.company, &g.employee)
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM accounts WHERE id = $1`, accountID); err != nil {
+			return err
+		}
+		for _, g := range bound {
+			if _, err := audit.Append(ctx, tx, audit.CompanyChain(g.company), g.company, by.String(), "employee.unbind",
+				map[string]any{"employee": g.employee, "why": "account removed by the server's owner"}); err != nil {
+				return err
+			}
+		}
+		_, err = audit.Append(ctx, tx, audit.ServerChain, "", by.String(), "account.remove",
+			map[string]any{"account": accountID, "email": email, "passkey_only": true, "why": "by the owner"})
+		return err
+	})
+}
+
 // AllCompanies returns every company, for the owner of the server (names only, not their data).
 func AllCompanies(ctx context.Context, s *store.Store, by Actor) ([]Company, error) {
 	var out []Company

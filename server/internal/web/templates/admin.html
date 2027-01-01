@@ -60,7 +60,10 @@
       <button type="submit">{{t "admin.ssowithdraw"}}</button></form>{{end}}
       {{if .Pending}}<form method="post" action="/admin/link" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
-      <button type="submit">{{t "admin.newlink"}}</button></form>{{end}}</td>
+      <button type="submit">{{t "admin.newlink"}}</button></form>{{end}}
+      {{if .PasskeyOnly}}<form method="post" action="/admin/account/remove" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
+      <button type="submit">{{t "admin.removepasskeyonly"}}</button></form>{{end}}</td>
   </tr>{{end}}</tbody>
 </table>
 <form method="post" action="/admin/invite" class="row">

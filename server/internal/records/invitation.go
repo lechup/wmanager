@@ -52,11 +52,16 @@ type Invitation struct {
 	// of a passkey alone is made for them
 	SSO  bool
 	Name string // the employee's name on the list
+	// Bound says the e-mail's account is bound in the company already (to this employee or another): only then does
+	// the invitation's passkey replace an account's of a passkey alone (decided 2027-01-01)
+	Bound bool
 }
 
-// Passkey says the invitation's page makes a passkey alone: a new account's, or one replacing an account's of a
-// passkey alone (v1.5, part 44d-2).
-func (i Invitation) Passkey() bool { return !i.SSO && (i.Account == "" || i.Account == "passkey") }
+// Passkey says the invitation's page makes a passkey alone: a new account's, or one replacing the passkeys of an
+// account of a passkey alone bound in the company (v1.5, part 44d-2).
+func (i Invitation) Passkey() bool {
+	return !i.SSO && (i.Account == "" || (i.Account == "passkey" && i.Bound))
+}
 
 // Access is how an employee's own statistics stand, for their page: the account bound (its e-mail) and since when,
 // and an invitation's expiry (zero for none).
@@ -122,7 +127,8 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 	q := `SELECT i.company_id::text, c.name, i.employee_id::text, i.email, i.expires_at, e.name,
 	             coalesce((SELECT CASE WHEN a.disabled THEN 'disabled' WHEN a.passkey_only THEN 'passkey' ELSE 'panel' END
 	                       FROM accounts a WHERE a.email = i.email), ''),
-	             EXISTS (SELECT 1 FROM sso_connections s WHERE s.company_id = i.company_id)
+	             EXISTS (SELECT 1 FROM sso_connections s WHERE s.company_id = i.company_id),
+	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email AND b.company_id = i.company_id)
 	      FROM employee_invitations i JOIN employees e ON e.id = i.employee_id AND e.company_id = i.company_id
 	        JOIN companies c ON c.id = i.company_id
 	      WHERE i.token_hash = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email AND e.left_on IS NULL AND c.closed_at IS NULL`
@@ -130,7 +136,7 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 		q += ` FOR UPDATE OF i`
 	}
 	err := tx.QueryRow(ctx, q, invitationHash(token), now).Scan(&i.CompanyID, &i.Company, &i.EmployeeID, &i.Email, &i.Expires, &i.Name,
-		&i.Account, &i.SSO)
+		&i.Account, &i.SSO, &i.Bound)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i, ErrNoInvitation
 	}
@@ -170,7 +176,8 @@ func TakeInvitation(ctx context.Context, s *store.Store, token, accountID string
 			return err
 		}
 		var email string
-		if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id = $1 AND NOT disabled`, accountID).Scan(&email); errors.Is(err, pgx.ErrNoRows) {
+		// Shared: RemoveUnbound, judging it, waits for the binding (or this waits for its removal)
+		if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id = $1 AND NOT disabled FOR SHARE`, accountID).Scan(&email); errors.Is(err, pgx.ErrNoRows) {
 			return ErrOtherAccount
 		} else if err != nil {
 			return err

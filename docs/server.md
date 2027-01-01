@@ -746,9 +746,10 @@ from an employee's form, and from a computer's page:
   member bound. Their form says which account sees them and an invitation waiting; the e-mail is in the language the
   administrator's panel is in. An e-mail with no account here, in a company with no SSO connection of its own (part
   44d-2): the invitation's page, signed out, makes an employee's account of a passkey alone, its passkey made there
-  (resident, verifying the person) all it signs in with; never a member of a company, it goes with its last binding;
-  its passkey lost, a new invitation's page makes another in place of all of them, ending its sessions and its
-  bindings to other employees ([An employee's passkey alone](signin.md#an-employees-passkey-alone)).
+  (resident, verifying the person) all it signs in with; never a member of a company, the server removes it within
+  the hour of its last binding gone, the owner of the server at any time; its passkey lost, a new invitation of a
+  company it is bound in makes another in place of all of them, ending its sessions and its bindings to other
+  employees ([An employee's passkey alone](signin.md#an-employees-passkey-alone)).
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not

@@ -2161,11 +2161,11 @@
  "invite.invited": "An invitation waits until %s.",
  "invite.send": "Invite them",
  "invite.again": "Invite them again",
- "invite.help": "An invitation to %s, valid 7 days and once; taken by the account of that e-mail, it binds the employee to it in place of an account bound before.",
+ "invite.help": "An invitation to %s, valid 7 days and once; taken by the account of that e-mail, it binds the employee to it in place of an account bound before. With no account of the e-mail, in a company with no SSO of its own, its page makes one that signs in with a passkey alone.",
  "invite.needemail": "An invitation needs the employee's e-mail on the list, and an employee who hasn't left.",
  "invite.noemail": "The employee has no e-mail on the list, or left: no invitation made.",
  "invite.mail.subject": "%s: your statistics of use",
- "invite.mail.body": "%s invites you to see your own statistics of use on its computers in its panel:\n\n%s\n\nThe link works once, until %s. Sign in with your account of this e-mail to accept it.",
+ "invite.mail.body": "%s invites you to see your own statistics of use on its computers in its panel:\n\n%s\n\nThe link works once, until %s. Sign in with your account of this e-mail to accept it, or, with none here, make your passkey at the link.",
  "signin.alonetitle": "An employee's passkey",
  "signin.alonetext": "An employee invited to see their own statistics, whose account has a passkey alone, signs in with it: no e-mail, no password.",
  "signin.alone": "Sign in with a passkey",
@@ -2183,5 +2183,7 @@
  "account.onlykey": "your only passkey",
  "account.lastpasskey": "Your account signs in with its passkeys alone: its only one stays. Add another first.",
  "admin.passkeyonly": "employee's passkey",
- "error.passkeyonly": "An employee's account of a passkey alone is never a member of a company."
+ "error.passkeyonly": "An employee's account of a passkey alone is never a member of a company.",
+ "admin.removepasskeyonly": "Remove the employee's account",
+ "invite.replaceelsewhere": "Lost your passkey? A new invitation from a company that already shows you your statistics replaces it."
 }

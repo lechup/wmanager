@@ -2161,11 +2161,11 @@
  "invite.invited": "Zaproszenie czeka do %s.",
  "invite.send": "Zaproś",
  "invite.again": "Zaproś ponownie",
- "invite.help": "Zaproszenie na %s, ważne 7 dni i jeden raz; przyjęte przez konto o tym adresie wiąże z nim pracownika w miejsce konta związanego wcześniej.",
+ "invite.help": "Zaproszenie na %s, ważne 7 dni i jeden raz; przyjęte przez konto o tym adresie wiąże z nim pracownika w miejsce konta związanego wcześniej. Gdy adres nie ma konta, a firma nie ma własnego SSO, jego strona zakłada konto logujące się samym kluczem dostępu.",
  "invite.needemail": "Zaproszenie wymaga adresu e-mail pracownika na liście i pracownika, który nie odszedł.",
  "invite.noemail": "Pracownik nie ma adresu e-mail na liście albo odszedł: zaproszenia nie utworzono.",
  "invite.mail.subject": "%s: twoje statystyki użycia",
- "invite.mail.body": "%s zaprasza cię do oglądania twoich statystyk użycia na jej komputerach w jej panelu:\n\n%s\n\nLink działa jeden raz, do %s. Aby je przyjąć, zaloguj się na swoje konto o tym adresie.",
+ "invite.mail.body": "%s zaprasza cię do oglądania twoich statystyk użycia na jej komputerach w jej panelu:\n\n%s\n\nLink działa jeden raz, do %s. Aby je przyjąć, zaloguj się na swoje konto o tym adresie, a jeśli go tu nie masz, utwórz pod linkiem swój klucz dostępu.",
  "signin.alonetitle": "Klucz dostępu pracownika",
  "signin.alonetext": "Pracownik zaproszony do swoich statystyk, którego konto ma sam klucz dostępu, loguje się nim: bez e-maila i bez hasła.",
  "signin.alone": "Zaloguj kluczem dostępu",
@@ -2183,5 +2183,7 @@
  "account.onlykey": "twój jedyny klucz",
  "account.lastpasskey": "Twoje konto loguje się samymi kluczami dostępu: jedyny zostaje. Najpierw dodaj kolejny.",
  "admin.passkeyonly": "klucz pracownika",
- "error.passkeyonly": "Konto pracownika z samym kluczem dostępu nigdy nie jest członkiem firmy."
+ "error.passkeyonly": "Konto pracownika z samym kluczem dostępu nigdy nie jest członkiem firmy.",
+ "admin.removepasskeyonly": "Usuń konto pracownika",
+ "invite.replaceelsewhere": "Zgubiony klucz? Zastąpi go nowe zaproszenie od firmy, która już pokazuje ci twoje statystyki."
 }

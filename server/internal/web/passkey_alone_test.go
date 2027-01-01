@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -85,10 +86,10 @@ func TestEmployeePasskey(t *testing.T) {
 	link := invite(acme, anna)
 	out := e.browser()
 	if code, _ := out.get(link); code != http.StatusOK || !strings.Contains(out.last, "Make the passkey and accept") ||
-		!strings.Contains(out.last, `src="/static/passkey.js"`) || !strings.Contains(out.last, `data-begin="`+link+`/passkey/begin"`) {
+		!strings.Contains(out.last, `src="/static/passkey.js"`) || !strings.Contains(out.last, `data-begin="`+link+`/passkey/begin?for=new"`) {
 		t.Fatalf("the page: %d %.4000s", code, out.last)
 	}
-	code, opts := out.postJSON(link+"/passkey/begin", "", nil)
+	code, opts := out.postJSON(link+"/passkey/begin?for=new", "", nil)
 	if code != http.StatusOK || !strings.Contains(string(opts), `"residentKey":"required"`) || !strings.Contains(string(opts), `"userVerification":"required"`) {
 		t.Fatalf("begin: %d %s", code, opts)
 	}
@@ -104,13 +105,13 @@ func TestEmployeePasskey(t *testing.T) {
 	if code, body := out.postJSON(link+"/passkey/finish?name=Phone", "", answer); code != http.StatusBadRequest {
 		t.Fatalf("the ceremony again: %d %s", code, body)
 	}
-	_, opts = out.postJSON(link+"/passkey/begin", "", nil)
+	_, opts = out.postJSON(link+"/passkey/begin?for=new", "", nil)
 	e.clock.add(6 * time.Minute)
 	answer, _ = pk.Register(opts)
 	if code, body := out.postJSON(link+"/passkey/finish?name=Phone", "", answer); code != http.StatusBadRequest {
 		t.Fatalf("a ceremony past its time: %d %s", code, body)
 	}
-	_, opts = out.postJSON(link+"/passkey/begin", "", nil)
+	_, opts = out.postJSON(link+"/passkey/begin?for=new", "", nil)
 	answer, _ = pk.Register(opts)
 	if code, body := out.postJSON(link+"/passkey/finish?name=", "", answer); code != http.StatusBadRequest {
 		t.Fatalf("no name: %d %s", code, body)
@@ -279,10 +280,14 @@ func TestEmployeePasskey(t *testing.T) {
 	}
 	link = invite(acme, anna)
 	fresh := e.browser()
-	if fresh.get(link); !strings.Contains(fresh.last, "Lost your passkey?") || !strings.Contains(fresh.last, "Make a new passkey and accept") {
+	if fresh.get(link); !strings.Contains(fresh.last, "Lost your passkey?") || !strings.Contains(fresh.last, "Make a new passkey and accept") ||
+		!strings.Contains(fresh.last, `data-begin="`+link+`/passkey/begin?for=replace"`) {
 		t.Fatalf("the page for her account: %.4000s", fresh.last)
 	}
-	_, opts = fresh.postJSON(link+"/passkey/begin", "", nil)
+	if code, body := fresh.postJSON(link+"/passkey/begin?for=new", "", nil); code != http.StatusConflict || string(body) != `{"error":"account"}` {
+		t.Fatalf("a page for a new account, hers there: %d %s", code, body)
+	}
+	_, opts = fresh.postJSON(link+"/passkey/begin?for=replace", "", nil)
 	pk3 := newKey()
 	answer, _ = pk3.Register(opts)
 	if code, body := fresh.postJSON(link+"/passkey/finish?name=New", "", answer); code != http.StatusOK {
@@ -305,18 +310,17 @@ func TestEmployeePasskey(t *testing.T) {
 		logged("company:"+beta, "employee.unbind", `"why":"passkeys replaced"`) != "1" {
 		t.Fatal("the replacement's entries")
 	}
-	// Beta's new invitation, its passkey replacing again: her only binding (Acme's) goes before Beta's is made, the
-	// account kept (judged at the commit)
+	// Beta's new invitation, her account no longer bound there: no passkey replaced by it (decided 2027-01-01), she
+	// signs in with hers and accepts; a lost one, a company she is bound in invites her
 	linkB = invite(beta, annaB)
 	again := e.browser()
-	_, opts = again.postJSON(linkB+"/passkey/begin", "", nil)
-	pk4 := newKey()
-	answer, _ = pk4.Register(opts)
-	if code, body := again.postJSON(linkB+"/passkey/finish?name=Beta", "", answer); code != http.StatusOK ||
-		str(`SELECT company_id::text FROM employee_accounts WHERE account_id = $1`, annaAcc) != beta {
+	if again.get(linkB); strings.Contains(again.last, "passkey/begin") || !strings.Contains(again.last, "Sign in as anna@example.com") ||
+		!strings.Contains(again.last, "already shows you your statistics replaces it") {
+		t.Fatalf("Beta's page, not bound there: %.4000s", again.last)
+	}
+	if code, body := again.postJSON(linkB+"/passkey/begin?for=replace", "", nil); code != http.StatusConflict || string(body) != `{"error":"account"}` {
 		t.Fatalf("replaced from Beta: %d %s", code, body)
 	}
-	pk3 = pk4
 
 	// Not offered: an e-mail with an account of a password (it signs in), one disabled, a company with SSO of its own
 	fresh = e.browser() // signed in as her by the replacement
@@ -333,14 +337,14 @@ func TestEmployeePasskey(t *testing.T) {
 	if fresh.get(link); strings.Contains(fresh.last, "passkey/begin") || !strings.Contains(fresh.last, "is disabled") {
 		t.Fatalf("disabled: %.3000s", fresh.last)
 	}
-	if code, _ := fresh.postJSON(link+"/passkey/begin", "", nil); code != http.StatusConflict {
+	if code, _ := fresh.postJSON(link+"/passkey/begin?for=replace", "", nil); code != http.StatusConflict {
 		t.Fatalf("begin disabled: %d", code)
 	}
 	if code, _ := try(pk3); code != http.StatusBadRequest {
 		t.Fatalf("a disabled account's passkey: %d", code)
 	}
 	must(`UPDATE accounts SET disabled = false WHERE id = $1`, annaAcc)
-	_, opts = fresh.postJSON(link+"/passkey/begin", "", nil)
+	_, opts = fresh.postJSON(link+"/passkey/begin?for=replace", "", nil)
 	must(`INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, set_at)
 	      VALUES ($1, 'IdP', 'https://idp.example', 'c', 's', 'groups', now())`, acme)
 	if fresh.get(link); strings.Contains(fresh.last, "passkey/begin") {
@@ -355,21 +359,79 @@ func TestEmployeePasskey(t *testing.T) {
 		t.Fatalf("no invitation: %d %s", code, body)
 	}
 
-	// One new e-mail invited by both companies, both pages begun: the first makes the account, the second's ceremony
-	// (made for another new account) is refused
-	ewa, ewaB := employee(acme, "Ewa", "ewa@example.com"), employee(beta, "Ewa", "ewa@example.com")
-	l1, l2 := invite(acme, ewa), invite(beta, ewaB)
-	b1, b2 := e.browser(), e.browser()
-	_, o1 := b1.postJSON(l1+"/passkey/begin", "", nil)
-	_, o2 := b2.postJSON(l2+"/passkey/begin", "", nil)
+	// One new e-mail invited by both companies (and by Acme twice, two employees of hers), the pages begun: the first
+	// makes the account, the others' ceremonies (made for another new account) are refused, Acme's too though she is
+	// bound there now (its passkey would replace hers unwarned)
+	ewa, ewaB, ewa2 := employee(acme, "Ewa", "ewa@example.com"), employee(beta, "Ewa", "ewa@example.com"), employee(acme, "Ewa 2", "ewa@example.com")
+	l1, l2, l3 := invite(acme, ewa), invite(beta, ewaB), invite(acme, ewa2)
+	b1, b2, b3 := e.browser(), e.browser(), e.browser()
+	_, o1 := b1.postJSON(l1+"/passkey/begin?for=new", "", nil)
+	_, o2 := b2.postJSON(l2+"/passkey/begin?for=new", "", nil)
+	_, o3 := b3.postJSON(l3+"/passkey/begin?for=new", "", nil)
 	a1, _ := newKey().Register(o1)
 	a2, _ := newKey().Register(o2)
+	a3, _ := newKey().Register(o3)
 	if code, _ := b1.postJSON(l1+"/passkey/finish?name=A", "", a1); code != http.StatusOK {
 		t.Fatalf("the first: %d", code)
 	}
-	if code, body := b2.postJSON(l2+"/passkey/finish?name=B", "", a2); code != http.StatusBadRequest ||
+	if code, body := b3.postJSON(l3+"/passkey/finish?name=C", "", a3); code != http.StatusConflict || string(body) != `{"error":"account"}` ||
+		count(`SELECT 1 FROM passkeys p JOIN accounts a ON a.id = p.account_id WHERE a.email = 'ewa@example.com' AND p.name = 'A'`) != "1" {
+		t.Fatalf("Acme's other, begun for a new account: %d %s", code, body)
+	}
+	if code, body := b2.postJSON(l2+"/passkey/finish?name=B", "", a2); code != http.StatusConflict || string(body) != `{"error":"account"}` ||
 		count(`SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = 'ewa@example.com'`) != "1" {
 		t.Fatalf("the second, begun for another account: %d %s", code, body)
+	}
+	// Its page still shown: begun again, refused too (no replacing her new passkey unwarned); opened again, it says so
+	if code, _ := b2.postJSON(l2+"/passkey/begin?for=new", "", nil); code != http.StatusConflict {
+		t.Fatalf("the stale page begun again: %d", code)
+	}
+	if b2.get(l2); !strings.Contains(b2.last, "Lost your passkey?") {
+		t.Fatalf("the page opened again: %.3000s", b2.last)
+	}
+	// Acme's new invitation (she is bound there), its ceremony begun, her account removed by the owner before it is
+	// answered (an e-mail taken, decided 2027-01-01): refused, its id never taken again; the removal in both logs
+	evaAcc := str(`SELECT id::text FROM accounts WHERE email = 'ewa@example.com'`)
+	l1 = invite(acme, ewa)
+	_, o1 = b2.postJSON(l1+"/passkey/begin?for=replace", "", nil)
+	owner.get("/admin")
+	if !strings.Contains(owner.last, `action="/admin/account/remove"`) {
+		t.Fatalf("no removal on the owner's page: %.8000s", owner.last)
+	}
+	if code, _ := member.post("/admin/account/remove", url.Values{"account": {evaAcc}}); code != http.StatusNotFound {
+		t.Fatalf("removed by a member: %d", code)
+	}
+	if code, _ := owner.post("/admin/account/remove", url.Values{"account": {str(`SELECT id::text FROM accounts WHERE email = 'member@example.com'`)}}); code != http.StatusBadRequest {
+		t.Fatalf("a member's account removed so: %d", code)
+	}
+	if code, _ := owner.post("/admin/account/remove", url.Values{"account": {evaAcc}}); code != http.StatusOK || count(`SELECT 1 FROM accounts WHERE id = $1`, evaAcc) != "0" ||
+		logged("company:"+acme, "employee.unbind", "removed by the server's owner") != "1" || logged("server", "account.remove", `"why":"by the owner"`) != "1" {
+		t.Fatalf("removed by the owner: %d", code)
+	}
+	a1, _ = newKey().Register(o1)
+	if code, body := b2.postJSON(l1+"/passkey/finish?name=B", "", a1); code != http.StatusConflict || count(`SELECT 1 FROM accounts WHERE id = $1`, evaAcc) != "0" {
+		t.Fatalf("a ceremony for an account gone: %d %s", code, body)
+	}
+	// Bound in both companies, her employee removed in one: kept by the server's removal of unbound accounts
+	signedIn := func(k *authtest.Passkey) *browser {
+		t.Helper()
+		e.clock.add(time.Minute)
+		b := e.browser()
+		_, opts := b.postJSON("/signin/passkey-alone/begin", "", nil)
+		answer, _ := k.Assert(opts)
+		if code, _ := b.postJSON("/signin/passkey-alone/finish", "", answer); code != http.StatusOK {
+			t.Fatalf("signed in: %d", code)
+		}
+		return b
+	}
+	both := signedIn(pk3)
+	both.get(linkB)
+	if code, _ := both.post(linkB, nil); code != http.StatusOK || count(`SELECT 1 FROM employee_accounts WHERE account_id = $1`, annaAcc) != "2" {
+		t.Fatalf("bound in both: %d", code)
+	}
+	must(`DELETE FROM employees WHERE id = $1`, anna)
+	if n, err := records.RemoveUnbound(ctx, e.panel.Store); err != nil || n != 0 || count(`SELECT 1 FROM accounts WHERE id = $1`, annaAcc) != "1" {
+		t.Fatalf("removed, still bound in Beta: %d %v", n, err)
 	}
 	// A member's account bound, its employee removed: the member stays
 	member.get(linkPw)
@@ -381,7 +443,7 @@ func TestEmployeePasskey(t *testing.T) {
 		t.Fatal("a member's account removed with its binding")
 	}
 
-	// Two new employees' accounts: one left (its account goes with its binding), one whose employee is removed
+	// Two accounts left unbound, one's employee removed, the other's left: removed by the server, each in its log
 	ola := employee(acme, "Ola", "ola@example.com")
 	link = invite(acme, ola)
 	_, opts = fresh.postJSON(link+"/passkey/begin", "", nil)
@@ -390,12 +452,12 @@ func TestEmployeePasskey(t *testing.T) {
 		t.Fatalf("Ola's account: %d", code)
 	}
 	must(`DELETE FROM employees WHERE id = $1`, ola)
-	if count(`SELECT 1 FROM accounts WHERE email = 'ola@example.com'`) != "0" {
-		t.Fatal("Ola's account kept, her employee removed")
-	}
 	must(`UPDATE employees SET left_on = current_date WHERE id = $1`, annaB)
+	if n, err := records.RemoveUnbound(ctx, e.panel.Store); err != nil || n != 2 || count(`SELECT 1 FROM accounts WHERE email = 'ola@example.com'`) != "0" {
+		t.Fatalf("Ola's and her account, unbound: %d %v", n, err)
+	}
 	if count(`SELECT 1 FROM accounts WHERE id = $1`, annaAcc) != "0" || count(`SELECT 1 FROM passkeys WHERE account_id = $1`, annaAcc) != "0" ||
-		count(`SELECT 1 FROM accounts WHERE email = 'member@example.com'`) != "1" {
+		count(`SELECT 1 FROM accounts WHERE email = 'member@example.com'`) != "1" || logged("server", "account.remove", annaAcc) != "1" {
 		t.Fatal("her account after leaving, or another's")
 	}
 	if code, _ := try(pk3); code != http.StatusBadRequest {
