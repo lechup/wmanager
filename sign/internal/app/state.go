@@ -478,6 +478,13 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 			add("  %s", l)
 		}
 	}
+	// The statistics of the computers' use (v1.5): what the employees are told, and which computers gather from when
+	if lines := a.activityLines(old, next); len(lines) > 0 {
+		add("%s", a.t("state.activity"))
+		for _, l := range lines {
+			add("  %s", l)
+		}
+	}
 
 	// Files, by path.
 	paths := slices.Sorted(maps.Keys(next.Files))
@@ -593,6 +600,151 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 		add("%s", a.t("state.nochange"))
 	}
 	return out, shown
+}
+
+// activityJSON is an activity member as it is signed ("" none), to tell a change.
+func activityJSON(x *verify.Activity) string {
+	if x == nil {
+		return ""
+	}
+	b, _ := verify.Marshal(x)
+	return string(b)
+}
+
+// activityLines is what changes of the statistics of the computers' use (v1.5) from old to next, nil when nothing:
+// the member's on or off with its days, the groups left out, each with what it was before; each language's notice
+// whole when new or changed, as the employees will read it, its title when unchanged or taken out; and the
+// computers that start or stop gathering by it (a group left out or not, a computer's groups, the default ones).
+func (a *App) activityLines(old, next *verify.State) []string {
+	var out []string
+	was, now := old.Activity, next.Activity
+	if activityJSON(was) != activityJSON(now) {
+		status := func(x *verify.Activity) string {
+			switch {
+			case x == nil:
+				return a.t("state.activity.none")
+			case x.On:
+				return a.t("state.activity.on", x.Announced, x.Start)
+			default:
+				return a.t("state.activity.off")
+			}
+		}
+		left := func(x *verify.Activity) string {
+			if x == nil || len(x.LeftOut) == 0 {
+				return a.t("state.none")
+			}
+			return show.Visible(strings.Join(x.LeftOut, ", "))
+		}
+		out = append(out, status(now))
+		if was != nil && status(was) != status(now) {
+			out = append(out, "    "+a.t("state.network.was", status(was)))
+		}
+		if verify.Reannounced(old, next) {
+			out = append(out, a.t("state.activity.anew", verify.ActivityNoticeDays))
+		}
+		if now != nil {
+			out = append(out, a.t("state.activity.leftout", left(now)))
+			if was != nil && left(was) != left(now) {
+				out = append(out, "    "+a.t("state.network.was", left(was)))
+			}
+		}
+		had := map[string]verify.ActivityNotice{}
+		if was != nil {
+			for _, n := range was.Notice {
+				had[n.Lang] = n
+			}
+		}
+		var notices []verify.ActivityNotice
+		if now != nil {
+			notices = now.Notice
+		}
+		for _, n := range notices {
+			b, ok := had[n.Lang]
+			delete(had, n.Lang)
+			switch {
+			case ok && b == n:
+				out = append(out, fmt.Sprintf("= [%s] %s (%s)", n.Lang, noticeVisible(n.Title), a.t("state.activity.same")))
+				continue
+			case ok:
+				out = append(out, fmt.Sprintf("~ [%s] %s", n.Lang, noticeVisible(n.Title)))
+			default:
+				out = append(out, fmt.Sprintf("+ [%s] %s", n.Lang, noticeVisible(n.Title)))
+			}
+			for _, l := range strings.Split(n.Text, "\n") {
+				out = append(out, "    "+noticeVisible(l))
+			}
+		}
+		for _, l := range verify.ActivityLanguages {
+			if b, ok := had[l]; ok {
+				out = append(out, fmt.Sprintf("- [%s] %s", l, noticeVisible(b.Title)))
+			}
+		}
+	}
+	// Who gathers, by the state: each computer of either (one not listed, or taken off the list, gathers by
+	// default_new's groups, as ViewOf gives it), its groups read once
+	if old.ActivityOn() || next.ActivityOn() {
+		gatherers := func(st *verify.State) (map[string]bool, bool) {
+			m := map[string]bool{}
+			for _, co := range st.Computers {
+				m[co.ID] = st.Gathers(verify.View{Groups: append(slices.Clone(st.Default), co.Groups...)})
+			}
+			return m, st.Gathers(verify.View{Groups: st.DefaultNew})
+		}
+		oldG, oldNew := gatherers(old)
+		nextG, nextNew := gatherers(next)
+		of := func(m map[string]bool, unlisted bool, id string) bool {
+			if g, listed := m[id]; listed {
+				return g
+			}
+			return unlisted
+		}
+		var starts, stops []string
+		seen := map[string]bool{}
+		for _, co := range slices.Concat(next.Computers, old.Computers) {
+			if seen[co.ID] {
+				continue
+			}
+			seen[co.ID] = true
+			switch before, after := of(oldG, oldNew, co.ID), of(nextG, nextNew, co.ID); {
+			case after && !before:
+				starts = append(starts, co.Name)
+			case before && !after:
+				stops = append(stops, co.Name)
+			}
+		}
+		if len(starts) > 0 {
+			out = append(out, a.t("state.activity.starts", show.Visible(strings.Join(starts, ", "))))
+		}
+		if len(stops) > 0 {
+			out = append(out, a.t("state.activity.stops", show.Visible(strings.Join(stops, ", "))))
+		}
+		if oldNew != nextNew {
+			key := "state.activity.newno"
+			if nextNew {
+				key = "state.activity.newyes"
+			}
+			out = append(out, a.t(key))
+		}
+	}
+	return out
+}
+
+// noticeVisible is a notice's line as Visible shows it, but for the letters of wmanager's ten languages (Latin-1's
+// and Latin Extended-A's, and Romanian's ș and ț) and their quotes and dashes, shown as they are so the notice can
+// be read; "<" is shown as <U+003C>, so an escape typed into the text looks like none.
+func noticeVisible(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '<':
+			b.WriteString("<U+003C>")
+		case r >= 0xC0 && r <= 0x17F && r != 0xD7 && r != 0xF7, r >= 0x218 && r <= 0x21B, strings.ContainsRune("„“”‚‘’«»–—…", r):
+			b.WriteRune(r)
+		default:
+			b.WriteString(show.Visible(string(r)))
+		}
+	}
+	return b.String()
 }
 
 // network is a network of the state as one line: its name ("" none) and site, quoted, its subnet and router, the work
@@ -1161,7 +1313,13 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
 		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
 		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions,
-		Maintenance: dr.Filled().Maintenance, AuditKeep: dr.AuditKeep, Networks: dr.Filled().Networks}
+		Maintenance: dr.Filled().Maintenance, AuditKeep: dr.AuditKeep, Networks: dr.Filled().Networks,
+		Activity: dr.Filled().Activity}
+	if x := next.Activity; x != nil {
+		// The announced day is this program's, by its own clock (its local date): the state held's while gathering
+		// stays on, today when it turns on anew; the server's draft has no say (docs/v1.5.md)
+		x.Announced = verify.AnnouncedOn(held, x.On, a.Now().Local())
+	}
 	for _, p := range dr.People {
 		for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
 			if *xs == nil {
@@ -1219,6 +1377,9 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		return a.fail("err.badstate", err.Error())
 	}
 	if err := ch.PeopleApart(parsed); err != nil {
+		return a.fail("err.badstate", err.Error())
+	}
+	if err := verify.CheckActivityAfter(held, parsed); err != nil {
 		return a.fail("err.badstate", err.Error())
 	}
 	if len(raw) > verify.MaxSize[verify.TypeState] {

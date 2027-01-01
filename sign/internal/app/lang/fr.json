@@ -311,5 +311,16 @@
  "err.closed": "Selon le serveur, %[1]s est fermée par son propriétaire : rien n'est signé pour elle. Elle est supprimée après %[2]s sauf si elle est rouverte.",
  "err.closednow": "Selon le serveur, l'entreprise est fermée : rien n'est signé pour elle.",
  "status.ssorequired": "%[1]s (%[2]s) : elle exige une connexion par son SSO, et le code de cette liaison vient d'une session qui n'y était pas connectée : créez un code dans une telle session, puis reconnectez-vous. D'ici là, rien n'est signé pour elle.",
- "err.ssorequired": "%[1]s exige une connexion par son SSO : créez un code sur la page Compte du panneau dans une session connectée par celui-ci, puis exécutez de nouveau wmanager-sign connect."
+ "err.ssorequired": "%[1]s exige une connexion par son SSO : créez un code sur la page Compte du panneau dans une session connectée par celui-ci, puis exécutez de nouveau wmanager-sign connect.",
+ "state.activity": "Statistiques d'utilisation des ordinateurs (v1.5) : l'avis remis aux employés, et à partir de quand les ordinateurs collectent :",
+ "state.activity.none": "aucune (pas de statistiques)",
+ "state.activity.on": "activées : annoncées le %s, collectées à partir du %s",
+ "state.activity.anew": "réactivées : chaque ordinateur affiche d'abord cet avis et ne collecte que %d jours après, quelles que soient les dates",
+ "state.activity.off": "désactivées : rien n'est collecté",
+ "state.activity.leftout": "groupes exclus : %s",
+ "state.activity.same": "inchangé",
+ "state.activity.starts": "ordinateurs qui commencent à collecter : %s",
+ "state.activity.stops": "ordinateurs qui cessent de collecter : %s",
+ "state.activity.newyes": "un ordinateur tout juste inscrit (pas encore listé) collecte désormais",
+ "state.activity.newno": "un ordinateur tout juste inscrit (pas encore listé) ne collecte plus"
 }

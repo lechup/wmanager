@@ -311,5 +311,16 @@
  "err.closed": "Secondo il server, %[1]s è chiusa dal suo proprietario: per essa non si firma nulla. Viene eliminata dopo %[2]s salvo riapertura.",
  "err.closednow": "Secondo il server, l'azienda è chiusa: per essa non si firma nulla.",
  "status.ssorequired": "%[1]s (%[2]s): richiede un accesso tramite il suo SSO, e il codice di questo collegamento viene da una sessione non entrata tramite esso: crea un codice in una tale sessione, poi collegati di nuovo. Fino ad allora per essa non si firma nulla.",
- "err.ssorequired": "%[1]s richiede un accesso tramite il suo SSO: crea un codice nella pagina Account del pannello in una sessione entrata tramite esso, poi esegui di nuovo wmanager-sign connect."
+ "err.ssorequired": "%[1]s richiede un accesso tramite il suo SSO: crea un codice nella pagina Account del pannello in una sessione entrata tramite esso, poi esegui di nuovo wmanager-sign connect.",
+ "state.activity": "Statistiche d'uso dei computer (v1.5): l'avviso ai dipendenti e da quando i computer raccolgono:",
+ "state.activity.none": "nessuna (niente statistiche)",
+ "state.activity.on": "attive: annunciate il %s, raccolte dal %s",
+ "state.activity.anew": "riattivate: ogni computer mostra prima questo avviso e raccoglie solo %d giorni dopo, qualunque siano le date",
+ "state.activity.off": "disattivate: non si raccoglie nulla",
+ "state.activity.leftout": "gruppi esclusi: %s",
+ "state.activity.same": "invariato",
+ "state.activity.starts": "computer che iniziano a raccogliere: %s",
+ "state.activity.stops": "computer che smettono di raccogliere: %s",
+ "state.activity.newyes": "un computer appena iscritto (non ancora in elenco) ora raccoglie",
+ "state.activity.newno": "un computer appena iscritto (non ancora in elenco) non raccoglie più"
 }

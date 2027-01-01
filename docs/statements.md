@@ -83,8 +83,9 @@ The members are those of [The company's state](state.md#what-a-state-holds). **E
 nested ones too, and none is null (`verify` compares the state with what it writes for it, as canonical JSON): what
 a computer acts on is what `wmanager-sign` showed, never a default filled in for a member left out. The exceptions
 are the members of the format's later levels, each left out of a state the older agents take: `maintenance` (v1.1),
-`audit_keep` (v1.3), and `networks`, a computer's `mac` and an action's `targets` and a parameter's `kind` (v1.4,
-[level 5](state.md#what-a-state-holds)); when one is there, all of it is written out too. A new company's draft starts
+`audit_keep` (v1.3), `networks`, a computer's `mac` and an action's `targets` and a parameter's `kind` (v1.4,
+[level 5](state.md#what-a-state-holds)), and `activity` (v1.5, [level 7](state.md#what-a-state-holds)); when one is
+there, all of it is written out too. A new company's draft starts
 with the default settings (`verify.DefaultSettings`), the serverless version's example ones.
 
 - `admins` is the sequence of the admin list it is signed under, and it is signed by a key of that list. A computer
@@ -136,6 +137,8 @@ with the default settings (`verify.DefaultSettings`), the serverless version's e
   computer's id the agent checks is the state's and in a target group; no other action has `targets` or a `kind`.
 - `computers[].mac` (v1.4, level 5): a computer's cable adapter's MAC address, lower case with colons, which `wake`
   sends to; `networks` (v1.4, level 5): the networks an administrator gave a site, with the work done there.
+- `activity` (v1.5, level 7): the statistics of the computers' use, on or off, the day it was announced, the start,
+  the notice in the company's languages and the groups left out ([level 7](state.md#what-a-state-holds)).
 
 - A secret's hash is the SHA-256 of `wmanager secret v1`, a zero byte, then the company's id (hex), the name, the
   salt (128 random bits, made in `wmanager-sign` for each value) and the value, each with its length first as 4
@@ -155,13 +158,18 @@ What the panel prepares (stage 4a) and `wmanager-sign sign` reads, strictly (an 
  "secrets": ["WifiOffice"], "people": [], "actions": []}
 ```
 
-With `"maintenance": {...}` too once the company's computers take it (as in the state), and `"networks": [...]`
-(v1.4) once they take level 5; an older `wmanager-sign` refuses a draft with them. `wmanager-sign` sets the rest:
+With `"maintenance": {...}` too once the company's computers take it (as in the state), `"networks": [...]` (v1.4)
+once they take level 5, and `"activity": {...}` (v1.5) once they take level 7, its `announced` day whatever
+`wmanager-sign` sets (below); an older `wmanager-sign` refuses a draft with them. `wmanager-sign` sets the rest:
 the format, type, time and company; the newest admin list's sequence; the serial, one
 more than the highest it knows under that list
 (the newest state it verified and the newest it signed; it signs nothing when the computers report a newer one); the
-server, the one it is connected to; and each secret's hash, kept from the state it holds or made from a value
-typed now (again when the server lacks the value). It shows every change from the newer of the state it verified
+server, the one it is connected to; the activity member's announced day, by its own clock (its local date): the state
+held's while gathering stays on, today when it turns on after a state with it off or missing (or after a state held
+not here, whose computers' ids and secrets are typed too: so the first state after an administrator's removal,
+when the newest was theirs, announces gathering anew and the computers show the notice again), none while off; and
+each secret's hash, kept from the state it holds or made from a value typed now (again when the server lacks the
+value). It shows every change from the newer of the state it verified
 and the one it signed, and from any other state some computers may have: each new or
 changed file fetched by its hash and checked (a file that isn't text can't be shown, so it comes only with
 `add-file`), each new hash of wmanager's version, and the release certificate's. It asks for each new computer's

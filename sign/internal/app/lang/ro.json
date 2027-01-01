@@ -311,5 +311,16 @@
  "err.closed": "Potrivit serverului, %[1]s este închisă de proprietarul său: nu se semnează nimic pentru ea. Este ștearsă după %[2]s dacă nu este redeschisă.",
  "err.closednow": "Potrivit serverului, firma este închisă: nu se semnează nimic pentru ea.",
  "status.ssorequired": "%[1]s (%[2]s): cere o autentificare prin SSO-ul său, iar codul acestei conexiuni provine dintr-o sesiune neautentificată prin el: creați un cod într-o astfel de sesiune, apoi conectați-vă din nou. Până atunci nu se semnează nimic pentru ea.",
- "err.ssorequired": "%[1]s cere o autentificare prin SSO-ul său: creați un cod pe pagina Cont a panoului într-o sesiune autentificată prin el, apoi rulați din nou wmanager-sign connect."
+ "err.ssorequired": "%[1]s cere o autentificare prin SSO-ul său: creați un cod pe pagina Cont a panoului într-o sesiune autentificată prin el, apoi rulați din nou wmanager-sign connect.",
+ "state.activity": "Statisticile utilizării calculatoarelor (v1.5): notificarea pentru angajați și de când colectează calculatoarele:",
+ "state.activity.none": "niciuna (fără statistici)",
+ "state.activity.on": "pornite: anunțate pe %s, colectate de la %s",
+ "state.activity.anew": "pornite din nou: fiecare calculator arată întâi această notificare și colectează abia după %d zile, oricare ar fi datele",
+ "state.activity.off": "oprite: nu se colectează nimic",
+ "state.activity.leftout": "grupuri excluse: %s",
+ "state.activity.same": "neschimbat",
+ "state.activity.starts": "calculatoare care încep să colecteze: %s",
+ "state.activity.stops": "calculatoare care nu mai colectează: %s",
+ "state.activity.newyes": "un calculator abia înscris (încă nu în listă) colectează acum",
+ "state.activity.newno": "un calculator abia înscris (încă nu în listă) nu mai colectează"
 }

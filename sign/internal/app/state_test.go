@@ -863,6 +863,115 @@ func TestStateNetworks(t *testing.T) {
 	}
 }
 
+// The state's activity member (v1.5, 44e) signed as the draft has it but for its announced day, this program's own:
+// today when gathering turns on, kept while it stays on (days later), whatever the server's draft says; shown with
+// what it was before, each notice readable, and the computers that start or stop gathering; a start less than 14
+// days after it refused; turned off, on again anew, then taken out.
+func TestStateActivity(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
+	laptop4 := verify.Computer{ID: computerID("LAPTOP-04"), Name: "LAPTOP-04", Groups: []string{"laptops"}}
+	d := draft([]verify.Computer{office3, laptop4}, map[string]string{})
+	day := func(n int) string { return srv.Now().Local().AddDate(0, 0, n).Format(verify.DayLayout) }
+	first := day(0)
+	activity := verify.Activity{On: true, Announced: "2020-01-01", Start: day(14), LeftOut: []string{"laptops"},
+		Notice: []verify.ActivityNotice{{Lang: "pl", Title: "Statystyki pracy", Text: "Od dnia startu zbieramy czas pracy.\n\nSzczegóły w regulaminie <U+0021>."},
+			{Lang: "en", Title: "Work statistics", Text: "The computers count active time."}}}
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	out := w.anna.must("1\n"+typedID(office3.ID)+"\n"+typedID(laptop4.ID)+"\nyes\n", "sign", "Acme")
+	for _, want := range []string{"Statistics of the computers' use (v1.5)",
+		"on: announced " + first + ", gathered from " + day(14),
+		"turned on anew: each computer shows this notice first and gathers only 14 days after it",
+		"groups left out: laptops", "+ [pl] Statystyki pracy", "    Od dnia startu zbieramy czas pracy.",
+		"    Szczegóły w regulaminie <U+003C>U+0021>.", "+ [en] Work statistics", "    The computers count active time.",
+		"computers that start gathering: OFFICE-03"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("not shown %q:\n%s", want, out)
+		}
+	}
+	st := srv.NewestState(acme)
+	if st == nil || !st.ActivityOn() || st.Activity.Announced != first || st.Activity.Start != day(14) || len(st.Activity.Notice) != 2 {
+		t.Fatalf("the state signed: %+v", st.Activity)
+	}
+	// Days later, kept on: a later start, the laptops no longer left out, a notice changed, the server's draft naming
+	// another announced day: the state held's kept, and what changed shown with what it was
+	srv.Advance(72 * time.Hour)
+	w.anna.connect() // the connection ended meanwhile
+	activity.Start, activity.Announced, activity.LeftOut = day(20), day(-30), []string{}
+	activity.Notice = []verify.ActivityNotice{activity.Notice[0], {Lang: "de", Title: "Arbeitsstatistik", Text: "Die Computer zählen die aktive Zeit."}}
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	for _, want := range []string{"on: announced " + first + ", gathered from " + day(20),
+		"    before: on: announced " + first + ", gathered from " + day(11), "groups left out: —", "    before: laptops",
+		"= [pl] Statystyki pracy (unchanged)", "+ [de] Arbeitsstatistik", "    Die Computer zählen die aktive Zeit.",
+		"- [en] Work statistics", "computers that start gathering: LAPTOP-04"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("kept on, not shown %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "turned on anew") || strings.Contains(out, "Od dnia startu") {
+		t.Fatalf("kept on, shown anew or an unchanged notice whole:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st.Activity.Announced != first || st.Activity.Start != day(20) {
+		t.Fatalf("kept on: %+v", st.Activity)
+	}
+	// The laptop moved into a group left out, the member unchanged: it stops gathering, shown
+	activity.LeftOut = []string{"laptops"}
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "computers that stop gathering: LAPTOP-04") {
+		t.Fatalf("a group left out:\n%s", out)
+	}
+	// The laptop taken off the list: not listed, it gathers by default_new's groups (none left out), shown
+	d["computers"] = []verify.Computer{office3}
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "computers that start gathering: LAPTOP-04") {
+		t.Fatalf("taken off the list:\n%s", out)
+	}
+	// Turned off, then on again days later: announced anew, that day
+	activity.On = false
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "off: nothing gathered") ||
+		!strings.Contains(out, "computers that stop gathering: OFFICE-03") {
+		t.Fatalf("off:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st.ActivityOn() || st.Activity.Announced != "" {
+		t.Fatalf("off: %+v", st.Activity)
+	}
+	srv.Advance(48 * time.Hour)
+	w.anna.connect() // the connection ended meanwhile
+	activity.On, activity.Start = true, day(14)
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "turned on anew") ||
+		!strings.Contains(out, "on: announced "+day(0)+", gathered from "+day(14)) {
+		t.Fatalf("on again:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st.Activity.Announced != day(0) || day(0) == first || !st.ActivityOn() {
+		t.Fatalf("on again: %+v", st.Activity)
+	}
+	// Taken out: shown as none
+	delete(d, "activity")
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "none (no statistics)") {
+		t.Fatalf("taken out:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st.Activity != nil {
+		t.Fatalf("taken out: %+v", st.Activity)
+	}
+	// A start less than 14 days after the day it is announced: refused (the draft left, the last here)
+	activity.Start = day(13)
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	if _, err := w.anna.run("1\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "less than 14 days after it was announced") {
+		t.Fatalf("13 days: %v", err)
+	}
+}
+
 // A state's version checked before it is signed (stage 6d, decided 2026-12-01): its files against its release's
 // SHA256SUMS fetched from the releases (GitHub's; here a test's), signed with the release certificate the state
 // names; a file the release doesn't name so, another certificate's release, or one that can't be fetched: not signed.

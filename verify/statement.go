@@ -132,7 +132,7 @@ var members = map[string]struct{ required, optional []string }{
 	TypeAdmins: {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
 	TypeState: {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers",
 		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"},
-		[]string{"maintenance", "audit_keep", "networks"}},
+		[]string{"maintenance", "audit_keep", "networks", "activity"}},
 	TypeJob: {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"},
 		[]string{"item", "values"}},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
@@ -451,6 +451,9 @@ type State struct {
 	// Networks are the company's networks an administrator gave a site, with the work done in each (v1.4,
 	// NetworksLevel; none in a state an agent of v1.3 takes).
 	Networks []Network `json:"networks,omitzero"`
+	// Activity is the company's statistics of its computers' use (v1.5, requirement 44; ActivityLevel; none in a
+	// state an agent of v1.4 takes).
+	Activity *Activity `json:"activity,omitzero"`
 }
 
 // Position is where a state stands among a company's states: the admin list it is signed under, then its serial.
@@ -571,6 +574,9 @@ func ParseState(raw []byte) (*State, error) {
 		return nil, err
 	}
 	if err := checkNetworks(&s); err != nil {
+		return nil, err
+	}
+	if err := checkActivity(s.Activity); err != nil {
 		return nil, err
 	}
 	return &s, nil
