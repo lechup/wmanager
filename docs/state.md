@@ -256,6 +256,18 @@ from `wmanager-sign add-file`. The editors:
   doesn't start it: a computer's page does (part 17c, [Waking a computer](server.md#networks): the server picks the
   senders); started otherwise (the API), the computer to wake is one the action may wake, not a sender, and the
   starter's as much as the senders are (a person's units, a token's: requirement 24).
+- **Statistics of the computers' use** (v1.5, part 44e-2; `/c/{company}/state/activity`, linked from the state's
+  page): on or off, the first day gathered, the notice in each of the ten languages (a title and a text, both or
+  neither; the text's lines split by `\n` whatever the browser sends, without the spaces after them), and the groups
+  left out, among the draft's. Turned on only once every computer of the company takes level 7 (409 before); off
+  then keeps the start, the notice and the groups for later, and while a computer doesn't take it off leaves the
+  member out, so the state is one every computer takes (the state's page warns of a computer of v1.4 enrolled while
+  the draft has it). On needs a notice and a start from the earliest the panel takes: 14 days after the newest
+  state's announced day while gathering stays on there, else 14 days from today by the server's date; the page says
+  to pick a later day when the state is signed later, as `wmanager-sign` checks the start against the day it signs.
+  The draft has no announced day: `wmanager-sign` sets it. A draft saved before the newest state had the member
+  keeps the newest's (as for `maintenance`), so gathering isn't turned off unseen. The page shows the newest signed
+  state's member (on since when, off, or none).
 
 The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the
 difference from the state it holds, each file whole or as its changed lines (as it does now). Go and PowerShell parse

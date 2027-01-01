@@ -1,0 +1,28 @@
+{{define "title"}}{{t "activity.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "activity.title"}}</h1>
+<p class="muted">{{t "activity.intro"}}</p>
+{{template "flash" .Flash}}
+{{if .Saved}}<p class="ok" role="status">{{t "activity.saved"}}</p>{{end}}
+{{if .Next.OldActivity}}<p class="error" role="alert">{{t "activity.old" .Next.OldActivity .Next.Computers}}</p>{{end}}
+<p>{{with .Next.Activity}}{{if .On}}{{t "activity.nowon" .Announced .Start}}{{else}}{{t "activity.nowoff"}}{{end}}{{else}}{{t "activity.nownone"}}{{end}}</p>
+<form method="post" action="/c/{{$id}}/state/activity" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{.Next.Seen}}">
+  <label><input type="checkbox" name="on" value="1"{{if .Activity.On}} checked{{end}}> {{t "activity.on"}}</label>
+  <label>{{t "activity.start"}} <input type="date" name="start" min="{{.Earliest}}" value="{{.Activity.Start}}"></label>
+  <p class="muted">{{t "activity.earliest" .Earliest}}</p>
+  <h2>{{t "activity.notice"}}</h2>
+  <p class="muted">{{t "activity.noticetext"}}</p>
+  {{range .Languages}}{{$n := index $.Data.Notices .}}<fieldset><legend>{{index $.Data.Names .}} ({{.}})</legend>
+    <label>{{t "activity.noticetitle"}} <input name="title_{{.}}" maxlength="100" value="{{$n.Title}}"></label>
+    <label>{{t "activity.noticebody"}} <textarea name="text_{{.}}" rows="6" maxlength="4000">{{$n.Text}}</textarea></label>
+  </fieldset>{{end}}
+  <h2>{{t "activity.leftout"}}</h2>
+  <p class="muted">{{t "activity.leftouttext"}}</p>
+  {{range .Groups}}<label><input type="checkbox" name="left_out" value="{{.}}"{{if has $.Data.Activity.LeftOut .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<p class="muted">{{t "state.none"}}</p>{{end}}
+  <button>{{t "groups.save"}}</button>
+</form>
+{{end}}
+{{end}}
+{{define "flash"}}{{with .}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if eq (len .Args) 1}}{{t .Key (index .Args 0)}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1)}}{{else}}{{t .Key}}{{end}}</p>{{end}}{{end}}
