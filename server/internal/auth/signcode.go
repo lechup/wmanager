@@ -58,6 +58,13 @@ func (s *Service) CreateSignCode(ctx context.Context, sessionToken string) (stri
 		if err != nil {
 			return err
 		}
+		var alone bool
+		if err := tx.QueryRow(ctx, `SELECT passkey_only FROM accounts WHERE id = $1`, r.accountID).Scan(&alone); err != nil {
+			return err
+		}
+		if alone { // never a member: nothing to sign (v1.5, part 44d-2)
+			return ErrPasskeyOnly
+		}
 		// The account's earlier code, and everyone's expired codes and tokens.
 		if _, err := tx.Exec(ctx, `DELETE FROM sign_codes WHERE account_id = $1 OR expires_at <= $2`, r.accountID, s.Now()); err != nil {
 			return err

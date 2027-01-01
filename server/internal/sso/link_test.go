@@ -211,6 +211,36 @@ func TestLink(t *testing.T) {
 			t.Errorf("a consent for %s: %v", who, err)
 		}
 	}
+	// An employee's account of a passkey alone (v1.5, part 44d-2): no consent, no link, nor a sign-in taking it with
+	// one written in
+	before, _, err := sso.AtOnceCounts(ctx, e.s, e.owner, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pia string
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO accounts (email, name, passkey_only) VALUES ('pia@acme.example', 'Pia', true) RETURNING id::text`).Scan(&pia)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sso.Allow(ctx, e.s, e.owner, pia, now); !errors.Is(err, sso.ErrLinkAccount) {
+		t.Fatalf("a consent for a passkey alone: %v", err)
+	}
+	if _, err := sso.StartLink(ctx, e.s, p.Client(), pia, redirect, now); !errors.Is(err, sso.ErrLinkAccount) {
+		t.Fatalf("a link of a passkey alone: %v", err)
+	}
+	if id, _, err := sso.Linkable(ctx, e.s, pia); err != nil || id != "" {
+		t.Fatalf("a passkey alone linkable: %q %v", id, err)
+	}
+	if after, _, err := sso.AtOnceCounts(ctx, e.s, e.owner, now); err != nil || after["acme.example"] != before["acme.example"] {
+		t.Fatalf("to link at once: %v → %v %v", before, after, err)
+	}
+	e.exec(`INSERT INTO sso_link_consents (account_id, connection_id, issuer, given_by, given_at, expires_at)
+	        SELECT $1, c.id, c.issuer, $2, now(), now() + interval '1 day' FROM sso_connections c WHERE c.company_id = $3`, pia, e.owner, e.acme)
+	if _, err := signIn(t, e, p, "pia@acme.example", "", map[string]any{"sub": "s-pia", "email": "pia@acme.example", "groups": []string{"wm-admins"}}, now); !errors.Is(err, sso.ErrAccountExists) {
+		t.Fatalf("a sign-in of a passkey alone's e-mail: %v", err)
+	}
+	e.exec(`DELETE FROM accounts WHERE id = $1`, pia)
 	// An account of SSO's of this connection: a consent lets another of the provider's accounts take it (samlsignin_test)
 	if _, err := sso.Allow(ctx, e.s, e.owner, dora, now); err != nil {
 		t.Fatalf("a consent for an SSO account: %v", err)

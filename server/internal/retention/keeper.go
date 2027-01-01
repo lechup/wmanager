@@ -18,6 +18,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/reach"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
 )
@@ -59,6 +60,12 @@ type Deleted map[string]int64
 func (k *Keeper) Run(ctx context.Context, now time.Time) error {
 	// The companies closed 7 days ago, first: deleted, each hour (v1.3, requirement 26c)
 	removeErr := k.removeClosed(ctx, now)
+	// The employees' accounts of a passkey alone left with no binding, each hour (v1.5, part 44d-2)
+	if n, err := records.RemoveUnbound(ctx, k.Store); err != nil {
+		removeErr = errors.Join(removeErr, fmt.Errorf("removing the accounts of a passkey alone left unbound: %w", err))
+	} else if n > 0 && k.Log != nil {
+		k.Log.Info("retention: removed employees' accounts of a passkey alone left unbound", "accounts", n)
+	}
 	var companies []string
 	auditDays := 0
 	err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {

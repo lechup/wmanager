@@ -43,8 +43,31 @@ var (
 type Invitation struct {
 	CompanyID, Company, EmployeeID, Email string
 	Expires                               time.Time
-	// HasAccount says an account of the e-mail exists (one to sign in with and take it)
+	// HasAccount says an account of the e-mail exists, not disabled (one to sign in with and take it)
 	HasAccount bool
+	// Account is which account the e-mail has: "" none, "panel" one signing in with its password, "passkey" an
+	// employee's of a passkey alone (v1.5, part 44d-2), "disabled" one disabled by the server's owner
+	Account string
+	// SSO says the company has an SSO connection of its own: its employees are bound by it (part 44d-3), no account
+	// of a passkey alone is made for them
+	SSO  bool
+	Name string // the employee's name on the list
+	// Bound says the e-mail's account is bound in the company already (to this employee or another): only then does
+	// the invitation's passkey replace an account's of a passkey alone (decided 2027-01-01)
+	Bound bool
+	// Unbound says the e-mail's account is one of a passkey alone bound in no company: opening nothing, it is taken
+	// for none, removed when the invitation's passkey is begun (as the server removes it within the hour)
+	Unbound bool
+}
+
+// Replaces says the invitation's passkey replaces the passkeys of the e-mail's account (one of a passkey alone bound
+// in the company), else it makes a new account.
+func (i Invitation) Replaces() bool { return i.Account == "passkey" && i.Bound }
+
+// Passkey says the invitation's page makes a passkey alone: a new account's, or one replacing the passkeys of an
+// account of a passkey alone bound in the company (v1.5, part 44d-2).
+func (i Invitation) Passkey() bool {
+	return !i.SSO && (i.Account == "" || (i.Account == "passkey" && (i.Bound || i.Unbound)))
 }
 
 // Access is how an employee's own statistics stand, for their page: the account bound (its e-mail) and since when,
@@ -108,19 +131,37 @@ func InviteEmployee(ctx context.Context, s *store.Store, accountID, companyID, e
 // invitation reads a good invitation of the token (locked to take it, lock).
 func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, lock bool) (Invitation, error) {
 	var i Invitation
-	q := `SELECT i.company_id::text, c.name, i.employee_id::text, i.email, i.expires_at,
-	             EXISTS (SELECT 1 FROM accounts a WHERE a.email = i.email AND NOT a.disabled)
+	q := `SELECT i.company_id::text, c.name, i.employee_id::text, i.email, i.expires_at, e.name,
+	             coalesce((SELECT CASE WHEN a.disabled THEN 'disabled' WHEN a.passkey_only THEN 'passkey' ELSE 'panel' END
+	                       FROM accounts a WHERE a.email = i.email), ''),
+	             EXISTS (SELECT 1 FROM sso_connections s WHERE s.company_id = i.company_id),
+	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email AND b.company_id = i.company_id),
+	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email)
 	      FROM employee_invitations i JOIN employees e ON e.id = i.employee_id AND e.company_id = i.company_id
 	        JOIN companies c ON c.id = i.company_id
 	      WHERE i.token_hash = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email AND e.left_on IS NULL AND c.closed_at IS NULL`
 	if lock {
 		q += ` FOR UPDATE OF i`
 	}
-	err := tx.QueryRow(ctx, q, invitationHash(token), now).Scan(&i.CompanyID, &i.Company, &i.EmployeeID, &i.Email, &i.Expires, &i.HasAccount)
+	var anyBound bool
+	err := tx.QueryRow(ctx, q, invitationHash(token), now).Scan(&i.CompanyID, &i.Company, &i.EmployeeID, &i.Email, &i.Expires, &i.Name,
+		&i.Account, &i.SSO, &i.Bound, &anyBound)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i, ErrNoInvitation
 	}
+	i.Unbound = i.Account == "passkey" && !anyBound
+	i.HasAccount = i.Account == "panel" || i.Account == "passkey"
 	return i, err
+}
+
+// lockInvitation locks the employee of an invitation, then the invitation (as an invitation made and an employee
+// removed lock them), and reads it.
+func lockInvitation(ctx context.Context, tx pgx.Tx, token string, now time.Time) (Invitation, error) {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM employees e JOIN employee_invitations i ON i.employee_id = e.id WHERE i.token_hash = $1 FOR UPDATE OF e`,
+		invitationHash(token)); err != nil {
+		return Invitation{}, err
+	}
+	return invitation(ctx, tx, token, now, true)
 }
 
 // InvitationOf is the invitation of a link's token, to show on its page: ErrNoInvitation for one not good.
@@ -140,17 +181,13 @@ func InvitationOf(ctx context.Context, s *store.Store, token string, now time.Ti
 func TakeInvitation(ctx context.Context, s *store.Store, token, accountID string, now time.Time) (Invitation, error) {
 	var i Invitation
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		// The employee first, then the invitation: as an invitation made and an employee removed lock them
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM employees e JOIN employee_invitations i ON i.employee_id = e.id WHERE i.token_hash = $1 FOR UPDATE OF e`,
-			invitationHash(token)); err != nil {
-			return err
-		}
 		var err error
-		if i, err = invitation(ctx, tx, token, now, true); err != nil {
+		if i, err = lockInvitation(ctx, tx, token, now); err != nil {
 			return err
 		}
 		var email string
-		if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id = $1 AND NOT disabled`, accountID).Scan(&email); errors.Is(err, pgx.ErrNoRows) {
+		// Shared: RemoveUnbound, judging it, waits for the binding (or this waits for its removal)
+		if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id = $1 AND NOT disabled FOR SHARE`, accountID).Scan(&email); errors.Is(err, pgx.ErrNoRows) {
 			return ErrOtherAccount
 		} else if err != nil {
 			return err

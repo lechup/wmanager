@@ -18,6 +18,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/notices"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -39,8 +40,25 @@ func TestRemoveClosed(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
 	su := storetest.Superuser(t, f.s)
-	var solo, sso, conn string
+	var solo, sso, conn, pia, ola string
 	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// Employees' accounts of a passkey alone (v1.5, part 44d-2): Pia bound in Acme and Other, Ola in Acme only
+		for _, a := range []struct {
+			id        *string
+			email     string
+			companies []string
+		}{{&pia, "pia@example.com", []string{f.acme, f.other}}, {&ola, "ola@example.com", []string{f.acme}}} {
+			if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, name, passkey_only) VALUES ($1, 'E', true) RETURNING id`, a.email).Scan(a.id); err != nil {
+				return err
+			}
+			for _, c := range a.companies {
+				if _, err := tx.Exec(ctx, `WITH e AS (INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'E', $2, now()) RETURNING id)
+				                           INSERT INTO employee_accounts (employee_id, company_id, account_id, bound_at) SELECT e.id, $1, $3, now() FROM e`,
+					c, a.email, *a.id); err != nil {
+					return err
+				}
+			}
+		}
 		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('solo@example.com', 'x') RETURNING id`).Scan(&solo); err != nil {
 			return err
 		}
@@ -138,7 +156,7 @@ func TestRemoveClosed(t *testing.T) {
 	go func() { ran <- k.Run(ctx, time.Now()) }()
 	for i := 0; ; i++ {
 		var waiting int
-		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted`).Scan(&waiting); err != nil {
+		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting > 0 {
@@ -154,6 +172,60 @@ func TestRemoveClosed(t *testing.T) {
 	}
 	if err := <-ran; err != nil || companies() != 0 {
 		t.Fatalf("deleted: %d %v", companies(), err)
+	}
+	// Pia still bound in Other: kept; Ola's account gone with it, in the server's log
+	if f.count(`SELECT count(*) FROM accounts WHERE id = $1`, pia) != 1 || f.count(`SELECT count(*) FROM accounts WHERE id = $1`, ola) != 0 ||
+		f.count(`SELECT count(*) FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"account.remove"%' AND convert_from(entry, 'UTF8') LIKE '%'||$1||'%'`, ola) != 1 {
+		t.Fatal("the accounts of a passkey alone after the company's deletion")
+	}
+	// Zoe's, unbound, bound by an invitation taken while the removal runs: the removal waits on the account, then sees
+	// the binding and keeps it
+	var zoe string
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO accounts (email, name, passkey_only) VALUES ('zoe@example.com', 'Z', true) RETURNING id`).Scan(&zoe)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bind, err := f.s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bind.Rollback(ctx)
+	if err := store.SetWho(ctx, bind, store.System); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bind.Exec(ctx, `SELECT 1 FROM accounts WHERE id = $1 FOR SHARE`, zoe); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bind.Exec(ctx, `WITH e AS (INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'Z', 'zoe@example.com', now()) RETURNING id)
+	                             INSERT INTO employee_accounts (employee_id, company_id, account_id, bound_at) SELECT e.id, $1, $2, now() FROM e`, f.other, zoe); err != nil {
+		t.Fatal(err)
+	}
+	type removed struct {
+		n   int
+		err error
+	}
+	unbound := make(chan removed, 1)
+	go func() { n, err := records.RemoveUnbound(ctx, f.s); unbound <- removed{n, err} }()
+	for i := 0; ; i++ {
+		var waiting int
+		// a waiting lock of this database's, not another package's test's (a row's waits on a transaction id: no database)
+		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if i == 200 {
+			t.Fatal("the removal doesn't wait on the account being bound")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := bind.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-unbound; r.err != nil || r.n != 0 || f.count(`SELECT count(*) FROM accounts WHERE id = $1`, zoe) != 1 {
+		t.Fatalf("Zoe's account, bound meanwhile: %+v", r)
 	}
 	if len(fake.asked) != 1 || fake.asked[0].Header.Get("X-Scope-OrgID") != f.acme || fake.asked[0].URL.Query().Get("query") != `{computer=~".+"}` {
 		t.Fatalf("Loki asked: %+v", fake.asked)
@@ -188,15 +260,16 @@ func TestRemoveClosed(t *testing.T) {
 	if err := su.QueryRow(ctx, `SELECT array_agg(email ORDER BY email) FROM accounts`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"admin@example.com", "owner@example.com", "person@example.com", "solo@example.com"}; !slices.Equal(left, want) {
-		t.Fatalf("accounts left: %v", left) // solo is in Other too, and person now
+	if want := []string{"admin@example.com", "owner@example.com", "person@example.com", "pia@example.com", "solo@example.com", "zoe@example.com"}; !slices.Equal(left, want) {
+		t.Fatalf("accounts left: %v", left) // solo is in Other too, and person now; Pia and Zoe bound in Other
 	}
 	if n := f.count(`SELECT count(*) FROM memberships WHERE account_id = $1 AND company_id = $2`, f.person, f.other); n != 1 {
 		t.Fatalf("person's membership of Other: %d", n)
 	}
 	// The server's audit log
 	var entry []byte
-	if err := su.QueryRow(ctx, `SELECT entry FROM audit_log WHERE chain = 'server' ORDER BY seq DESC LIMIT 1`).Scan(&entry); err != nil {
+	if err := su.QueryRow(ctx, `SELECT entry FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"company.deleted"%'
+	                            ORDER BY seq DESC LIMIT 1`).Scan(&entry); err != nil {
 		t.Fatal(err)
 	}
 	var e audit.Entry
@@ -244,8 +317,13 @@ func TestRemoveClosed(t *testing.T) {
 	if err := k.Run(ctx, time.Now()); err != nil || f.count(`SELECT count(*) FROM companies WHERE id = $1`, f.other) != 0 {
 		t.Fatalf("Loki refusing past its day: %v", err)
 	}
-	if err := su.QueryRow(ctx, `SELECT entry FROM audit_log WHERE chain = 'server' ORDER BY seq DESC LIMIT 1`).Scan(&entry); err != nil {
+	if err := su.QueryRow(ctx, `SELECT entry FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"company.deleted"%'
+	                            ORDER BY seq DESC LIMIT 1`).Scan(&entry); err != nil {
 		t.Fatal(err)
+	}
+	// Pia's and Zoe's accounts, bound there too, gone with it
+	if f.count(`SELECT count(*) FROM accounts WHERE id = ANY($1)`, []string{pia, zoe}) != 0 {
+		t.Fatal("Pia's account left, both companies deleted")
 	}
 	if !strings.Contains(string(entry), `"loki":"Loki answered 403 Forbidden: deletion is not available`) || !strings.Contains(string(entry), `"accounts_deleted":2`) {
 		t.Fatalf("the entry: %s", entry)

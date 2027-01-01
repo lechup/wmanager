@@ -527,10 +527,14 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			return refused(ErrLinkTaken, map[string]any{"account": *linkAccount, "taken_by": accountID})
 		case errors.Is(err, pgx.ErrNoRows):
 			var existing string
-			var isSSO bool
+			var isSSO, alone bool
 			var conn *string
-			err := tx.QueryRow(ctx, `SELECT id, sso, sso_connection::text, disabled FROM accounts WHERE email = $1 FOR UPDATE`, email).
-				Scan(&existing, &isSSO, &conn, &disabled)
+			err := tx.QueryRow(ctx, `SELECT id, sso, sso_connection::text, disabled, passkey_only FROM accounts WHERE email = $1 FOR UPDATE`, email).
+				Scan(&existing, &isSSO, &conn, &disabled, &alone)
+			if err == nil && alone {
+				// An employee's account of a passkey alone (v1.5, part 44d-2) is no SSO account: a provider takes none over
+				return refused(ErrAccountExists, map[string]any{}) // as another account's: nothing of it told the company
+			}
 			// The owner's consent: for this connection, its provider the same as then (an issuer changed since is another
 			// provider), not past its time, its owner still the server's; for an account not disabled. One given after
 			// mayLink was read counts from the next sign-in (the coverage's lock wasn't taken first)

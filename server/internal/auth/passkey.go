@@ -226,12 +226,20 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, rp RP, token str
 		if err != nil {
 			return err
 		}
+		selection := protocol.AuthenticatorSelection{
+			ResidentKey:      protocol.ResidentKeyRequirementPreferred,
+			UserVerification: protocol.VerificationPreferred,
+		}
+		var alone bool
+		if err := tx.QueryRow(ctx, `SELECT passkey_only FROM accounts WHERE id = $1`, r.accountID).Scan(&alone); err != nil {
+			return err
+		}
+		if alone { // its second passkey signs in alone too (v1.5, part 44d-2)
+			selection = aloneSelection
+		}
 		creation, sd, err := wa.BeginRegistration(u,
 			webauthn.WithExclusions(webauthn.Credentials(u.creds).CredentialDescriptors()),
-			webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-				ResidentKey:      protocol.ResidentKeyRequirementPreferred,
-				UserVerification: protocol.VerificationPreferred,
-			}))
+			webauthn.WithAuthenticatorSelection(selection))
 		if err != nil {
 			return err
 		}
@@ -492,6 +500,15 @@ func (s *Service) RemovePasskey(ctx context.Context, token string, id []byte) er
 		}
 		if err := s.mayRemove(ctx, tx, r, token, id); err != nil {
 			return err
+		}
+		// An account of a passkey alone keeps one: a lost one is replaced by a new invitation (v1.5, part 44d-2)
+		var last bool
+		if err := tx.QueryRow(ctx, `SELECT a.passkey_only AND (SELECT count(*) FROM passkeys p WHERE p.account_id = a.id) <= 1
+		                            FROM accounts a WHERE a.id = $1 FOR UPDATE`, r.accountID).Scan(&last); err != nil {
+			return err
+		}
+		if last {
+			return ErrLastPasskey
 		}
 		var name, email string
 		err = tx.QueryRow(ctx, `DELETE FROM passkeys p USING accounts a WHERE p.id = $1 AND p.account_id = $2

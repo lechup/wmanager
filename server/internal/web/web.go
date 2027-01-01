@@ -204,6 +204,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /signin/totp", s.passwordStep(s.totp))
 	mux.HandleFunc("POST /signin/passkey/begin", s.passwordStep(s.passkeySignInBegin))
 	mux.HandleFunc("POST /signin/passkey/finish", s.passwordStep(s.passkeySignInFinish))
+	mux.HandleFunc("POST "+passkeyAlonePath+"begin", s.passkeyAloneBegin)
+	mux.HandleFunc("POST "+passkeyAlonePath+"finish", s.passkeyAloneFinish)
 	mux.HandleFunc("GET /setup/{token}", s.setupPage)
 	mux.HandleFunc("POST /setup/{token}", s.setup)
 	mux.HandleFunc("POST /signout", s.full(s.signout))
@@ -299,6 +301,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/employee/{employee}/invite", s.full(s.inviteEmployee))
 	mux.HandleFunc("GET /invite/{token}", s.invitePage)
 	mux.HandleFunc("POST /invite/{token}", s.full(s.takeInvite))
+	mux.HandleFunc("POST /invite/{token}/passkey/begin", s.invitePasskeyBegin)
+	mux.HandleFunc("POST /invite/{token}/passkey/finish", s.invitePasskeyFinish)
 	mux.HandleFunc("GET /c/{company}/statistics/me", s.full(s.ownStatisticsPage))
 	mux.HandleFunc("GET /c/{company}/statistics/export/me", s.full(s.ownStatisticsExport))
 	mux.HandleFunc("GET /c/{company}/computer/{computer}/statistics", s.full(s.computerStatisticsPage))
@@ -412,6 +416,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/company/reopen", s.owner(s.reopenCompany))
 	mux.HandleFunc("POST /admin/invite", s.owner(s.invite))
 	mux.HandleFunc("POST /admin/link", s.owner(s.newLink))
+	mux.HandleFunc("POST /admin/account/remove", s.owner(s.removePasskeyOnly))
 	mux.HandleFunc("POST /admin/member", s.owner(s.member))
 	mux.HandleFunc("POST /admin/unlock", s.owner(s.unlock))
 
@@ -701,6 +706,8 @@ type Page struct {
 	Session  *auth.Session
 	Error    string
 	Data     any
+	// PasskeyAlone: the sign-in page offers an employee's passkey alone (the panel knowing its address; v1.5, 44d-2)
+	PasskeyAlone bool
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, ses *auth.Session, p Page) {
@@ -722,6 +729,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 	if tok := token(r); tok != "" {
 		p.CSRF = csrf(tok)
+	}
+	if name == "signin" {
+		_, rpErr := s.rp()
+		p.PasskeyAlone = rpErr == nil
 	}
 	t, err := t.Clone()
 	if err == nil {
@@ -1475,6 +1486,8 @@ func accountsError(err error) (int, string) {
 		return http.StatusConflict, "error.notpending"
 	case errors.Is(err, accounts.ErrSSOAccount):
 		return http.StatusConflict, "error.ssoaccount"
+	case errors.Is(err, accounts.ErrPasskeyOnly):
+		return http.StatusConflict, "error.passkeyonly"
 	case errors.Is(err, accounts.ErrCloseDate):
 		return http.StatusBadRequest, "error.closedate"
 	case errors.Is(err, accounts.ErrNotAnnounced):
@@ -1483,6 +1496,8 @@ func accountsError(err error) (int, string) {
 		return http.StatusConflict, "error.closed"
 	case errors.Is(err, accounts.ErrCloseName):
 		return http.StatusBadRequest, "error.closename"
+	case errors.Is(err, accounts.ErrRemoveEmail):
+		return http.StatusBadRequest, "error.removeemail"
 	case errors.Is(err, accounts.ErrNotYet):
 		return http.StatusConflict, "error.closenotyet"
 	}
@@ -1568,6 +1583,12 @@ func (s *Server) newLink(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		return
 	}
 	s.showLink(w, r, ses, email, tok)
+}
+
+// removePasskeyOnly is POST /admin/account/remove: an employee's account of a passkey alone removed by the owner.
+func (s *Server) removePasskeyOnly(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	err := accounts.RemovePasskeyOnly(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID}, r.PostFormValue("account"), r.PostFormValue("email"))
+	s.afterAdmin(w, r, ses, err)
 }
 
 func (s *Server) member(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -1671,6 +1692,7 @@ type AccountPage struct {
 	SignStale   bool   // a code needs the second factor given within auth.FreshFor
 	LinkVia     string // the SSO connection (its name) the account may be linked to (v1.3, requirement 20a)
 	LinkError   string // why a link was refused (a message's key)
+	KeyError    string // why a passkey wasn't removed (a message's key)
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -1702,6 +1724,10 @@ func (s *Server) signCode(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	code, expires, err := s.Auth.CreateSignCode(r.Context(), token(r))
 	if errors.Is(err, auth.ErrStale) {
 		s.accountPage(w, r, ses, AccountPage{SignStale: true})
+		return
+	}
+	if errors.Is(err, auth.ErrPasskeyOnly) { // an employee's account of a passkey alone signs nothing (v1.5, part 44d-2)
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
 		return
 	}
 	if err != nil {
