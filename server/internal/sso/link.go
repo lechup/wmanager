@@ -94,7 +94,7 @@ func StartLink(ctx context.Context, s *store.Store, client *http.Client, account
 	if err != nil {
 		return Started{}, err
 	}
-	return start(ctx, s, client, email, "", redirect, true, accountID, now)
+	return start(ctx, s, client, email, "", redirect, true, kept{linkAccount: accountID}, now)
 }
 
 // Allow is the server owner's consent to link an account at its next sign-in through the connection of its e-mail's

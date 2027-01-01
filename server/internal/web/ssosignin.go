@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/sso"
 )
 
@@ -73,6 +74,10 @@ func ssoSignInError(err error) (int, string) {
 		return http.StatusConflict, "signin.sso.linktaken"
 	case errors.Is(err, sso.ErrLinkOther):
 		return http.StatusForbidden, "signin.sso.linkother"
+	case errors.Is(err, sso.ErrInvitation):
+		return http.StatusForbidden, "signin.sso.invitation"
+	case errors.Is(err, sso.ErrInvitationEmail):
+		return http.StatusForbidden, "signin.sso.invitationemail"
 	}
 	return authError(err)
 }
@@ -199,6 +204,43 @@ func (s *Server) ssoGo(w http.ResponseWriter, r *http.Request, begin func(redire
 			HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 	s.render(w, r, http.StatusOK, "ssogo", nil, Page{Data: SSOGo{URL: st.URL}})
+}
+
+// inviteSSO is POST /invite/{token}/sso (v1.5, part 44d-3, decided 2027-01-01): at the invitation's page, signed out,
+// for an e-mail with no account here in a company with an SSO connection of its own, a sign-in through it, whose end
+// makes the account of SSO's of the e-mail though the provider's groups give it no role (sso.StartInvitation). Signed
+// in, the home page leads back to the invitation (its cookie), accepted as any is.
+func (s *Server) inviteSSO(w http.ResponseWriter, r *http.Request) {
+	tok := r.PathValue("token")
+	i, err := records.InvitationOf(r.Context(), s.Store, tok, s.Auth.Now())
+	if err != nil && !errors.Is(err, records.ErrNoInvitation) {
+		s.internal(w, r, err)
+		return
+	}
+	refuse := func(status int, key string) {
+		p := InvitePage{Token: tok, Error: key}
+		if err == nil {
+			p.Invitation = &i
+		}
+		s.render(w, r, status, "invite", nil, Page{Data: p})
+	}
+	switch {
+	case err != nil:
+		refuse(http.StatusNotFound, "invite.bad")
+		return
+	case !i.SSO || i.Account != "":
+		refuse(http.StatusConflict, "invite.changed")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: inviteCookie, Value: tok, Path: "/", MaxAge: 3600, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	s.ssoGo(w, r, func(redirect string) (sso.Started, error) {
+		return sso.StartInvitation(r.Context(), s.Store, s.targetClient(), i.CompanyID, i.EmployeeID, i.Email, redirect, s.Auth.Now())
+	}, func(status int, key string) {
+		if key == "signin.passwordneeded" { // no connection of the company's signs the e-mail in (its domain)
+			key = "invite.ssodomain"
+		}
+		refuse(status, key)
+	})
 }
 
 // ssoLink is a connection's own link: its sign-in, whatever the e-mail.

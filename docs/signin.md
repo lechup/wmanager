@@ -483,7 +483,7 @@ flowchart TD
   same -- "no (none, or another)" --> wrongmail["Refused: another e-mail<br/>(ErrLinkEmail)"]
   same -- "yes" --> linkable
   flow -- "no" --> email{"An account of the e-mail?"}
-  email -- "no" --> role{"Does the mapping give<br/>it a role?"}
+  email -- "no" --> role{"Does the mapping give it a role,<br/>or is it an invitation's sign-in?"}
   role -- "no" --> norole["Refused (ErrNoRole)"]
   role -- "yes" --> made["Made: an account of SSO's,<br/>no password"]
   email -- "yes" --> consent{"The owner's consent: this connection,<br/>the same issuer, not expired, its giver<br/>still the owner, the account of the<br/>panel's own and not disabled?"}
@@ -504,7 +504,7 @@ flowchart TD
   taken --> identity
   identity --> roles["Roles set again in the companies the connection<br/>covers and those it gave roles in before"]
   link --> roles
-  roles --> left{"Any membership left?"}
+  roles --> left{"Any membership left, an employee bound<br/>to the account, or an invitation's sign-in?"}
   left -- "yes" --> session(["A session (SignInSSO)"])
   left -- "no, a link" --> rollback["Refused, nothing changed"]
   left -- "no" --> removed["The account of SSO's removed,<br/>the sign-in refused"]
@@ -519,6 +519,48 @@ people edit it) is refused while the provider knows the account by its own subje
 the account (the person's account at the provider made again). Each refusal worth a company's
 notice is in the audit log (`sso.refused`: another account's e-mail or provider's account, a link refused, a disabled
 account).
+
+### An employee's account of SSO's
+
+An employee invited to see their own statistics (v1.5, part 44d), whose e-mail has no account here, in a company
+with an SSO connection of its own, gets their account through it (part 44d-3, decided 2027-01-01: in such a company
+only so). The invitation's page, signed out, starts a sign-in through the company's own connection (its "Sign in
+with"), the flow keeping the invitation's employee; its end, the invitation still good (of this connection's company,
+not taken, not past its time, the employee on the list and not left, the company not closed) and the provider's
+e-mail the invitation's, makes the account of SSO's though the provider's groups give it no role. Signed in (the
+provider's second factor, or the panel's own next, as any sign-in through SSO), the home page leads back to the
+invitation, accepted as any is. The account is kept with no membership while an employee is bound to it; left with no
+binding, its next sign-in removes it, as an account of SSO's left with no role is. A company requiring SSO opens to it
+through its connection, as to a member. An e-mail outside the connection's approved domains signs in at no provider:
+the page says the administrator corrects the e-mail on the list or has its domain approved, and no passkey alone is
+offered. Refused at the end: another e-mail (`ErrInvitationEmail`), the invitation gone (`ErrInvitation`); nothing made.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor P as Employee
+  participant B as Browser
+  participant W as web
+  participant S as sso
+  participant I as Company's provider
+  participant DB as PostgreSQL
+  B->>W: GET /invite/{token} (signed out)
+  W->>DB: the invitation good, no account of the e-mail,<br/>the company's own connection signing its domain in
+  W-->>B: "Sign in with" the connection (the invitation's cookie, 1 hour)
+  B->>W: POST /invite/{token}/sso
+  W->>S: StartInvitation (the company's own connection, the e-mail's domain approved)
+  S->>DB: the flow, its employee kept (sso_flows.invitation)
+  W-->>B: on to the provider (login_hint the e-mail)
+  B->>I: sign in
+  P->>I: their company account
+  I-->>B: back to the callback
+  B->>W: GET /signin/sso/callback
+  W->>S: Finish
+  S->>DB: the invitation still good, the provider's e-mail its,<br/>the account of SSO's made with no role (sso.signin naming the employee)
+  W-->>B: a session (the provider's second factor, or the panel's own next)
+  B->>W: GET / then the invitation, accepted (employee.bind)
+  W-->>B: their own page
+```
 
 ### What a session opens: SSO required
 

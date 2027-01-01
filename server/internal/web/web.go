@@ -302,6 +302,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /invite/{token}", s.invitePage)
 	mux.HandleFunc("POST /invite/{token}", s.full(s.takeInvite))
 	mux.HandleFunc("POST /invite/{token}/passkey/begin", s.invitePasskeyBegin)
+	mux.HandleFunc("POST /invite/{token}/sso", s.inviteSSO)
 	mux.HandleFunc("POST /invite/{token}/passkey/finish", s.invitePasskeyFinish)
 	mux.HandleFunc("GET /c/{company}/statistics/me", s.full(s.ownStatisticsPage))
 	mux.HandleFunc("GET /c/{company}/statistics/export/me", s.full(s.ownStatisticsExport))

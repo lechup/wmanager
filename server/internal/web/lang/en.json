@@ -2161,11 +2161,11 @@
  "invite.invited": "An invitation waits until %s.",
  "invite.send": "Invite them",
  "invite.again": "Invite them again",
- "invite.help": "An invitation to %s, valid 7 days and once; taken by the account of that e-mail, it binds the employee to it in place of an account bound before. With no account of the e-mail, in a company with no SSO of its own, its page makes one that signs in with a passkey alone.",
+ "invite.help": "An invitation to %s, valid 7 days and once; taken by the account of that e-mail, it binds the employee to it in place of an account bound before. With no account of the e-mail, in a company with no SSO of its own, its page makes one that signs in with a passkey alone. In a company with an SSO connection of its own, its page signs in through it, making an account of SSO's.",
  "invite.needemail": "An invitation needs the employee's e-mail on the list, and an employee who hasn't left.",
  "invite.noemail": "The employee has no e-mail on the list, or left: no invitation made.",
  "invite.mail.subject": "%s: your statistics of use",
- "invite.mail.body": "%s invites you to see your own statistics of use on its computers in its panel:\n\n%s\n\nThe link works once, until %s. Sign in with your account of this e-mail to accept it, or, with none here, make your passkey at the link.",
+ "invite.mail.body": "%s invites you to see your own statistics of use on its computers in its panel:\n\n%s\n\nThe link works once, until %s. Open it to accept it: sign in with your account of this e-mail, or, with none here, the page makes yours (by a passkey, or your company's sign-in).",
  "signin.alonetitle": "An employee's passkey",
  "signin.alonetext": "An employee invited to see their own statistics, whose account has a passkey alone, signs in with it: no e-mail, no password.",
  "signin.alone": "Sign in with a passkey",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Lost your passkey? A new invitation from a company that already shows you your statistics replaces it.",
  "admin.removepasskeyonly.help": "Its bindings go in every company, each company's log saying so, and the person can no longer sign in; a company invites them again to see their statistics.",
  "admin.removepasskeyonly.email": "Type its e-mail",
- "error.removeemail": "The e-mail typed isn't the account's."
+ "error.removeemail": "The e-mail typed isn't the account's.",
+ "invite.ssotitle": "Your company's sign-in",
+ "invite.ssotext": "Sign in through your company's sign-in, %s, as %s: this panel makes your account then, and you accept the invitation.",
+ "invite.sso": "Sign in with %s",
+ "invite.ssodomainof": "%s is outside the e-mail domains %s signs in: your administrator corrects the e-mail on the list, or has its domain approved.",
+ "invite.ssodomain": "Your company's SSO doesn't sign this e-mail in: your administrator corrects the e-mail on the list, or has its domain approved.",
+ "signin.sso.invitation": "The invitation is no longer valid: ask your administrator for a new one.",
+ "signin.sso.invitationemail": "Your provider signed you in with another e-mail than the invitation's: sign in there as the e-mail it was sent to."
 }

@@ -2161,11 +2161,11 @@
  "invite.invited": "Una invitación espera hasta el %s.",
  "invite.send": "Invitar",
  "invite.again": "Invitar de nuevo",
- "invite.help": "Una invitación a %s, válida 7 días y una vez; aceptada por la cuenta de ese correo, vincula a ella al empleado en lugar de una cuenta vinculada antes. Sin cuenta de ese correo, en una empresa sin SSO propio, su página crea una que inicia sesión solo con una llave de acceso.",
+ "invite.help": "Una invitación a %s, válida 7 días y una vez; aceptada por la cuenta de ese correo, vincula a ella al empleado en lugar de una cuenta vinculada antes. Sin cuenta de ese correo, en una empresa sin SSO propio, su página crea una que inicia sesión solo con una llave de acceso. En una empresa con conexión SSO propia, su página inicia sesión por ella y crea una cuenta de SSO.",
  "invite.needemail": "Una invitación necesita el correo del empleado en la lista y un empleado que no se haya ido.",
  "invite.noemail": "El empleado no tiene correo en la lista o se ha ido: no se creó la invitación.",
  "invite.mail.subject": "%s: sus estadísticas de uso",
- "invite.mail.body": "%s le invita a ver sus propias estadísticas de uso en sus ordenadores en su panel:\n\n%s\n\nEl enlace vale una vez, hasta el %s. Inicie sesión con su cuenta de este correo para aceptarla o, si no tiene ninguna aquí, cree su llave de acceso en el enlace.",
+ "invite.mail.body": "%s le invita a ver sus propias estadísticas de uso en sus ordenadores en su panel:\n\n%s\n\nEl enlace vale una vez, hasta el %s. Ábralo para aceptarla: inicie sesión con su cuenta de este correo o, si no tiene ninguna aquí, la página crea la suya (con una llave de acceso o con el inicio de sesión de su empresa).",
  "signin.alonetitle": "Llave de acceso de un empleado",
  "signin.alonetext": "Un empleado invitado a ver sus propias estadísticas, cuya cuenta solo tiene una llave de acceso, inicia sesión con ella: sin correo ni contraseña.",
  "signin.alone": "Iniciar sesión con una llave de acceso",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "¿Ha perdido su llave de acceso? La sustituye una nueva invitación de una empresa que ya le muestra sus estadísticas.",
  "admin.removepasskeyonly.help": "Sus vínculos desaparecen en todas las empresas, el registro de cada una lo indica, y la persona ya no puede iniciar sesión; una empresa la invita de nuevo para que vea sus estadísticas.",
  "admin.removepasskeyonly.email": "Escriba su correo",
- "error.removeemail": "El correo escrito no es el de la cuenta."
+ "error.removeemail": "El correo escrito no es el de la cuenta.",
+ "invite.ssotitle": "El inicio de sesión de su empresa",
+ "invite.ssotext": "Inicie sesión con el inicio de sesión de su empresa, %s, como %s: el panel crea entonces su cuenta y usted acepta la invitación.",
+ "invite.sso": "Iniciar sesión con %s",
+ "invite.ssodomainof": "%s está fuera de los dominios de correo que %s admite: su administrador corrige el correo en la lista o hace aprobar su dominio.",
+ "invite.ssodomain": "El SSO de su empresa no admite este correo: su administrador lo corrige en la lista o hace aprobar su dominio.",
+ "signin.sso.invitation": "La invitación ya no es válida: pida una nueva a su administrador.",
+ "signin.sso.invitationemail": "Su proveedor le ha iniciado sesión con otro correo que el de la invitación: inicie sesión allí con el correo al que se envió."
 }

@@ -55,6 +55,12 @@ type Invitation struct {
 	// Bound says the e-mail's account is bound in the company already (to this employee or another): only then does
 	// the invitation's passkey replace an account's of a passkey alone (decided 2027-01-01)
 	Bound bool
+	// SSOName is the name of the company's own SSO connection, SSODomain whether it signs the e-mail in (its domain
+	// approved for it): with no account of the e-mail, the invitation's page signs in through it (v1.5, part 44d-3,
+	// decided 2027-01-01: an employee of such a company only so; an e-mail outside its domains is corrected on the list,
+	// or its domain approved)
+	SSOName   string
+	SSODomain bool
 	// Unbound says the e-mail's account is one of a passkey alone bound in no company: opening nothing, it is taken
 	// for none, removed when the invitation's passkey is begun (as the server removes it within the hour)
 	Unbound bool
@@ -136,7 +142,10 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 	                       FROM accounts a WHERE a.email = i.email), ''),
 	             EXISTS (SELECT 1 FROM sso_connections s WHERE s.company_id = i.company_id),
 	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email AND b.company_id = i.company_id),
-	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email)
+	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email),
+	             coalesce((SELECT k.name FROM sso_connections k WHERE k.company_id = i.company_id), ''),
+	             EXISTS (SELECT 1 FROM sso_connections k JOIN sso_domains d ON d.connection_id = k.id
+	                     WHERE k.company_id = i.company_id AND d.domain = substring(i.email FROM '@([^@]*)$') AND d.approved_at IS NOT NULL)
 	      FROM employee_invitations i JOIN employees e ON e.id = i.employee_id AND e.company_id = i.company_id
 	        JOIN companies c ON c.id = i.company_id
 	      WHERE i.token_hash = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email AND e.left_on IS NULL AND c.closed_at IS NULL`
@@ -145,7 +154,7 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 	}
 	var anyBound bool
 	err := tx.QueryRow(ctx, q, invitationHash(token), now).Scan(&i.CompanyID, &i.Company, &i.EmployeeID, &i.Email, &i.Expires, &i.Name,
-		&i.Account, &i.SSO, &i.Bound, &anyBound)
+		&i.Account, &i.SSO, &i.Bound, &anyBound, &i.SSOName, &i.SSODomain)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i, ErrNoInvitation
 	}

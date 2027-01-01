@@ -741,9 +741,11 @@ from an employee's form, and from a computer's page:
   again a new invitation is needed), when they are removed from the list, or when the company closes; and with the
   account, when the server deletes it (an account left a member of no company when one is deleted, an SSO account
   left with no role). A company that requires SSO opens to the bound account as to a member, through its connection
-  only ([SSO required](signin.md#what-a-session-opens-sso-required)): until part 44d-3 binds by SSO, an account that
-  is no member of such a company can't sign in through its connection, so its employee's own page opens only to a
-  member bound. Their form says which account sees them and an invitation waiting; the e-mail is in the language the
+  only ([SSO required](signin.md#what-a-session-opens-sso-required)). An e-mail with no account here, in a company
+  with an SSO connection of its own (part 44d-3, decided 2027-01-01: its employees only so): the invitation's page,
+  signed out, signs in through it, making an account of SSO's though the provider's groups give it no role, kept while
+  bound ([An employee's account of SSO's](signin.md#an-employees-account-of-ssos)); an e-mail outside its approved
+  domains is corrected on the list by the administrator, or its domain approved. Their form says which account sees them and an invitation waiting; the e-mail is in the language the
   administrator's panel is in. An e-mail with no account here, in a company with no SSO connection of its own (part
   44d-2): the invitation's page, signed out, makes an employee's account of a passkey alone, its passkey made there
   (resident, verifying the person) all it signs in with; never a member of a company, the server removes it within
@@ -854,6 +856,9 @@ sequenceDiagram
     E->>W: the passkey made at the page (signin.md, An employee's passkey alone)
     W->>D: one transaction: the account made, or its passkeys replaced, bound, entry employee.bind
     W->>E: signed in, their own page
+  else signed out, no account, the company's own SSO connection signing the e-mail in
+    E->>W: POST /invite/{token}/sso, signed in at the provider (signin.md, An employee's account of SSO's)
+    W->>D: the account of SSO's made with no role, a session, the home page leading back to accept
   else signed in as another e-mail
     W->>E: refused: sign out first
   else signed in as that e-mail

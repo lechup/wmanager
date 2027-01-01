@@ -2161,11 +2161,11 @@
  "invite.invited": "Une invitation attend jusqu'au %s.",
  "invite.send": "Inviter",
  "invite.again": "Inviter de nouveau",
- "invite.help": "Une invitation à %s, valable 7 jours et une fois ; acceptée par le compte de cette adresse, elle y lie l'employé à la place d'un compte lié auparavant. Sans compte pour cette adresse, dans une entreprise sans SSO propre, sa page en crée un qui se connecte avec une clé d'accès seule.",
+ "invite.help": "Une invitation à %s, valable 7 jours et une fois ; acceptée par le compte de cette adresse, elle y lie l'employé à la place d'un compte lié auparavant. Sans compte pour cette adresse, dans une entreprise sans SSO propre, sa page en crée un qui se connecte avec une clé d'accès seule. Dans une entreprise avec sa propre connexion SSO, sa page connecte par elle, en créant un compte SSO.",
  "invite.needemail": "Une invitation demande l'e-mail de l'employé dans la liste, et un employé qui n'est pas parti.",
  "invite.noemail": "L'employé n'a pas d'e-mail dans la liste, ou est parti : aucune invitation créée.",
  "invite.mail.subject": "%s : vos statistiques d'utilisation",
- "invite.mail.body": "%s vous invite à voir vos propres statistiques d'utilisation sur ses ordinateurs dans son panneau :\n\n%s\n\nLe lien est valable une fois, jusqu'au %s. Connectez-vous avec votre compte de cette adresse pour l'accepter ou, sans compte ici, créez votre clé d'accès depuis le lien.",
+ "invite.mail.body": "%s vous invite à voir vos propres statistiques d'utilisation sur ses ordinateurs dans son panneau :\n\n%s\n\nLe lien est valable une fois, jusqu'au %s. Ouvrez-le pour l'accepter : connectez-vous avec votre compte de cette adresse ou, sans compte ici, la page crée le vôtre (par une clé d'accès, ou par la connexion de votre entreprise).",
  "signin.alonetitle": "Clé d'accès d'un employé",
  "signin.alonetext": "Un employé invité à voir ses propres statistiques, dont le compte n'a qu'une clé d'accès, se connecte avec elle : sans e-mail ni mot de passe.",
  "signin.alone": "Se connecter avec une clé d'accès",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Clé d'accès perdue ? Une nouvelle invitation d'une entreprise qui vous montre déjà vos statistiques la remplace.",
  "admin.removepasskeyonly.help": "Ses liaisons disparaissent dans chaque entreprise, le journal de chacune le note, et la personne ne peut plus se connecter ; une entreprise l'invite à nouveau pour qu'elle voie ses statistiques.",
  "admin.removepasskeyonly.email": "Saisissez son adresse e-mail",
- "error.removeemail": "L'adresse saisie n'est pas celle du compte."
+ "error.removeemail": "L'adresse saisie n'est pas celle du compte.",
+ "invite.ssotitle": "La connexion de votre entreprise",
+ "invite.ssotext": "Connectez-vous par la connexion de votre entreprise, %s, en tant que %s : ce panneau crée alors votre compte, et vous acceptez l'invitation.",
+ "invite.sso": "Se connecter avec %s",
+ "invite.ssodomainof": "%s est hors des domaines d'e-mail que %s connecte : votre administrateur corrige l'adresse dans la liste, ou fait approuver son domaine.",
+ "invite.ssodomain": "Le SSO de votre entreprise ne connecte pas cette adresse : votre administrateur la corrige dans la liste, ou fait approuver son domaine.",
+ "signin.sso.invitation": "L'invitation n'est plus valable : demandez-en une nouvelle à votre administrateur.",
+ "signin.sso.invitationemail": "Votre fournisseur vous a connecté avec une autre adresse que celle de l'invitation : connectez-vous-y avec l'adresse à laquelle elle a été envoyée."
 }

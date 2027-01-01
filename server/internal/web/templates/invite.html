@@ -27,6 +27,10 @@
 {{else}}<p class="muted">{{t "account.nopublicurl"}}</p>{{end}}
 {{else if eq .Account "passkey"}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
 {{if not .SSO}}<p class="muted">{{t "invite.replaceelsewhere"}}</p>{{end}}
+{{else if and .SSO .SSODomain}}<h2>{{t "invite.ssotitle"}}</h2>
+<p>{{t "invite.ssotext" .SSOName .Email}}</p>
+<form method="post" action="/invite/{{$.Data.Token}}/sso"><button>{{t "invite.sso" .SSOName}}</button></form>
+{{else if .SSO}}<p class="error">{{t "invite.ssodomainof" .Email .SSOName}}</p>
 {{else}}<p class="muted">{{t "invite.noaccount" .Email}}</p>{{end}}
 <p class="muted">{{t "invite.expires" (time .Expires)}}</p>
 {{else}}<p class="error" role="alert">{{t "invite.bad"}}</p>{{end}}

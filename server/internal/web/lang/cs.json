@@ -2161,11 +2161,11 @@
  "invite.invited": "Pozvánka čeká do %s.",
  "invite.send": "Pozvat",
  "invite.again": "Pozvat znovu",
- "invite.help": "Pozvánka na %s, platná 7 dní a jednou; přijatá účtem s tímto e-mailem k němu váže zaměstnance místo dříve vázaného účtu. Bez účtu s tímto e-mailem, ve firmě bez vlastního SSO, jeho stránka založí účet přihlašovaný jen přístupovým klíčem.",
+ "invite.help": "Pozvánka na %s, platná 7 dní a jednou; přijatá účtem s tímto e-mailem k němu váže zaměstnance místo dříve vázaného účtu. Bez účtu s tímto e-mailem, ve firmě bez vlastního SSO, jeho stránka založí účet přihlašovaný jen přístupovým klíčem. Ve firmě s vlastním připojením SSO se stránka přihlásí přes něj a založí účet SSO.",
  "invite.needemail": "Pozvánka potřebuje e-mail zaměstnance v seznamu a zaměstnance, který neodešel.",
  "invite.noemail": "Zaměstnanec nemá v seznamu e-mail nebo odešel: pozvánka nebyla vytvořena.",
  "invite.mail.subject": "%s: vaše statistiky používání",
- "invite.mail.body": "%s vás zve k zobrazení vašich vlastních statistik používání na jejích počítačích v jejím panelu:\n\n%s\n\nOdkaz platí jednou, do %s. Pro přijetí se přihlaste svým účtem s tímto e-mailem, nebo bez účtu zde vytvořte pod odkazem svůj přístupový klíč.",
+ "invite.mail.body": "%s vás zve k zobrazení vašich vlastních statistik používání na jejích počítačích v jejím panelu:\n\n%s\n\nOdkaz platí jednou, do %s. Otevřete ho a přijměte: přihlaste se svým účtem s tímto e-mailem, nebo bez účtu zde vám stránka účet založí (přístupovým klíčem, nebo přihlášením vaší firmy).",
  "signin.alonetitle": "Přístupový klíč zaměstnance",
  "signin.alonetext": "Zaměstnanec pozvaný ke svým statistikám, jehož účet má jen přístupový klíč, se jím přihlašuje: bez e-mailu a bez hesla.",
  "signin.alone": "Přihlásit se přístupovým klíčem",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Ztratili jste klíč? Nahradí ho nová pozvánka od firmy, která vám už ukazuje vaše statistiky.",
  "admin.removepasskeyonly.help": "Jeho vazby zmizí ve všech firmách, protokol každé firmy to zaznamená a osoba se už nepřihlásí; aby viděla své statistiky, firma ji musí pozvat znovu.",
  "admin.removepasskeyonly.email": "Napište jeho e-mail",
- "error.removeemail": "Napsaný e-mail není e-mailem účtu."
+ "error.removeemail": "Napsaný e-mail není e-mailem účtu.",
+ "invite.ssotitle": "Přihlášení vaší firmy",
+ "invite.ssotext": "Přihlaste se přihlášením vaší firmy, %s, jako %s: panel vám pak založí účet a vy přijmete pozvánku.",
+ "invite.sso": "Přihlásit přes %s",
+ "invite.ssodomainof": "%s je mimo e-mailové domény, které %s přihlašuje: správce opraví e-mail v seznamu, nebo nechá schválit jeho doménu.",
+ "invite.ssodomain": "SSO vaší firmy tento e-mail nepřihlašuje: správce ho opraví v seznamu, nebo nechá schválit jeho doménu.",
+ "signin.sso.invitation": "Pozvánka už neplatí: požádejte správce o novou.",
+ "signin.sso.invitationemail": "Poskytovatel vás přihlásil jiným e-mailem, než je e-mail pozvánky: přihlaste se tam e-mailem, na který byla odeslána."
 }
