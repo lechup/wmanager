@@ -411,7 +411,7 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
 | --- | --- | --- |
 | seeing the data | the inventory, reports, logs and the output of jobs, in the panel | the server |
 | actions approved in advance | starting them from the panel | the server; the computer still checks the action's own limits |
-| statistics (v1.5) | the days people spent on those computers: their statistics of use in the panel (a person's, and its export, a computer's, a unit's or site's sums with no names, those whose every computer is theirs), each person shown, exported or summed in the audit log; an employee invited by an administrator sees their own, bound to their account (one the panel has, or one of a passkey alone made at the invitation, never a member) ([Statistics of the computers' use](server.md#statistics-of-the-computers-use)) | the server |
+| statistics (v1.5) | the days people spent on those computers: their statistics of use in the panel (a person's, and its export, a computer's, a unit's or site's sums with no names, those whose every computer is theirs), each person shown, exported or summed in the audit log; an employee invited by an administrator sees their own, bound to their account (one the panel has, one of a passkey alone made at the invitation, never a member, or in a company with an SSO connection of its own one of SSO's made by signing in through it) ([Statistics of the computers' use](server.md#statistics-of-the-computers-use)) | the server |
 | remote session (v2, planned) | view, control, files or privacy mode, as given; each session signed in `wmanager-sign` with the person's own key. Control lets the person do what the signed-in user can and answer a UAC prompt, so it can be full control of the computer | the computer |
 | remote work (v2, planned) | working on the computers given, in the person's own Windows account without administrator rights, behind a black screen; a second factor the computer checks before every connection (see [Remote work](#remote-work)) | the computer |
 | single jobs | scripts, signed with the person's own key, with only the secrets the state grants that person; that is as much as full control of those computers, including the secrets kept on them | the computer |
@@ -901,7 +901,9 @@ while the viewer and the device it runs on are sound.
   SSO through the company's provider (v1.3). It applies to every account, with rate limits and a lockout
   ([Signing in to the panel](signin.md)). An employee's account of a passkey alone, made at their invitation to see
   their own statistics, signs in with that passkey alone, resident and verifying the person (v1.5, [An employee's
-  passkey alone](signin.md#an-employees-passkey-alone)).
+  passkey alone](signin.md#an-employees-passkey-alone)); in a company with an SSO connection of its own, the
+  invitation's page signs in through it instead, making an account of SSO's with no role ([An employee's account of
+  SSO's](signin.md#an-employees-account-of-ssos)).
 - **Roles:** the *owner* of the server makes companies and accounts. A company *admin* edits it and prepares
   statements (signing still needs a key in the company's admin list). Anyone else has the rights an administrator
   gave them in their units (see [People and their rights](#people-and-their-rights)); the server checks those it

@@ -2161,11 +2161,11 @@
  "invite.invited": "O invitație așteaptă până la %s.",
  "invite.send": "Invită",
  "invite.again": "Invită din nou",
- "invite.help": "O invitație la %s, valabilă 7 zile și o dată; acceptată de contul acelui e-mail, leagă angajatul de el în locul unui cont legat înainte. Fără cont pentru acel e-mail, într-o companie fără SSO propriu, pagina lui creează unul care se autentifică doar cu o cheie de acces.",
+ "invite.help": "O invitație la %s, valabilă 7 zile și o dată; acceptată de contul acelui e-mail, leagă angajatul de el în locul unui cont legat înainte. Fără cont pentru acel e-mail, într-o companie fără SSO propriu, pagina lui creează unul care se autentifică doar cu o cheie de acces. Într-o companie cu conexiune SSO proprie, pagina lui autentifică prin ea, creând un cont SSO.",
  "invite.needemail": "O invitație cere e-mailul angajatului în listă și un angajat care nu a plecat.",
  "invite.noemail": "Angajatul nu are e-mail în listă sau a plecat: nicio invitație creată.",
  "invite.mail.subject": "%s: statisticile tale de utilizare",
- "invite.mail.body": "%s te invită să vezi propriile tale statistici de utilizare pe calculatoarele ei în panoul ei:\n\n%s\n\nLinkul funcționează o dată, până la %s. Autentifică-te cu contul tău cu acest e-mail pentru a o accepta sau, fără cont aici, creează-ți cheia de acces la link.",
+ "invite.mail.body": "%s te invită să vezi propriile tale statistici de utilizare pe calculatoarele ei în panoul ei:\n\n%s\n\nLinkul funcționează o dată, până la %s. Deschide-l pentru a o accepta: autentifică-te cu contul tău cu acest e-mail sau, fără cont aici, pagina îți creează unul (cu o cheie de acces sau prin autentificarea companiei tale).",
  "signin.alonetitle": "Cheia de acces a unui angajat",
  "signin.alonetext": "Un angajat invitat să-și vadă propriile statistici, al cărui cont are doar o cheie de acces, se autentifică cu ea: fără e-mail și fără parolă.",
  "signin.alone": "Autentificare cu o cheie de acces",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Ați pierdut cheia de acces? O înlocuiește o nouă invitație de la o companie care vă arată deja statisticile.",
  "admin.removepasskeyonly.help": "Legăturile lui dispar în fiecare companie, jurnalul fiecăreia notează asta, iar persoana nu se mai poate autentifica; o companie o invită din nou ca să-și vadă statisticile.",
  "admin.removepasskeyonly.email": "Scrieți e-mailul lui",
- "error.removeemail": "E-mailul scris nu este al contului."
+ "error.removeemail": "E-mailul scris nu este al contului.",
+ "invite.ssotitle": "Autentificarea companiei tale",
+ "invite.ssotext": "Autentifică-te prin autentificarea companiei tale, %s, ca %s: panoul îți creează atunci contul, iar tu accepți invitația.",
+ "invite.sso": "Autentificare cu %s",
+ "invite.ssodomainof": "%s este în afara domeniilor de e-mail pe care le autentifică %s: administratorul corectează e-mailul din listă sau obține aprobarea domeniului.",
+ "signin.sso.invitation": "Invitația nu mai este valabilă: cere administratorului una nouă.",
+ "signin.sso.invitationemail": "Furnizorul te-a autentificat cu alt e-mail decât cel al invitației: autentifică-te acolo cu e-mailul la care a fost trimisă.",
+ "invite.ssorequired": "Această companie se deschide doar unei autentificări prin SSO-ul ei, pe care contul acestui e-mail nu o poate face aici: întreabă administratorul."
 }

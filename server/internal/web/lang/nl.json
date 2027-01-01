@@ -2161,11 +2161,11 @@
  "invite.invited": "Een uitnodiging wacht tot %s.",
  "invite.send": "Uitnodigen",
  "invite.again": "Opnieuw uitnodigen",
- "invite.help": "Een uitnodiging aan %s, 7 dagen en één keer geldig; geaccepteerd door het account van dat e-mailadres, bindt zij de werknemer daaraan in plaats van een eerder gebonden account. Zonder account van dat e-mailadres, in een bedrijf zonder eigen SSO, maakt de pagina er een dat zich alleen met een passkey aanmeldt.",
+ "invite.help": "Een uitnodiging aan %s, 7 dagen en één keer geldig; geaccepteerd door het account van dat e-mailadres, bindt zij de werknemer daaraan in plaats van een eerder gebonden account. Zonder account van dat e-mailadres, in een bedrijf zonder eigen SSO, maakt de pagina er een dat zich alleen met een passkey aanmeldt. In een bedrijf met een eigen SSO-verbinding meldt de pagina via die aan en maakt een SSO-account.",
  "invite.needemail": "Een uitnodiging vraagt het e-mailadres van de werknemer in de lijst, en een werknemer die niet vertrokken is.",
  "invite.noemail": "De werknemer heeft geen e-mailadres in de lijst, of is vertrokken: geen uitnodiging gemaakt.",
  "invite.mail.subject": "%s: uw gebruiksstatistieken",
- "invite.mail.body": "%s nodigt u uit om uw eigen gebruiksstatistieken op zijn computers in zijn paneel te zien:\n\n%s\n\nDe link werkt één keer, tot %s. Meld u aan met uw account van dit e-mailadres om haar te accepteren, of maak zonder account hier uw passkey via de link.",
+ "invite.mail.body": "%s nodigt u uit om uw eigen gebruiksstatistieken op zijn computers in zijn paneel te zien:\n\n%s\n\nDe link werkt één keer, tot %s. Open hem om haar te accepteren: meld u aan met uw account van dit e-mailadres, of zonder account hier maakt de pagina het uwe (met een passkey of via de aanmelding van uw bedrijf).",
  "signin.alonetitle": "Passkey van een medewerker",
  "signin.alonetext": "Een medewerker die is uitgenodigd voor de eigen statistieken en wiens account alleen een passkey heeft, meldt zich daarmee aan: zonder e-mail en zonder wachtwoord.",
  "signin.alone": "Aanmelden met een passkey",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Passkey kwijt? Een nieuwe uitnodiging van een bedrijf dat u uw statistieken al toont, vervangt hem.",
  "admin.removepasskeyonly.help": "Zijn koppelingen verdwijnen in elk bedrijf, het logboek van elk bedrijf vermeldt het, en de persoon kan zich niet meer aanmelden; een bedrijf nodigt hem opnieuw uit om zijn statistieken te zien.",
  "admin.removepasskeyonly.email": "Typ zijn e-mailadres",
- "error.removeemail": "Het getypte e-mailadres is niet dat van het account."
+ "error.removeemail": "Het getypte e-mailadres is niet dat van het account.",
+ "invite.ssotitle": "De aanmelding van uw bedrijf",
+ "invite.ssotext": "Meld u aan via de aanmelding van uw bedrijf, %s, als %s: het paneel maakt dan uw account en u accepteert de uitnodiging.",
+ "invite.sso": "Aanmelden met %s",
+ "invite.ssodomainof": "%s valt buiten de e-maildomeinen die %s aanmeldt: uw beheerder corrigeert het e-mailadres in de lijst of laat het domein goedkeuren.",
+ "signin.sso.invitation": "De uitnodiging is niet meer geldig: vraag uw beheerder om een nieuwe.",
+ "signin.sso.invitationemail": "Uw provider heeft u aangemeld met een ander e-mailadres dan dat van de uitnodiging: meld u daar aan met het adres waarnaar zij is gestuurd.",
+ "invite.ssorequired": "Dit bedrijf opent alleen na een aanmelding via zijn SSO, die het account van dit e-mailadres hier niet kan doen: vraag uw beheerder."
 }

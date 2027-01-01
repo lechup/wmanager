@@ -2161,11 +2161,11 @@
  "invite.invited": "Un invito attende fino al %s.",
  "invite.send": "Invita",
  "invite.again": "Invita di nuovo",
- "invite.help": "Un invito a %s, valido 7 giorni e una volta; accettato dall'account di quell'e-mail, vi lega il dipendente al posto di un account legato prima. Senza account di quell'e-mail, in un'azienda senza SSO proprio, la sua pagina ne crea uno che accede con una sola passkey.",
+ "invite.help": "Un invito a %s, valido 7 giorni e una volta; accettato dall'account di quell'e-mail, vi lega il dipendente al posto di un account legato prima. Senza account di quell'e-mail, in un'azienda senza SSO proprio, la sua pagina ne crea uno che accede con una sola passkey. In un'azienda con una propria connessione SSO, la sua pagina accede tramite essa, creando un account SSO.",
  "invite.needemail": "Un invito richiede l'e-mail del dipendente nell'elenco e un dipendente che non è uscito.",
  "invite.noemail": "Il dipendente non ha un'e-mail nell'elenco, o è uscito: nessun invito creato.",
  "invite.mail.subject": "%s: le tue statistiche d'uso",
- "invite.mail.body": "%s ti invita a vedere le tue statistiche d'uso sui suoi computer nel suo pannello:\n\n%s\n\nIl link vale una volta, fino al %s. Accedi con il tuo account di questa e-mail per accettarlo o, se qui non ne hai uno, crea la tua passkey dal link.",
+ "invite.mail.body": "%s ti invita a vedere le tue statistiche d'uso sui suoi computer nel suo pannello:\n\n%s\n\nIl link vale una volta, fino al %s. Aprilo per accettarlo: accedi con il tuo account di questa e-mail o, se qui non ne hai uno, la pagina crea il tuo (con una passkey o con l'accesso della tua azienda).",
  "signin.alonetitle": "Passkey di un dipendente",
  "signin.alonetext": "Un dipendente invitato a vedere le proprie statistiche, il cui account ha solo una passkey, accede con essa: senza e-mail né password.",
  "signin.alone": "Accedi con una passkey",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Hai perso la passkey? La sostituisce un nuovo invito di un'azienda che ti mostra già le tue statistiche.",
  "admin.removepasskeyonly.help": "I suoi legami spariscono in ogni azienda, il registro di ciascuna lo riporta, e la persona non può più accedere; un'azienda la invita di nuovo perché veda le sue statistiche.",
  "admin.removepasskeyonly.email": "Scrivi la sua e-mail",
- "error.removeemail": "L'e-mail scritta non è quella dell'account."
+ "error.removeemail": "L'e-mail scritta non è quella dell'account.",
+ "invite.ssotitle": "L'accesso della tua azienda",
+ "invite.ssotext": "Accedi con l'accesso della tua azienda, %s, come %s: il pannello crea allora il tuo account e accetti l'invito.",
+ "invite.sso": "Accedi con %s",
+ "invite.ssodomainof": "%s è fuori dai domini e-mail che %s fa accedere: il tuo amministratore corregge l'e-mail nell'elenco o fa approvare il suo dominio.",
+ "signin.sso.invitation": "L'invito non è più valido: chiedine uno nuovo al tuo amministratore.",
+ "signin.sso.invitationemail": "Il tuo provider ti ha fatto accedere con un'e-mail diversa da quella dell'invito: accedi lì con l'e-mail a cui è stato inviato.",
+ "invite.ssorequired": "Questa azienda si apre solo a un accesso tramite il suo SSO, che l'account di questa e-mail qui non può fare: chiedi al tuo amministratore."
 }

@@ -80,10 +80,10 @@ func samlSP(ctx context.Context, s *store.Store, c *conn, base string, now time.
 	return sp, d, nil
 }
 
-// startSAML starts a sign-in (or a link by linkAccount) through a SAML connection: its request signed, to the
+// startSAML starts a sign-in (or a link, or an invitation's: k) through a SAML connection: its request signed, to the
 // provider's single sign-on service by the HTTP-Redirect binding, the state its RelayState; ForceAuthn when fresh.
 // redirect is OIDC's redirect URI, the panel's public address and CallbackPath.
-func startSAML(ctx context.Context, s *store.Store, c *conn, redirect string, fresh bool, linkAccount string, now time.Time) (Started, error) {
+func startSAML(ctx context.Context, s *store.Store, c *conn, redirect string, fresh bool, k kept, now time.Time) (Started, error) {
 	base, ok := strings.CutSuffix(redirect, CallbackPath)
 	if !ok {
 		return Started{}, errors.New("sso: the redirect URI isn't the panel's callback")
@@ -101,7 +101,7 @@ func startSAML(ctx context.Context, s *store.Store, c *conn, redirect string, fr
 		return Started{}, err
 	}
 	state := random()
-	if err := saveFlow(ctx, s, state, c, req.ID, "", fresh, linkAccount, now); err != nil {
+	if err := saveFlow(ctx, s, state, c, req.ID, "", fresh, k, now); err != nil {
 		return Started{}, err
 	}
 	u, err := req.Redirect(state, sp)

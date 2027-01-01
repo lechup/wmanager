@@ -240,6 +240,17 @@ func TestLink(t *testing.T) {
 	if _, err := signIn(t, e, p, "pia@acme.example", "", map[string]any{"sub": "s-pia", "email": "pia@acme.example", "groups": []string{"wm-admins"}}, now); !errors.Is(err, sso.ErrAccountExists) {
 		t.Fatalf("a sign-in of a passkey alone's e-mail: %v", err)
 	}
+	// Its refusal in the company's log (every member's) without its e-mail; the server's has it
+	var inCompany, inServer int
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"non_member":true%'),
+		                                count(*) FILTER (WHERE chain = 'server')
+		                           FROM audit_log WHERE convert_from(entry, 'UTF8') LIKE '%"sso.refused"%' AND convert_from(entry, 'UTF8') LIKE '%pia@acme.example%'
+		                              OR chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"sso.refused"%' AND convert_from(entry, 'UTF8') LIKE '%"non_member":true%'`,
+			"company:"+e.acme).Scan(&inCompany, &inServer)
+	}); err != nil || inCompany != 1 || inServer != 1 {
+		t.Fatalf("the refusal's entries: %d %d %v", inCompany, inServer, err)
+	}
 	e.exec(`DELETE FROM accounts WHERE id = $1`, pia)
 	// An account of SSO's of this connection: a consent lets another of the provider's accounts take it (samlsignin_test)
 	if _, err := sso.Allow(ctx, e.s, e.owner, dora, now); err != nil {

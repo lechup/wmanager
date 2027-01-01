@@ -2161,11 +2161,11 @@
  "invite.invited": "Eine Einladung wartet bis %s.",
  "invite.send": "Einladen",
  "invite.again": "Erneut einladen",
- "invite.help": "Eine Einladung an %s, 7 Tage und einmal gültig; vom Konto dieser E-Mail angenommen, bindet sie den Mitarbeiter daran anstelle eines zuvor gebundenen Kontos. Hat die E-Mail kein Konto und die Firma kein eigenes SSO, erstellt ihre Seite eines, das sich nur mit einem Passkey anmeldet.",
+ "invite.help": "Eine Einladung an %s, 7 Tage und einmal gültig; vom Konto dieser E-Mail angenommen, bindet sie den Mitarbeiter daran anstelle eines zuvor gebundenen Kontos. Hat die E-Mail kein Konto und die Firma kein eigenes SSO, erstellt ihre Seite eines, das sich nur mit einem Passkey anmeldet. In einer Firma mit eigener SSO-Verbindung meldet ihre Seite über diese an und erstellt ein SSO-Konto.",
  "invite.needemail": "Eine Einladung braucht die E-Mail des Mitarbeiters in der Liste und einen Mitarbeiter, der nicht ausgetreten ist.",
  "invite.noemail": "Der Mitarbeiter hat keine E-Mail in der Liste oder ist ausgetreten: keine Einladung erstellt.",
  "invite.mail.subject": "%s: Ihre Nutzungsstatistik",
- "invite.mail.body": "%s lädt Sie ein, Ihre eigene Nutzungsstatistik auf seinen Computern in seinem Panel zu sehen:\n\n%s\n\nDer Link gilt einmal, bis %s. Melden Sie sich mit Ihrem Konto dieser E-Mail an, um sie anzunehmen, oder erstellen Sie ohne Konto hier Ihren Passkey unter dem Link.",
+ "invite.mail.body": "%s lädt Sie ein, Ihre eigene Nutzungsstatistik auf seinen Computern in seinem Panel zu sehen:\n\n%s\n\nDer Link gilt einmal, bis %s. Öffnen Sie ihn, um sie anzunehmen: Melden Sie sich mit Ihrem Konto dieser E-Mail an, oder ohne Konto hier erstellt die Seite Ihres (per Passkey oder über die Anmeldung Ihrer Firma).",
  "signin.alonetitle": "Passkey eines Mitarbeiters",
  "signin.alonetext": "Ein Mitarbeiter, der zu seinen eigenen Statistiken eingeladen wurde und dessen Konto nur einen Passkey hat, meldet sich damit an: ohne E-Mail und ohne Passwort.",
  "signin.alone": "Mit einem Passkey anmelden",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Passkey verloren? Eine neue Einladung einer Firma, die Ihnen Ihre Statistiken bereits zeigt, ersetzt ihn.",
  "admin.removepasskeyonly.help": "Seine Bindungen entfallen in jeder Firma, jedes Firmenprotokoll vermerkt es, und die Person kann sich nicht mehr anmelden; eine Firma lädt sie erneut ein, damit sie ihre Statistiken sieht.",
  "admin.removepasskeyonly.email": "Geben Sie seine E-Mail ein",
- "error.removeemail": "Die eingegebene E-Mail ist nicht die des Kontos."
+ "error.removeemail": "Die eingegebene E-Mail ist nicht die des Kontos.",
+ "invite.ssotitle": "Die Anmeldung Ihrer Firma",
+ "invite.ssotext": "Melden Sie sich über die Anmeldung Ihrer Firma, %s, als %s an: Das Panel erstellt dann Ihr Konto, und Sie nehmen die Einladung an.",
+ "invite.sso": "Mit %s anmelden",
+ "invite.ssodomainof": "%s liegt außerhalb der E-Mail-Domains, die %s anmeldet: Ihr Administrator korrigiert die E-Mail in der Liste oder lässt ihre Domain freigeben.",
+ "signin.sso.invitation": "Die Einladung ist nicht mehr gültig: Bitten Sie Ihren Administrator um eine neue.",
+ "signin.sso.invitationemail": "Ihr Anbieter hat Sie mit einer anderen E-Mail als der der Einladung angemeldet: Melden Sie sich dort mit der E-Mail an, an die sie gesendet wurde.",
+ "invite.ssorequired": "Diese Firma öffnet sich nur einer Anmeldung über ihr SSO, die das Konto dieser E-Mail hier nicht machen kann: Fragen Sie Ihren Administrator."
 }

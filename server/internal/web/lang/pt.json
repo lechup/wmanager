@@ -2161,11 +2161,11 @@
  "invite.invited": "Um convite aguarda até %s.",
  "invite.send": "Convidar",
  "invite.again": "Convidar novamente",
- "invite.help": "Um convite para %s, válido 7 dias e uma vez; aceite pela conta desse e-mail, liga-lhe o empregado em vez de uma conta ligada antes. Sem conta desse e-mail, numa empresa sem SSO próprio, a sua página cria uma que inicia sessão só com uma chave de acesso.",
+ "invite.help": "Um convite para %s, válido 7 dias e uma vez; aceite pela conta desse e-mail, liga-lhe o empregado em vez de uma conta ligada antes. Sem conta desse e-mail, numa empresa sem SSO próprio, a sua página cria uma que inicia sessão só com uma chave de acesso. Numa empresa com ligação SSO própria, a sua página inicia sessão por ela, criando uma conta de SSO.",
  "invite.needemail": "Um convite precisa do e-mail do empregado na lista e de um empregado que não saiu.",
  "invite.noemail": "O empregado não tem e-mail na lista, ou saiu: nenhum convite criado.",
  "invite.mail.subject": "%s: as suas estatísticas de utilização",
- "invite.mail.body": "%s convida-o a ver as suas próprias estatísticas de utilização nos computadores dela no seu painel:\n\n%s\n\nA ligação funciona uma vez, até %s. Inicie sessão com a sua conta deste e-mail para o aceitar ou, sem nenhuma aqui, crie a sua chave de acesso na ligação.",
+ "invite.mail.body": "%s convida-o a ver as suas próprias estatísticas de utilização nos computadores dela no seu painel:\n\n%s\n\nA ligação funciona uma vez, até %s. Abra-a para o aceitar: inicie sessão com a sua conta deste e-mail ou, sem nenhuma aqui, a página cria a sua (com uma chave de acesso ou pelo início de sessão da sua empresa).",
  "signin.alonetitle": "Chave de acesso de um funcionário",
  "signin.alonetext": "Um funcionário convidado a ver as suas próprias estatísticas, cuja conta só tem uma chave de acesso, inicia sessão com ela: sem e-mail nem palavra-passe.",
  "signin.alone": "Iniciar sessão com uma chave de acesso",
@@ -2188,5 +2188,12 @@
  "invite.replaceelsewhere": "Perdeu a chave de acesso? Substitui-a um novo convite de uma empresa que já lhe mostra as suas estatísticas.",
  "admin.removepasskeyonly.help": "As suas ligações desaparecem em todas as empresas, o registo de cada uma indica-o, e a pessoa deixa de poder iniciar sessão; uma empresa convida-a de novo para ver as suas estatísticas.",
  "admin.removepasskeyonly.email": "Escreva o seu e-mail",
- "error.removeemail": "O e-mail escrito não é o da conta."
+ "error.removeemail": "O e-mail escrito não é o da conta.",
+ "invite.ssotitle": "O início de sessão da sua empresa",
+ "invite.ssotext": "Inicie sessão pelo início de sessão da sua empresa, %s, como %s: o painel cria então a sua conta e depois você aceita o convite.",
+ "invite.sso": "Iniciar sessão com %s",
+ "invite.ssodomainof": "%s está fora dos domínios de e-mail que %s admite: o seu administrador corrige o e-mail na lista ou faz aprovar o seu domínio.",
+ "signin.sso.invitation": "O convite já não é válido: peça um novo ao seu administrador.",
+ "signin.sso.invitationemail": "O seu fornecedor iniciou a sua sessão com outro e-mail que não o do convite: inicie lá sessão com o e-mail para o qual foi enviado.",
+ "invite.ssorequired": "Esta empresa só se abre a um início de sessão pelo seu SSO, que a conta deste e-mail não pode fazer aqui: pergunte ao seu administrador."
 }
