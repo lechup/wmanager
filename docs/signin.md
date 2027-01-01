@@ -305,9 +305,12 @@ fingerprint, the phone's lock); a security key answering with the touch alone is
 - left with no binding (the employee left or removed, their company deleted, or the employee bound to another
   account), is removed by the server within the hour, with `account.remove` in the server's log (its retention's
   hourly run: each account locked, then judged, so a binding made meanwhile keeps it);
-- is removed by the owner of the server at any time ("Remove the employee's account" on the owner's page; decided
-  2027-01-01: an e-mail a company's administrator took for one, with a link shown and none sent, is freed for an
-  account of its own): its bindings go, each company's log saying `employee.unbind`, the server's `account.remove`.
+- is removed by the owner of the server at any time ("Remove the employee's account" on the owner's page, its e-mail
+  typed; decided 2027-01-01: an e-mail a company's administrator took for one, with a link shown and none sent, is
+  freed for an account of its own): its bindings go, each company's log saying `employee.unbind`, the server's
+  `account.remove`;
+- bound in no company and invited again before the server removes it, is taken for none: the invitation's page makes
+  a new account, the old one removed when its passkey is begun (`account.remove`).
 
 The invitation's page says which passkey it makes, and its request says so too: a page shown for a new account once
 the e-mail has one (another company's invitation used first), or shown for the e-mail's account once that account is
@@ -325,7 +328,7 @@ sequenceDiagram
   participant A as auth
   participant DB as PostgreSQL
   B->>W: GET /invite/{token} (signed out)
-  W->>DB: the invitation good, the e-mail's account: none, or one of a passkey alone bound in the company,<br/>the company with no SSO of its own
+  W->>DB: the invitation good, the e-mail's account: none, or one of a passkey alone bound in the company (or in none),<br/>the company with no SSO of its own
   W-->>B: "Make the passkey" (or "a new passkey", replacing)
   B->>W: POST /invite/{token}/passkey/begin?for=new (or replace)
   W->>R: BeginPasskeyInvitation

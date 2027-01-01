@@ -398,13 +398,17 @@ func TestEmployeePasskey(t *testing.T) {
 	if !strings.Contains(owner.last, `action="/admin/account/remove"`) {
 		t.Fatalf("no removal on the owner's page: %.8000s", owner.last)
 	}
-	if code, _ := member.post("/admin/account/remove", url.Values{"account": {evaAcc}}); code != http.StatusNotFound {
+	if code, _ := member.post("/admin/account/remove", url.Values{"account": {evaAcc}, "email": {"ewa@example.com"}}); code != http.StatusNotFound {
 		t.Fatalf("removed by a member: %d", code)
 	}
-	if code, _ := owner.post("/admin/account/remove", url.Values{"account": {str(`SELECT id::text FROM accounts WHERE email = 'member@example.com'`)}}); code != http.StatusBadRequest {
+	if code, _ := owner.post("/admin/account/remove", url.Values{"account": {str(`SELECT id::text FROM accounts WHERE email = 'member@example.com'`)}, "email": {"member@example.com"}}); code != http.StatusBadRequest {
 		t.Fatalf("a member's account removed so: %d", code)
 	}
-	if code, _ := owner.post("/admin/account/remove", url.Values{"account": {evaAcc}}); code != http.StatusOK || count(`SELECT 1 FROM accounts WHERE id = $1`, evaAcc) != "0" ||
+	if code, _ := owner.post("/admin/account/remove", url.Values{"account": {evaAcc}, "email": {"anna@example.com"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "The e-mail typed isn") || count(`SELECT 1 FROM accounts WHERE id = $1`, evaAcc) != "1" {
+		t.Fatalf("removed, another e-mail typed: %d", code)
+	}
+	if code, _ := owner.post("/admin/account/remove", url.Values{"account": {evaAcc}, "email": {"ewa@example.com"}}); code != http.StatusOK || count(`SELECT 1 FROM accounts WHERE id = $1`, evaAcc) != "0" ||
 		logged("company:"+acme, "employee.unbind", "removed by the server's owner") != "1" || logged("server", "account.remove", `"why":"by the owner"`) != "1" {
 		t.Fatalf("removed by the owner: %d", code)
 	}
@@ -462,5 +466,35 @@ func TestEmployeePasskey(t *testing.T) {
 	}
 	if code, _ := try(pk3); code != http.StatusBadRequest {
 		t.Fatalf("a left employee's passkey: %d", code)
+	}
+
+	// An account bound nowhere (her employee left), invited again before the server removes it: taken for none, its
+	// page makes a new account, the old one removed when the passkey is begun, in the server's log (the review's)
+	e.clock.add(time.Minute)
+	iza := employee(acme, "Iza", "iza@example.com")
+	link = invite(acme, iza)
+	first := e.browser()
+	_, opts = first.postJSON(link+"/passkey/begin?for=new", "", nil)
+	answer, _ = newKey().Register(opts)
+	if code, _ := first.postJSON(link+"/passkey/finish?name=Iza", "", answer); code != http.StatusOK {
+		t.Fatalf("Iza's account: %d", code)
+	}
+	izaOld := str(`SELECT id::text FROM accounts WHERE email = 'iza@example.com'`)
+	must(`UPDATE employees SET left_on = current_date WHERE id = $1`, iza)
+	iza2 := employee(acme, "Iza", "iza@example.com")
+	link = invite(acme, iza2)
+	page := e.browser()
+	if page.get(link); strings.Contains(page.last, "Lost your passkey?") || strings.Contains(page.last, "Sign in as iza@example.com") ||
+		!strings.Contains(page.last, `data-begin="`+link+`/passkey/begin?for=new"`) {
+		t.Fatalf("the page for an account bound nowhere: %.4000s", page.last)
+	}
+	_, opts = page.postJSON(link+"/passkey/begin?for=new", "", nil)
+	if count(`SELECT 1 FROM accounts WHERE id = $1`, izaOld) != "0" || logged("server", "account.remove", izaOld) != "1" {
+		t.Fatal("the account bound nowhere, the passkey begun")
+	}
+	answer, _ = newKey().Register(opts)
+	if code, body := page.postJSON(link+"/passkey/finish?name=Iza", "", answer); code != http.StatusOK ||
+		count(`SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id AND a.passkey_only WHERE a.email = 'iza@example.com' AND b.employee_id = $1`, iza2) != "1" {
+		t.Fatalf("her new account: %d %s", code, body)
 	}
 }

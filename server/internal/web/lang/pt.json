@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "chave de um funcionário",
  "error.passkeyonly": "A conta de um funcionário só com chave de acesso nunca é membro de uma empresa.",
  "admin.removepasskeyonly": "Remover a conta do funcionário",
- "invite.replaceelsewhere": "Perdeu a chave de acesso? Substitui-a um novo convite de uma empresa que já lhe mostra as suas estatísticas."
+ "invite.replaceelsewhere": "Perdeu a chave de acesso? Substitui-a um novo convite de uma empresa que já lhe mostra as suas estatísticas.",
+ "admin.removepasskeyonly.help": "As suas ligações desaparecem em todas as empresas, o registo de cada uma indica-o, e a pessoa deixa de poder iniciar sessão; uma empresa convida-a de novo para ver as suas estatísticas.",
+ "admin.removepasskeyonly.email": "Escreva o seu e-mail",
+ "error.removeemail": "O e-mail escrito não é o da conta."
 }

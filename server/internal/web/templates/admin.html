@@ -61,9 +61,12 @@
       {{if .Pending}}<form method="post" action="/admin/link" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
       <button type="submit">{{t "admin.newlink"}}</button></form>{{end}}
-      {{if .PasskeyOnly}}<form method="post" action="/admin/account/remove" class="inline">
+      {{if .PasskeyOnly}}<details><summary>{{t "admin.removepasskeyonly"}}</summary>
+      <p class="muted">{{t "admin.removepasskeyonly.help"}}</p>
+      <form method="post" action="/admin/account/remove" class="row">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
-      <button type="submit">{{t "admin.removepasskeyonly"}}</button></form>{{end}}</td>
+      <label>{{t "admin.removepasskeyonly.email"}} <input name="email" required autocomplete="off"></label>
+      <button type="submit">{{t "admin.removepasskeyonly"}}</button></form></details>{{end}}</td>
   </tr>{{end}}</tbody>
 </table>
 <form method="post" action="/admin/invite" class="row">

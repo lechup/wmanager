@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "klucz pracownika",
  "error.passkeyonly": "Konto pracownika z samym kluczem dostępu nigdy nie jest członkiem firmy.",
  "admin.removepasskeyonly": "Usuń konto pracownika",
- "invite.replaceelsewhere": "Zgubiony klucz? Zastąpi go nowe zaproszenie od firmy, która już pokazuje ci twoje statystyki."
+ "invite.replaceelsewhere": "Zgubiony klucz? Zastąpi go nowe zaproszenie od firmy, która już pokazuje ci twoje statystyki.",
+ "admin.removepasskeyonly.help": "Znikają jego powiązania we wszystkich firmach, każda firma ma o tym wpis w dzienniku, a osoba nie może się już zalogować; aby znów widziała swoje statystyki, firma musi ją ponownie zaprosić.",
+ "admin.removepasskeyonly.email": "Wpisz jego e-mail",
+ "error.removeemail": "Wpisany e-mail nie jest adresem tego konta."
 }

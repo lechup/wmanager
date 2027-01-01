@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "clé d'un employé",
  "error.passkeyonly": "Le compte d'un employé avec une clé d'accès seule n'est jamais membre d'une entreprise.",
  "admin.removepasskeyonly": "Supprimer le compte de l'employé",
- "invite.replaceelsewhere": "Clé d'accès perdue ? Une nouvelle invitation d'une entreprise qui vous montre déjà vos statistiques la remplace."
+ "invite.replaceelsewhere": "Clé d'accès perdue ? Une nouvelle invitation d'une entreprise qui vous montre déjà vos statistiques la remplace.",
+ "admin.removepasskeyonly.help": "Ses liaisons disparaissent dans chaque entreprise, le journal de chacune le note, et la personne ne peut plus se connecter ; une entreprise l'invite à nouveau pour qu'elle voie ses statistiques.",
+ "admin.removepasskeyonly.email": "Saisissez son adresse e-mail",
+ "error.removeemail": "L'adresse saisie n'est pas celle du compte."
 }

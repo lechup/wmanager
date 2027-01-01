@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "klíč zaměstnance",
  "error.passkeyonly": "Účet zaměstnance jen s přístupovým klíčem nikdy není členem firmy.",
  "admin.removepasskeyonly": "Odebrat účet zaměstnance",
- "invite.replaceelsewhere": "Ztratili jste klíč? Nahradí ho nová pozvánka od firmy, která vám už ukazuje vaše statistiky."
+ "invite.replaceelsewhere": "Ztratili jste klíč? Nahradí ho nová pozvánka od firmy, která vám už ukazuje vaše statistiky.",
+ "admin.removepasskeyonly.help": "Jeho vazby zmizí ve všech firmách, protokol každé firmy to zaznamená a osoba se už nepřihlásí; aby viděla své statistiky, firma ji musí pozvat znovu.",
+ "admin.removepasskeyonly.email": "Napište jeho e-mail",
+ "error.removeemail": "Napsaný e-mail není e-mailem účtu."
 }

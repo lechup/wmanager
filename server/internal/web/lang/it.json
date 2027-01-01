@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "passkey di un dipendente",
  "error.passkeyonly": "L'account di un dipendente con solo una passkey non è mai membro di un'azienda.",
  "admin.removepasskeyonly": "Rimuovi l'account del dipendente",
- "invite.replaceelsewhere": "Hai perso la passkey? La sostituisce un nuovo invito di un'azienda che ti mostra già le tue statistiche."
+ "invite.replaceelsewhere": "Hai perso la passkey? La sostituisce un nuovo invito di un'azienda che ti mostra già le tue statistiche.",
+ "admin.removepasskeyonly.help": "I suoi legami spariscono in ogni azienda, il registro di ciascuna lo riporta, e la persona non può più accedere; un'azienda la invita di nuovo perché veda le sue statistiche.",
+ "admin.removepasskeyonly.email": "Scrivi la sua e-mail",
+ "error.removeemail": "L'e-mail scritta non è quella dell'account."
 }

@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "passkey van een medewerker",
  "error.passkeyonly": "Het account van een medewerker met alleen een passkey is nooit lid van een bedrijf.",
  "admin.removepasskeyonly": "Account van de medewerker verwijderen",
- "invite.replaceelsewhere": "Passkey kwijt? Een nieuwe uitnodiging van een bedrijf dat u uw statistieken al toont, vervangt hem."
+ "invite.replaceelsewhere": "Passkey kwijt? Een nieuwe uitnodiging van een bedrijf dat u uw statistieken al toont, vervangt hem.",
+ "admin.removepasskeyonly.help": "Zijn koppelingen verdwijnen in elk bedrijf, het logboek van elk bedrijf vermeldt het, en de persoon kan zich niet meer aanmelden; een bedrijf nodigt hem opnieuw uit om zijn statistieken te zien.",
+ "admin.removepasskeyonly.email": "Typ zijn e-mailadres",
+ "error.removeemail": "Het getypte e-mailadres is niet dat van het account."
 }

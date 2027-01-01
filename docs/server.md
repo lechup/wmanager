@@ -850,7 +850,7 @@ sequenceDiagram
   E->>W: GET /invite/{token}
   alt signed out, an account of a password
     W->>E: sign in as that e-mail (the home page leads back)
-  else signed out, no account or one of a passkey alone, no SSO connection of the company's
+  else signed out, no account, one of a passkey alone bound in the company or in none, no SSO connection of the company's
     E->>W: the passkey made at the page (signin.md, An employee's passkey alone)
     W->>D: one transaction: the account made, or its passkeys replaced, bound, entry employee.bind
     W->>E: signed in, their own page

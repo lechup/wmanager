@@ -66,16 +66,10 @@ func RemoveUnbound(ctx context.Context, s *store.Store) (int, error) {
 			} else if err != nil {
 				return err
 			}
-			var bound bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employee_accounts WHERE account_id = $1)`, id).Scan(&bound); err != nil || bound {
-				return err
+			removed, err := removeIfUnbound(ctx, tx, id, email)
+			if removed {
+				n++
 			}
-			if _, err := tx.Exec(ctx, `DELETE FROM accounts WHERE id = $1`, id); err != nil {
-				return err
-			}
-			n++
-			_, err := audit.Append(ctx, tx, audit.ServerChain, "", "system", "account.remove",
-				map[string]any{"account": id, "email": email, "passkey_only": true, "why": "no employee bound"})
 			return err
 		})
 		if err != nil {
@@ -85,8 +79,23 @@ func RemoveUnbound(ctx context.Context, s *store.Store) (int, error) {
 	return n, nil
 }
 
+// removeIfUnbound removes an account of a passkey alone, locked by the caller, when it is bound in no company (judged
+// by a statement of its own, so a binding committed before the lock keeps it), in the server's audit log.
+func removeIfUnbound(ctx context.Context, tx pgx.Tx, id, email string) (bool, error) {
+	var bound bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employee_accounts WHERE account_id = $1)`, id).Scan(&bound); err != nil || bound {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM accounts WHERE id = $1`, id); err != nil {
+		return false, err
+	}
+	_, err := audit.Append(ctx, tx, audit.ServerChain, "", "system", "account.remove",
+		map[string]any{"account": id, "email": email, "passkey_only": true, "why": "no employee bound"})
+	return err == nil, err
+}
+
 // passkeyAccount is the account of a passkey alone an invitation's passkey is for: its id ("" to make one), as the
-// invitation stands now, locked.
+// invitation stands now, locked. One bound in no company is removed here, a new one made in its place.
 func passkeyAccount(ctx context.Context, tx pgx.Tx, i Invitation) (string, error) {
 	if i.SSO {
 		return "", ErrSSOCompany
@@ -108,10 +117,13 @@ func passkeyAccount(ctx context.Context, tx pgx.Tx, i Invitation) (string, error
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employee_accounts WHERE account_id = $1 AND company_id = $2)`, id, i.CompanyID).Scan(&bound); err != nil {
 		return "", err
 	}
-	if !bound {
-		return "", ErrNotBound
+	if bound {
+		return id, nil
 	}
-	return id, nil
+	if removed, err := removeIfUnbound(ctx, tx, id, i.Email); err != nil || removed {
+		return "", err
+	}
+	return "", ErrNotBound
 }
 
 // BeginPasskeyInvitation starts making the passkey alone at an invitation's page, the page shown for a new account

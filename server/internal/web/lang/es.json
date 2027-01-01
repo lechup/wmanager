@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "llave de un empleado",
  "error.passkeyonly": "La cuenta de un empleado con solo una llave de acceso nunca es miembro de una empresa.",
  "admin.removepasskeyonly": "Eliminar la cuenta del empleado",
- "invite.replaceelsewhere": "¿Ha perdido su llave de acceso? La sustituye una nueva invitación de una empresa que ya le muestra sus estadísticas."
+ "invite.replaceelsewhere": "¿Ha perdido su llave de acceso? La sustituye una nueva invitación de una empresa que ya le muestra sus estadísticas.",
+ "admin.removepasskeyonly.help": "Sus vínculos desaparecen en todas las empresas, el registro de cada una lo indica, y la persona ya no puede iniciar sesión; una empresa la invita de nuevo para que vea sus estadísticas.",
+ "admin.removepasskeyonly.email": "Escriba su correo",
+ "error.removeemail": "El correo escrito no es el de la cuenta."
 }

@@ -62,15 +62,18 @@ func TestOnlyTheOwnerMakesAccountsAndCompanies(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.RemovePasskeyOnly(ctx, s, accounts.Actor{AccountID: admin}, alone); !errors.Is(err, accounts.ErrNotOwner) {
+	if err := accounts.RemovePasskeyOnly(ctx, s, accounts.Actor{AccountID: admin}, alone, "alone@example.com"); !errors.Is(err, accounts.ErrNotOwner) {
 		t.Fatalf("removed by one that isn't the owner: %v", err)
 	}
 	for _, id := range []string{admin, "x"} {
-		if err := accounts.RemovePasskeyOnly(ctx, s, by, id); !errors.Is(err, accounts.ErrNoAccount) {
+		if err := accounts.RemovePasskeyOnly(ctx, s, by, id, "admin@example.com"); !errors.Is(err, accounts.ErrNoAccount) {
 			t.Fatalf("%s removed so: %v", id, err)
 		}
 	}
-	if err := accounts.RemovePasskeyOnly(ctx, s, by, alone); err != nil {
+	if err := accounts.RemovePasskeyOnly(ctx, s, by, alone, "other@example.com"); !errors.Is(err, accounts.ErrRemoveEmail) {
+		t.Fatalf("another e-mail typed: %v", err)
+	}
+	if err := accounts.RemovePasskeyOnly(ctx, s, by, alone, " Alone@Example.com "); err != nil {
 		t.Fatal(err)
 	}
 	// Each change is in the audit log: the server's chain and the company's.

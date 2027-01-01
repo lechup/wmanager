@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "Passkey eines Mitarbeiters",
  "error.passkeyonly": "Das Konto eines Mitarbeiters nur mit Passkey ist nie Mitglied einer Firma.",
  "admin.removepasskeyonly": "Konto des Mitarbeiters entfernen",
- "invite.replaceelsewhere": "Passkey verloren? Eine neue Einladung einer Firma, die Ihnen Ihre Statistiken bereits zeigt, ersetzt ihn."
+ "invite.replaceelsewhere": "Passkey verloren? Eine neue Einladung einer Firma, die Ihnen Ihre Statistiken bereits zeigt, ersetzt ihn.",
+ "admin.removepasskeyonly.help": "Seine Bindungen entfallen in jeder Firma, jedes Firmenprotokoll vermerkt es, und die Person kann sich nicht mehr anmelden; eine Firma lädt sie erneut ein, damit sie ihre Statistiken sieht.",
+ "admin.removepasskeyonly.email": "Geben Sie seine E-Mail ein",
+ "error.removeemail": "Die eingegebene E-Mail ist nicht die des Kontos."
 }

@@ -55,12 +55,19 @@ type Invitation struct {
 	// Bound says the e-mail's account is bound in the company already (to this employee or another): only then does
 	// the invitation's passkey replace an account's of a passkey alone (decided 2027-01-01)
 	Bound bool
+	// Unbound says the e-mail's account is one of a passkey alone bound in no company: opening nothing, it is taken
+	// for none, removed when the invitation's passkey is begun (as the server removes it within the hour)
+	Unbound bool
 }
+
+// Replaces says the invitation's passkey replaces the passkeys of the e-mail's account (one of a passkey alone bound
+// in the company), else it makes a new account.
+func (i Invitation) Replaces() bool { return i.Account == "passkey" && i.Bound }
 
 // Passkey says the invitation's page makes a passkey alone: a new account's, or one replacing the passkeys of an
 // account of a passkey alone bound in the company (v1.5, part 44d-2).
 func (i Invitation) Passkey() bool {
-	return !i.SSO && (i.Account == "" || (i.Account == "passkey" && i.Bound))
+	return !i.SSO && (i.Account == "" || (i.Account == "passkey" && (i.Bound || i.Unbound)))
 }
 
 // Access is how an employee's own statistics stand, for their page: the account bound (its e-mail) and since when,
@@ -128,18 +135,21 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 	             coalesce((SELECT CASE WHEN a.disabled THEN 'disabled' WHEN a.passkey_only THEN 'passkey' ELSE 'panel' END
 	                       FROM accounts a WHERE a.email = i.email), ''),
 	             EXISTS (SELECT 1 FROM sso_connections s WHERE s.company_id = i.company_id),
-	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email AND b.company_id = i.company_id)
+	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email AND b.company_id = i.company_id),
+	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email)
 	      FROM employee_invitations i JOIN employees e ON e.id = i.employee_id AND e.company_id = i.company_id
 	        JOIN companies c ON c.id = i.company_id
 	      WHERE i.token_hash = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email AND e.left_on IS NULL AND c.closed_at IS NULL`
 	if lock {
 		q += ` FOR UPDATE OF i`
 	}
+	var anyBound bool
 	err := tx.QueryRow(ctx, q, invitationHash(token), now).Scan(&i.CompanyID, &i.Company, &i.EmployeeID, &i.Email, &i.Expires, &i.Name,
-		&i.Account, &i.SSO, &i.Bound)
+		&i.Account, &i.SSO, &i.Bound, &anyBound)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i, ErrNoInvitation
 	}
+	i.Unbound = i.Account == "passkey" && !anyBound
 	i.HasAccount = i.Account == "panel" || i.Account == "passkey"
 	return i, err
 }

@@ -396,9 +396,9 @@ func List(ctx context.Context, s *store.Store, by Actor) ([]AccountInfo, error) 
 
 // RemovePasskeyOnly removes an employee's account of a passkey alone, for the owner of the server (v1.5, part 44d-2,
 // decided 2027-01-01: an e-mail a company's administrator took for one, freed for an account of its own): its
-// bindings go, each company's log saying so (employee.unbind), and the server's (account.remove). ErrNoAccount for
-// an account that isn't one.
-func RemovePasskeyOnly(ctx context.Context, s *store.Store, by Actor, accountID string) error {
+// bindings go, each company's log saying so (employee.unbind), and the server's (account.remove). The owner types its
+// e-mail (ErrRemoveEmail when another). ErrNoAccount for an account that isn't one.
+func RemovePasskeyOnly(ctx context.Context, s *store.Store, by Actor, accountID, typed string) error {
 	if !isUUID(accountID) {
 		return ErrNoAccount
 	}
@@ -411,6 +411,9 @@ func RemovePasskeyOnly(ctx context.Context, s *store.Store, by Actor, accountID 
 			return ErrNoAccount
 		} else if err != nil {
 			return err
+		}
+		if !strings.EqualFold(strings.TrimSpace(typed), email) {
+			return ErrRemoveEmail
 		}
 		rows, err := tx.Query(ctx, `DELETE FROM employee_accounts WHERE account_id = $1 RETURNING company_id::text, employee_id::text`, accountID)
 		if err != nil {
@@ -480,6 +483,7 @@ var (
 	ErrClosed       = errors.New("accounts: the company is closed")
 	ErrCloseName    = errors.New("accounts: the name typed isn't the company's")
 	ErrNotYet       = errors.New("accounts: the company closes from its closing date planned on")
+	ErrRemoveEmail  = errors.New("accounts: the e-mail typed isn't the account's")
 )
 
 // AnnounceRemoval announces a company's removal, with the closing date planned, or changes the date of one announced:

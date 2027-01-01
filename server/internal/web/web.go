@@ -1496,6 +1496,8 @@ func accountsError(err error) (int, string) {
 		return http.StatusConflict, "error.closed"
 	case errors.Is(err, accounts.ErrCloseName):
 		return http.StatusBadRequest, "error.closename"
+	case errors.Is(err, accounts.ErrRemoveEmail):
+		return http.StatusBadRequest, "error.removeemail"
 	case errors.Is(err, accounts.ErrNotYet):
 		return http.StatusConflict, "error.closenotyet"
 	}
@@ -1585,7 +1587,7 @@ func (s *Server) newLink(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 
 // removePasskeyOnly is POST /admin/account/remove: an employee's account of a passkey alone removed by the owner.
 func (s *Server) removePasskeyOnly(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	err := accounts.RemovePasskeyOnly(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID}, r.PostFormValue("account"))
+	err := accounts.RemovePasskeyOnly(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID}, r.PostFormValue("account"), r.PostFormValue("email"))
 	s.afterAdmin(w, r, ses, err)
 }
 

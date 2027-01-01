@@ -2185,5 +2185,8 @@
  "admin.passkeyonly": "cheia unui angajat",
  "error.passkeyonly": "Contul unui angajat doar cu cheie de acces nu este niciodată membru al unei companii.",
  "admin.removepasskeyonly": "Elimină contul angajatului",
- "invite.replaceelsewhere": "Ați pierdut cheia de acces? O înlocuiește o nouă invitație de la o companie care vă arată deja statisticile."
+ "invite.replaceelsewhere": "Ați pierdut cheia de acces? O înlocuiește o nouă invitație de la o companie care vă arată deja statisticile.",
+ "admin.removepasskeyonly.help": "Legăturile lui dispar în fiecare companie, jurnalul fiecăreia notează asta, iar persoana nu se mai poate autentifica; o companie o invită din nou ca să-și vadă statisticile.",
+ "admin.removepasskeyonly.email": "Scrieți e-mailul lui",
+ "error.removeemail": "E-mailul scris nu este al contului."
 }

@@ -156,7 +156,7 @@ func TestRemoveClosed(t *testing.T) {
 	go func() { ran <- k.Run(ctx, time.Now()) }()
 	for i := 0; ; i++ {
 		var waiting int
-		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted`).Scan(&waiting); err != nil {
+		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting > 0 {
@@ -209,7 +209,8 @@ func TestRemoveClosed(t *testing.T) {
 	go func() { n, err := records.RemoveUnbound(ctx, f.s); unbound <- removed{n, err} }()
 	for i := 0; ; i++ {
 		var waiting int
-		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted`).Scan(&waiting); err != nil {
+		// a waiting lock of this database's, not another package's test's (a row's waits on a transaction id: no database)
+		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting > 0 {
