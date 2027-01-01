@@ -133,7 +133,7 @@ func TestEmployeeSSO(t *testing.T) {
 	if fresh.get(link); !strings.Contains(fresh.last, "is outside the e-mail domains IdP signs in") || strings.Contains(fresh.last, "/sso\"") {
 		t.Fatalf("outside the domains: %.4000s", fresh.last)
 	}
-	if code, body := fresh.post(link+"/sso", nil); code != http.StatusBadRequest || !strings.Contains(body, "doesn") {
+	if code, body := fresh.post(link+"/sso", nil); code != http.StatusBadRequest || strings.Count(body, "is outside the e-mail domains IdP signs in") != 1 {
 		t.Fatalf("outside the domains, begun: %d %.3000s", code, body)
 	}
 	// A domain asked for but not approved by the owner yet: outside them still
@@ -153,5 +153,41 @@ func TestEmployeeSSO(t *testing.T) {
 	}
 	if code, _ := fresh.post("/invite/"+strings.Repeat("A", 43)+"/sso", nil); code != http.StatusNotFound {
 		t.Fatalf("no invitation: %d", code)
+	}
+
+	// A company requiring SSO with no connection of its own (the owner's covering it): no passkey alone is made for
+	// its employees (it would never open it), nor an invitation taken by a sign-in that doesn't open it
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Beta"}})
+	beta := owner.idOf("Beta")
+	owner.post("/admin/member", url.Values{"company": {beta}, "account": {me}, "role": {"admin"}})
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE companies SET sso_required = true WHERE id = $1`, beta)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	inviteIn := func(company, emp string) string {
+		t.Helper()
+		owner.post("/c/"+company+"/employee/"+emp+"/invite", nil)
+		m := inviteRe.FindStringSubmatch(owner.last)
+		if m == nil {
+			t.Fatalf("no link: %.4000s", owner.last)
+		}
+		return "/invite/" + m[1]
+	}
+	link = inviteIn(beta, str(`INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'Nia', 'nia@example.com', now()) RETURNING id::text`, beta))
+	if fresh.get(link); !strings.Contains(fresh.last, "opens only to a sign-in through its SSO") || strings.Contains(fresh.last, "passkey.js") {
+		t.Fatalf("a company requiring SSO, no passkey alone: %.4000s", fresh.last)
+	}
+	if code, _ := fresh.postJSON(link+"/passkey/begin?for=new", "", nil); code != http.StatusConflict {
+		t.Fatalf("its passkey begun: %d", code)
+	}
+	pat := e.person(owner, "pat@example.com", acme, "person") // a password's and the panel's second factor
+	link = inviteIn(beta, str(`INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'Pat', 'pat@example.com', now()) RETURNING id::text`, beta))
+	pat.get(link)
+	if code, body := pat.post(link, nil); code != http.StatusConflict || !strings.Contains(body, "opens only to a sign-in through its SSO") ||
+		str(`SELECT count(*)::text FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = 'pat@example.com'`) != "0" {
+		t.Fatalf("taken by a password's sign-in: %d %.3000s", code, body)
 	}
 }

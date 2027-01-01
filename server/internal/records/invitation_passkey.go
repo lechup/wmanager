@@ -100,6 +100,9 @@ func passkeyAccount(ctx context.Context, tx pgx.Tx, i Invitation) (string, error
 	if i.SSO {
 		return "", ErrSSOCompany
 	}
+	if i.SSORequired { // a passkey alone opens no company requiring SSO
+		return "", ErrSSORequired
+	}
 	var id string
 	var alone, disabled bool
 	err := tx.QueryRow(ctx, `SELECT id::text, passkey_only, disabled FROM accounts WHERE email = $1 FOR UPDATE`, i.Email).Scan(&id, &alone, &disabled)

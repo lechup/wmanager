@@ -12,6 +12,7 @@
 <form method="post" action="/signout" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "nav.signout"}}</button></form>
 {{else if eq .Account "panel"}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
 {{else if eq .Account "disabled"}}<p class="error">{{t "invite.disabled" .Email}}</p>
+{{else if and .SSORequired (or (eq .Account "passkey") (and (not .SSO) (eq .Account "")))}}<p class="error">{{t "invite.ssorequired"}}</p>
 {{else if .Passkey}}{{if $.Data.CanPasskey}}
 {{if .Replaces}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
 <h2>{{t "invite.replacetitle"}}</h2>

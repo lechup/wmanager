@@ -2193,7 +2193,7 @@
  "invite.ssotext": "Melden Sie sich über die Anmeldung Ihrer Firma, %s, als %s an: Das Panel erstellt dann Ihr Konto, und Sie nehmen die Einladung an.",
  "invite.sso": "Mit %s anmelden",
  "invite.ssodomainof": "%s liegt außerhalb der E-Mail-Domains, die %s anmeldet: Ihr Administrator korrigiert die E-Mail in der Liste oder lässt ihre Domain freigeben.",
- "invite.ssodomain": "Das SSO Ihrer Firma meldet diese E-Mail nicht an: Ihr Administrator korrigiert die E-Mail in der Liste oder lässt ihre Domain freigeben.",
  "signin.sso.invitation": "Die Einladung ist nicht mehr gültig: Bitten Sie Ihren Administrator um eine neue.",
- "signin.sso.invitationemail": "Ihr Anbieter hat Sie mit einer anderen E-Mail als der der Einladung angemeldet: Melden Sie sich dort mit der E-Mail an, an die sie gesendet wurde."
+ "signin.sso.invitationemail": "Ihr Anbieter hat Sie mit einer anderen E-Mail als der der Einladung angemeldet: Melden Sie sich dort mit der E-Mail an, an die sie gesendet wurde.",
+ "invite.ssorequired": "Diese Firma öffnet sich nur einer Anmeldung über ihr SSO, die das Konto dieser E-Mail hier nicht machen kann: Fragen Sie Ihren Administrator."
 }

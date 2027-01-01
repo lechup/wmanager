@@ -531,13 +531,18 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 		// An invitation's sign-in (v1.5, part 44d-3): the invitation still good, of this connection's company (its own),
 		// the provider's e-mail its; then the account of SSO's is made though the groups give it no role, and kept while
 		// an employee is bound to it (it is accepted as any invitation is, signed in)
-		invited := false
+		// (Shared, the employee then the invitation, as an invitation taken or an employee removed lock them: the check
+		// holds until the account is made.) A sign-in through the company's own connection not started at the page, a
+		// good invitation of the provider's e-mail waiting, is an invitation's too: the account made at the page, not
+		// accepted yet (its TOTP not set up, its session gone, another device), signs in again to accept it
+		const good = `FROM employees e JOIN employee_invitations i ON i.employee_id = e.id AND i.company_id = e.company_id
+		                JOIN companies co ON co.id = i.company_id
+		              WHERE i.company_id::text = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email
+		                AND e.left_on IS NULL AND co.closed_at IS NULL`
+		invited := "" // the employee of the invitation the sign-in is for
 		if f.invitation != nil {
 			var inviteEmail string
-			err := tx.QueryRow(ctx, `SELECT i.email FROM employee_invitations i JOIN employees e ON e.id = i.employee_id AND e.company_id = i.company_id
-			                           JOIN companies co ON co.id = i.company_id
-			                         WHERE i.employee_id::text = $1 AND i.company_id::text = $2 AND i.expires_at > $3 AND lower(trim(e.email)) = i.email
-			                           AND e.left_on IS NULL AND co.closed_at IS NULL`, *f.invitation, c.company, now).Scan(&inviteEmail)
+			err := tx.QueryRow(ctx, `SELECT i.email `+good+` AND i.employee_id::text = $3 FOR SHARE OF e, i`, c.company, now, *f.invitation).Scan(&inviteEmail)
 			if errors.Is(err, pgx.ErrNoRows) {
 				refusal = ErrInvitation
 				return nil
@@ -545,10 +550,19 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				return err
 			}
 			if inviteEmail != email {
+				// In the server's log only: the company's is every member's, and names its employees by id alone
 				refusal = ErrInvitationEmail
-				return nil
+				_, err := audit.Append(ctx, tx, audit.ServerChain, "", "system", "sso.refused", map[string]any{"connection": c.name,
+					"connection_id": c.id, "subject": a.subject, "email": email, "invitation": *f.invitation, "why": ErrInvitationEmail.Error()})
+				return err
 			}
-			invited = true
+			invited = *f.invitation
+		} else if c.company != "" {
+			err := tx.QueryRow(ctx, `SELECT i.employee_id::text `+good+` AND i.email = $3 ORDER BY i.employee_id LIMIT 1 FOR SHARE OF e, i`,
+				c.company, now, email).Scan(&invited)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 		}
 		refused := func(why error, d map[string]any) error { // a refusal worth the company's notice, kept
 			refusal = why
@@ -625,7 +639,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 					return err
 				}
 			case errors.Is(err, pgx.ErrNoRows):
-				if len(give) == 0 && !invited {
+				if len(give) == 0 && invited == "" {
 					refusal = ErrNoRole
 					return nil
 				}
@@ -719,7 +733,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				return err
 			}
 		}
-		removed := left == 0 && !bound && !invited
+		removed := left == 0 && !bound && invited == ""
 		if removed && linked != "" { // not linked, then: the account stays as it was
 			return errLinkNoRole
 		}
@@ -756,8 +770,21 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 		}
 		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": a.subject, "email": email, "made": made,
 			"relinked": relinked, "linked": res.Linked, "removed": removed, "given": set, "taken": taken, "provider_mfa": res.Proven}
-		if invited {
-			d["invitation"] = *f.invitation // the employee's
+		if invited != "" {
+			d["invitation"] = invited // the employee's
+		}
+		// An employee's account (bound in the connection's company, or an invitation's, and no member there): its
+		// company's entry without its e-mail and subject (v1.5, part 44d: the company's log is every member's, and names
+		// the employees by id alone; the server's has them)
+		employeeOnly := false
+		if c.company != "" {
+			var member, boundHere bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM memberships WHERE account_id = $1 AND company_id::text = $2),
+			                                   EXISTS (SELECT 1 FROM employee_accounts WHERE account_id = $1 AND company_id::text = $2)`,
+				accountID, c.company).Scan(&member, &boundHere); err != nil {
+				return err
+			}
+			employeeOnly = !member && (boundHere || invited != "")
 		}
 		for k, v := range relinkDetail { // taken by another subject, by the owner's consent
 			d["relink_"+k] = v
@@ -780,8 +807,13 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			if closed {
 				cd["taken"] = true
 			}
-			if invited && company == c.company {
-				cd["invitation"] = *f.invitation
+			if employeeOnly && company == c.company {
+				for k := range cd {
+					if k == "email" || k == "subject" || strings.HasPrefix(k, "relink_") {
+						delete(cd, k)
+					}
+				}
+				cd["employee_account"] = true
 			}
 			for k, v := range relinkDetail {
 				cd["relink_"+k] = v

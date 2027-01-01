@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -37,6 +38,9 @@ var (
 	ErrOtherAccount = errors.New("records: the invitation is for another e-mail address")
 	// ErrBoundOther is an account bound to another employee of the company already.
 	ErrBoundOther = errors.New("records: the account is another employee's of the company")
+	// ErrSSORequired is an invitation of a company requiring SSO taken by a sign-in that doesn't open it (one not
+	// through its connection, a passkey alone's): the employee's page would never open (v1.5, part 44d-3)
+	ErrSSORequired = errors.New("records: the company requires a sign-in through its SSO, which this one isn't")
 )
 
 // Invitation is an invitation as its link's page shows it.
@@ -61,6 +65,9 @@ type Invitation struct {
 	// or its domain approved)
 	SSOName   string
 	SSODomain bool
+	// SSORequired says the company requires SSO: it opens to its employees' accounts only through a connection
+	// covering it, so no passkey alone is made for them, nor an invitation taken by a sign-in that doesn't open it
+	SSORequired bool
 	// Unbound says the e-mail's account is one of a passkey alone bound in no company: opening nothing, it is taken
 	// for none, removed when the invitation's passkey is begun (as the server removes it within the hour)
 	Unbound bool
@@ -73,7 +80,7 @@ func (i Invitation) Replaces() bool { return i.Account == "passkey" && i.Bound }
 // Passkey says the invitation's page makes a passkey alone: a new account's, or one replacing the passkeys of an
 // account of a passkey alone bound in the company (v1.5, part 44d-2).
 func (i Invitation) Passkey() bool {
-	return !i.SSO && (i.Account == "" || (i.Account == "passkey" && (i.Bound || i.Unbound)))
+	return !i.SSO && !i.SSORequired && (i.Account == "" || (i.Account == "passkey" && (i.Bound || i.Unbound)))
 }
 
 // Access is how an employee's own statistics stand, for their page: the account bound (its e-mail) and since when,
@@ -145,7 +152,8 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 	             EXISTS (SELECT 1 FROM employee_accounts b JOIN accounts a ON a.id = b.account_id WHERE a.email = i.email),
 	             coalesce((SELECT k.name FROM sso_connections k WHERE k.company_id = i.company_id), ''),
 	             EXISTS (SELECT 1 FROM sso_connections k JOIN sso_domains d ON d.connection_id = k.id
-	                     WHERE k.company_id = i.company_id AND d.domain = substring(i.email FROM '@([^@]*)$') AND d.approved_at IS NOT NULL)
+	                     WHERE k.company_id = i.company_id AND d.domain = substring(i.email FROM '@([^@]*)$') AND d.approved_at IS NOT NULL),
+	             c.sso_required
 	      FROM employee_invitations i JOIN employees e ON e.id = i.employee_id AND e.company_id = i.company_id
 	        JOIN companies c ON c.id = i.company_id
 	      WHERE i.token_hash = $1 AND i.expires_at > $2 AND lower(trim(e.email)) = i.email AND e.left_on IS NULL AND c.closed_at IS NULL`
@@ -154,7 +162,7 @@ func invitation(ctx context.Context, tx pgx.Tx, token string, now time.Time, loc
 	}
 	var anyBound bool
 	err := tx.QueryRow(ctx, q, invitationHash(token), now).Scan(&i.CompanyID, &i.Company, &i.EmployeeID, &i.Email, &i.Expires, &i.Name,
-		&i.Account, &i.SSO, &i.Bound, &anyBound, &i.SSOName, &i.SSODomain)
+		&i.Account, &i.SSO, &i.Bound, &anyBound, &i.SSOName, &i.SSODomain, &i.SSORequired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i, ErrNoInvitation
 	}
@@ -184,10 +192,12 @@ func InvitationOf(ctx context.Context, s *store.Store, token string, now time.Ti
 	return i, err
 }
 
-// TakeInvitation binds the invitation's employee to the account signed in, of the e-mail it went to, in place of
-// an account bound to them before, and uses the invitation up: the company's id. The company's audit log's
-// employee.bind names the employee, the account and the one it replaced.
-func TakeInvitation(ctx context.Context, s *store.Store, token, accountID string, now time.Time) (Invitation, error) {
+// TakeInvitation binds the invitation's employee to the account signed in (o, its sign-in), of the e-mail it went
+// to, in place of an account bound to them before, and uses the invitation up: the company's id. The company's audit
+// log's employee.bind names the employee, the account and the one it replaced. ErrSSORequired when the sign-in, the
+// account bound, wouldn't open the company (one requiring SSO): nothing changed.
+func TakeInvitation(ctx context.Context, s *store.Store, token string, o auth.Opener, now time.Time) (Invitation, error) {
+	accountID := o.AccountID
 	var i Invitation
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var err error
@@ -233,8 +243,17 @@ func TakeInvitation(ctx context.Context, s *store.Store, token, accountID string
 		if replaced != "" {
 			d["replaced"] = replaced
 		}
-		_, err = audit.Append(ctx, tx, audit.CompanyChain(i.CompanyID), i.CompanyID, "account:"+accountID, "employee.bind", d)
-		return err
+		if _, err := audit.Append(ctx, tx, audit.CompanyChain(i.CompanyID), i.CompanyID, "account:"+accountID, "employee.bind", d); err != nil {
+			return err
+		}
+		// Bound, the sign-in opens the company (one requiring SSO: through a connection covering it), else nothing is
+		// (v1.5, part 44d-3): an employee's page that would never open isn't made
+		if ok, _, err := auth.OpensTx(ctx, tx, o, i.CompanyID); err != nil {
+			return err
+		} else if !ok {
+			return ErrSSORequired
+		}
+		return nil
 	})
 	return i, err
 }

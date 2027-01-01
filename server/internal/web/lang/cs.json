@@ -2193,7 +2193,7 @@
  "invite.ssotext": "Přihlaste se přihlášením vaší firmy, %s, jako %s: panel vám pak založí účet a vy přijmete pozvánku.",
  "invite.sso": "Přihlásit přes %s",
  "invite.ssodomainof": "%s je mimo e-mailové domény, které %s přihlašuje: správce opraví e-mail v seznamu, nebo nechá schválit jeho doménu.",
- "invite.ssodomain": "SSO vaší firmy tento e-mail nepřihlašuje: správce ho opraví v seznamu, nebo nechá schválit jeho doménu.",
  "signin.sso.invitation": "Pozvánka už neplatí: požádejte správce o novou.",
- "signin.sso.invitationemail": "Poskytovatel vás přihlásil jiným e-mailem, než je e-mail pozvánky: přihlaste se tam e-mailem, na který byla odeslána."
+ "signin.sso.invitationemail": "Poskytovatel vás přihlásil jiným e-mailem, než je e-mail pozvánky: přihlaste se tam e-mailem, na který byla odeslána.",
+ "invite.ssorequired": "Tato firma se otevře jen po přihlášení přes její SSO, které účet tohoto e-mailu zde udělat nemůže: zeptejte se správce."
 }

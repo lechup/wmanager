@@ -2193,7 +2193,7 @@
  "invite.ssotext": "Meld u aan via de aanmelding van uw bedrijf, %s, als %s: het paneel maakt dan uw account en u accepteert de uitnodiging.",
  "invite.sso": "Aanmelden met %s",
  "invite.ssodomainof": "%s valt buiten de e-maildomeinen die %s aanmeldt: uw beheerder corrigeert het e-mailadres in de lijst of laat het domein goedkeuren.",
- "invite.ssodomain": "De SSO van uw bedrijf meldt dit e-mailadres niet aan: uw beheerder corrigeert het in de lijst of laat het domein goedkeuren.",
  "signin.sso.invitation": "De uitnodiging is niet meer geldig: vraag uw beheerder om een nieuwe.",
- "signin.sso.invitationemail": "Uw provider heeft u aangemeld met een ander e-mailadres dan dat van de uitnodiging: meld u daar aan met het adres waarnaar zij is gestuurd."
+ "signin.sso.invitationemail": "Uw provider heeft u aangemeld met een ander e-mailadres dan dat van de uitnodiging: meld u daar aan met het adres waarnaar zij is gestuurd.",
+ "invite.ssorequired": "Dit bedrijf opent alleen na een aanmelding via zijn SSO, die het account van dit e-mailadres hier niet kan doen: vraag uw beheerder."
 }

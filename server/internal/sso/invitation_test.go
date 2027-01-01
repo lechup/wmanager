@@ -10,6 +10,7 @@ import (
 	"github.com/crewjam/saml"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/sso"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
@@ -77,17 +78,19 @@ func TestInvitationSignIn(t *testing.T) {
 	}
 	eva := map[string]any{"sub": "s-eva", "email": "eva@acme.example", "email_verified": true, "name": "Eva", "groups": []string{"staff"}}
 
+	// Not an invitation's, none waiting: no role, refused as before
+	if _, err := signIn(t, e, p, "eva@acme.example", "", eva, now); !errors.Is(err, sso.ErrNoRole) {
+		t.Fatalf("a sign-in with no role: %v", err)
+	}
 	ev := employee(e.acme, "Eva@Acme.Example")
 	tok := invite(e.acme, ev)
 	// The provider's e-mail another than the invitation's: refused, nothing made
 	other := map[string]any{"sub": "s-bob", "email": "bob@acme.example", "email_verified": true, "groups": []string{"staff"}}
 	if _, err := invited(e.acme, ev, "eva@acme.example", other); !errors.Is(err, sso.ErrInvitationEmail) ||
-		count(`SELECT count(*) FROM accounts WHERE email IN ('bob@acme.example', 'eva@acme.example')`) != 0 {
+		count(`SELECT count(*) FROM accounts WHERE email IN ('bob@acme.example', 'eva@acme.example')`) != 0 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"sso.refused"%' AND convert_from(entry, 'UTF8') LIKE '%bob@acme.example%'`) != 1 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%bob@acme.example%'`, "company:"+e.acme) != 0 {
 		t.Fatalf("another e-mail: %v", err)
-	}
-	// Not an invitation's: no role, refused as before
-	if _, err := signIn(t, e, p, "eva@acme.example", "", eva, now); !errors.Is(err, sso.ErrNoRole) {
-		t.Fatalf("a sign-in with no role: %v", err)
 	}
 	// The invitation's: the account of SSO's made with no role, in the logs naming the employee
 	res, err := invited(e.acme, ev, "eva@acme.example", eva)
@@ -96,17 +99,29 @@ func TestInvitationSignIn(t *testing.T) {
 	}
 	if count(`SELECT count(*) FROM accounts WHERE id = $1 AND sso AND sso_connection IS NOT NULL AND password_hash IS NULL`, res.AccountID) != 1 ||
 		count(`SELECT count(*) FROM memberships WHERE account_id = $1`, res.AccountID) != 0 ||
-		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"sso.signin"%' AND convert_from(entry, 'UTF8') LIKE '%'||$2||'%'`,
-			"company:"+e.acme, ev) != 1 {
+		count(`SELECT count(*) FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"sso.signin"%' AND convert_from(entry, 'UTF8') LIKE '%'||$1||'%'`,
+			ev) != 1 {
 		t.Fatal("the account made, or its entry")
 	}
+	// Not accepted yet, signed in again (not at the page: its TOTP not set up, another device): kept, its invitation
+	// waiting
+	if r, err := signIn(t, e, p, "eva@acme.example", "", eva, now); err != nil || r.AccountID != res.AccountID {
+		t.Fatalf("signed in again, not accepted yet: %+v %v", r, err)
+	}
 	// Accepted (signed in, as any invitation): bound; its next sign-ins keep it with no membership
-	if _, err := records.TakeInvitation(ctx, e.s, tok, res.AccountID, now); err != nil {
+	if _, err := records.TakeInvitation(ctx, e.s, tok, auth.Opener{AccountID: res.AccountID, SSO: res.ConnectionID, SecondFactor: "provider"}, now); err != nil {
 		t.Fatal(err)
 	}
 	again, err := signIn(t, e, p, "eva@acme.example", "", eva, now)
 	if err != nil || again.AccountID != res.AccountID || count(`SELECT count(*) FROM accounts WHERE id = $1`, res.AccountID) != 1 {
 		t.Fatalf("signed in again, bound: %+v %v", again, err)
+	}
+	// The company's log, every member's, has no e-mail nor subject of its employee's account (the server's has them)
+	if count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND (convert_from(entry, 'UTF8') LIKE '%eva@acme.example%' OR convert_from(entry, 'UTF8') LIKE '%s-eva%')`,
+		"company:"+e.acme) != 0 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'`, "company:"+e.acme) != 3 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"sso.signin"%' AND convert_from(entry, 'UTF8') LIKE '%eva@acme.example%'`) != 3 {
+		t.Fatal("the logs of an employee's account's sign-ins")
 	}
 	// Unbound (her employee removed): the next sign-in removes it, as an account of SSO's with no role is
 	e.exec(`DELETE FROM employees WHERE id = $1`, ev)

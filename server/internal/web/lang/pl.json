@@ -2192,8 +2192,8 @@
  "invite.ssotitle": "Logowanie twojej firmy",
  "invite.ssotext": "Zaloguj się przez logowanie twojej firmy, %s, jako %s: panel założy wtedy twoje konto, a ty przyjmiesz zaproszenie.",
  "invite.sso": "Zaloguj przez %s",
- "invite.ssodomainof": "%s jest spoza domen e-mail, które loguje %s: administrator poprawi e-mail na liście albo zatwierdzi jego domenę.",
- "invite.ssodomain": "SSO twojej firmy nie loguje tego adresu: administrator poprawi e-mail na liście albo zatwierdzi jego domenę.",
+ "invite.ssodomainof": "%s jest spoza domen e-mail, które loguje %s: administrator poprawi e-mail na liście albo postara się o zatwierdzenie jego domeny.",
  "signin.sso.invitation": "Zaproszenie jest już nieważne: poproś administratora o nowe.",
- "signin.sso.invitationemail": "Dostawca zalogował cię innym adresem niż adres zaproszenia: zaloguj się tam adresem, na który je wysłano."
+ "signin.sso.invitationemail": "Dostawca zalogował cię innym adresem niż adres zaproszenia: zaloguj się tam adresem, na który je wysłano.",
+ "invite.ssorequired": "Ta firma otwiera się tylko po zalogowaniu przez jej SSO, a konto tego adresu nie może się tu tak zalogować: zapytaj administratora."
 }

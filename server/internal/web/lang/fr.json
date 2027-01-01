@@ -2193,7 +2193,7 @@
  "invite.ssotext": "Connectez-vous par la connexion de votre entreprise, %s, en tant que %s : ce panneau crée alors votre compte, et vous acceptez l'invitation.",
  "invite.sso": "Se connecter avec %s",
  "invite.ssodomainof": "%s est hors des domaines d'e-mail que %s connecte : votre administrateur corrige l'adresse dans la liste, ou fait approuver son domaine.",
- "invite.ssodomain": "Le SSO de votre entreprise ne connecte pas cette adresse : votre administrateur la corrige dans la liste, ou fait approuver son domaine.",
  "signin.sso.invitation": "L'invitation n'est plus valable : demandez-en une nouvelle à votre administrateur.",
- "signin.sso.invitationemail": "Votre fournisseur vous a connecté avec une autre adresse que celle de l'invitation : connectez-vous-y avec l'adresse à laquelle elle a été envoyée."
+ "signin.sso.invitationemail": "Votre fournisseur vous a connecté avec une autre adresse que celle de l'invitation : connectez-vous-y avec l'adresse à laquelle elle a été envoyée.",
+ "invite.ssorequired": "Cette entreprise ne s'ouvre qu'à une connexion par son SSO, que le compte de cette adresse ne peut pas faire ici : demandez à votre administrateur."
 }

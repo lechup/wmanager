@@ -2192,8 +2192,8 @@
  "invite.ssotitle": "Autentificarea companiei tale",
  "invite.ssotext": "Autentifică-te prin autentificarea companiei tale, %s, ca %s: panoul îți creează atunci contul, iar tu accepți invitația.",
  "invite.sso": "Autentificare cu %s",
- "invite.ssodomainof": "%s este în afara domeniilor de e-mail pe care le autentifică %s: administratorul corectează e-mailul din listă sau îi aprobă domeniul.",
- "invite.ssodomain": "SSO-ul companiei tale nu autentifică acest e-mail: administratorul îl corectează în listă sau îi aprobă domeniul.",
+ "invite.ssodomainof": "%s este în afara domeniilor de e-mail pe care le autentifică %s: administratorul corectează e-mailul din listă sau obține aprobarea domeniului.",
  "signin.sso.invitation": "Invitația nu mai este valabilă: cere administratorului una nouă.",
- "signin.sso.invitationemail": "Furnizorul te-a autentificat cu alt e-mail decât cel al invitației: autentifică-te acolo cu e-mailul la care a fost trimisă."
+ "signin.sso.invitationemail": "Furnizorul te-a autentificat cu alt e-mail decât cel al invitației: autentifică-te acolo cu e-mailul la care a fost trimisă.",
+ "invite.ssorequired": "Această companie se deschide doar unei autentificări prin SSO-ul ei, pe care contul acestui e-mail nu o poate face aici: întreabă administratorul."
 }

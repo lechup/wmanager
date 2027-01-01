@@ -498,10 +498,10 @@ flowchart TD
   known -- "no" --> relinked["Linked again (its connection<br/>made again, or its issuer changed)"]
   known -- "yes" --> consent2{"The owner's consent to let<br/>another account take it?"}
   consent2 -- "no" --> another["Refused: another person of the e-mail<br/>(ErrAccountExists, sso.refused)"]
-  consent2 -- "yes" --> taken["Taken by this subject: the old one removed,<br/>sessions, wmanager-sign codes and tokens ended"]
+  consent2 -- "yes" --> takenby["Taken by this subject: the old one removed,<br/>sessions, wmanager-sign codes and tokens ended"]
   made --> identity["The identity kept:<br/>connection, issuer, subject"]
   relinked --> identity
-  taken --> identity
+  takenby --> identity
   identity --> roles["Roles set again in the companies the connection<br/>covers and those it gave roles in before"]
   link --> roles
   roles --> left{"Any membership left, an employee bound<br/>to the account, or an invitation's sign-in?"}
@@ -530,10 +530,21 @@ not taken, not past its time, the employee on the list and not left, the company
 e-mail the invitation's, makes the account of SSO's though the provider's groups give it no role. Signed in (the
 provider's second factor, or the panel's own next, as any sign-in through SSO), the home page leads back to the
 invitation, accepted as any is. The account is kept with no membership while an employee is bound to it; left with no
-binding, its next sign-in removes it, as an account of SSO's left with no role is. A company requiring SSO opens to it
-through its connection, as to a member. An e-mail outside the connection's approved domains signs in at no provider:
-the page says the administrator corrects the e-mail on the list or has its domain approved, and no passkey alone is
-offered. Refused at the end: another e-mail (`ErrInvitationEmail`), the invitation gone (`ErrInvitation`); nothing made.
+binding, its next sign-in removes it, as an account of SSO's left with no role is. A sign-in through the company's
+own connection not started at the page counts as the invitation's too while a good invitation of the provider's
+e-mail waits there: the account made, not accepted yet (its TOTP not set up, its session gone, another device), signs
+in again to accept it. A company requiring SSO opens to it through its connection, as to a member. An e-mail outside
+the connection's approved domains signs in at no provider: the page says the administrator corrects the e-mail on
+the list or has its domain approved, and no passkey alone is offered. Refused at the end: another e-mail
+(`ErrInvitationEmail`, in the server's log), the invitation gone (`ErrInvitation`; the employee and the invitation
+locked while it is checked and the account made); nothing made.
+
+A company's log is every member's and names its employees by id alone: an employee's account's `sso.signin` in it
+(bound there, or an invitation's, and no member of it) leaves its e-mail and subject out, the server's log has them.
+
+A company requiring SSO opens to an employee's account only through a connection covering it: no passkey alone is
+made for its employees (the page says to ask the administrator), and an invitation is taken only by a sign-in that,
+the account bound, opens the company; another (a password's, a passkey alone's) is refused and nothing changes.
 
 ```mermaid
 sequenceDiagram
@@ -700,7 +711,7 @@ sequenceDiagram
 | `passkey.replace` | an employee's account of a passkey alone: a new invitation's passkey in place of its passkeys (how many went) |
 | `account.remove` | an employee's account of a passkey alone removed: left with no binding, by the server (`system`), or by the owner |
 | `passkey.vouch`, `passkey.withdraw` | a company vouched for a passkey, or withdrew it |
-| `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven |
+| `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven; an invitation's, its employee (the server's log); an employee's account's entry in its company's log without its e-mail and subject (`employee_account`) |
 | `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, another subject of an account's e-mail, a link refused, disabled) |
 | `sso.link`, `sso.link.allow`, `sso.link.withdraw` | an account linked; the owner's consent (`at_once`: given at once for a domain or a company); its withdrawal |
 | `sso.breakglass.open`, `sso.breakglass.passkey` | an account kept for a provider that is down opened its company, or added a passkey (e-mailed) |

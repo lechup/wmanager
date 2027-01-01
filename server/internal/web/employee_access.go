@@ -136,16 +136,18 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request) {
 // takeInvite is POST /invite/{token}: the employee bound to the account signed in, of the invitation's e-mail.
 func (s *Server) takeInvite(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	tok := r.PathValue("token")
-	i, err := records.TakeInvitation(r.Context(), s.Store, tok, ses.AccountID, s.Auth.Now())
+	i, err := records.TakeInvitation(r.Context(), s.Store, tok, auth.Opener{AccountID: ses.AccountID, SSO: ses.SSO, SecondFactor: ses.SecondFactor}, s.Auth.Now())
 	http.SetCookie(w, &http.Cookie{Name: inviteCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	switch {
 	case errors.Is(err, records.ErrNoInvitation):
 		s.render(w, r, http.StatusNotFound, "invite", &ses, Page{Data: InvitePage{Token: tok}})
 		return
-	case errors.Is(err, records.ErrOtherAccount), errors.Is(err, records.ErrBoundOther):
+	case errors.Is(err, records.ErrOtherAccount), errors.Is(err, records.ErrBoundOther), errors.Is(err, records.ErrSSORequired):
 		p := InvitePage{Token: tok, Error: "invite.other"}
 		if errors.Is(err, records.ErrBoundOther) {
 			p.Error = "invite.boundother"
+		} else if errors.Is(err, records.ErrSSORequired) {
+			p.Error = "invite.ssorequired"
 		}
 		if inv, ierr := records.InvitationOf(r.Context(), s.Store, tok, s.Auth.Now()); ierr == nil {
 			p.Invitation = &inv

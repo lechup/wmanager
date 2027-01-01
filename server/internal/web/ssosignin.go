@@ -236,8 +236,8 @@ func (s *Server) inviteSSO(w http.ResponseWriter, r *http.Request) {
 	s.ssoGo(w, r, func(redirect string) (sso.Started, error) {
 		return sso.StartInvitation(r.Context(), s.Store, s.targetClient(), i.CompanyID, i.EmployeeID, i.Email, redirect, s.Auth.Now())
 	}, func(status int, key string) {
-		if key == "signin.passwordneeded" { // no connection of the company's signs the e-mail in (its domain)
-			key = "invite.ssodomain"
+		if key == "signin.passwordneeded" { // no connection of the company's signs the e-mail in (its domain): the page says so
+			i.SSODomain, key = false, ""
 		}
 		refuse(status, key)
 	})

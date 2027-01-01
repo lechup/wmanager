@@ -2193,7 +2193,7 @@
  "invite.ssotext": "Sign in through your company's sign-in, %s, as %s: this panel makes your account then, and you accept the invitation.",
  "invite.sso": "Sign in with %s",
  "invite.ssodomainof": "%s is outside the e-mail domains %s signs in: your administrator corrects the e-mail on the list, or has its domain approved.",
- "invite.ssodomain": "Your company's SSO doesn't sign this e-mail in: your administrator corrects the e-mail on the list, or has its domain approved.",
  "signin.sso.invitation": "The invitation is no longer valid: ask your administrator for a new one.",
- "signin.sso.invitationemail": "Your provider signed you in with another e-mail than the invitation's: sign in there as the e-mail it was sent to."
+ "signin.sso.invitationemail": "Your provider signed you in with another e-mail than the invitation's: sign in there as the e-mail it was sent to.",
+ "invite.ssorequired": "This company opens only to a sign-in through its SSO, which this e-mail's account can't make here: ask your administrator."
 }

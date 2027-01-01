@@ -108,7 +108,7 @@ func (s *Server) inviteJSONFail(w http.ResponseWriter, r *http.Request, err erro
 	case errors.Is(err, records.ErrNoInvitation):
 		jsonOut(w, http.StatusNotFound, []byte(`{"error":"invalid"}`))
 	case errors.Is(err, records.ErrHasAccount), errors.Is(err, records.ErrAccountDisabled), errors.Is(err, records.ErrSSOCompany),
-		errors.Is(err, records.ErrAccountChanged), errors.Is(err, records.ErrNotBound):
+		errors.Is(err, records.ErrAccountChanged), errors.Is(err, records.ErrNotBound), errors.Is(err, records.ErrSSORequired):
 		jsonOut(w, http.StatusConflict, []byte(`{"error":"account"}`))
 	default:
 		s.jsonFail(w, r, err)

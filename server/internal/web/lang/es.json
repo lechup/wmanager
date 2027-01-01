@@ -2193,7 +2193,7 @@
  "invite.ssotext": "Inicie sesión con el inicio de sesión de su empresa, %s, como %s: el panel crea entonces su cuenta y usted acepta la invitación.",
  "invite.sso": "Iniciar sesión con %s",
  "invite.ssodomainof": "%s está fuera de los dominios de correo que %s admite: su administrador corrige el correo en la lista o hace aprobar su dominio.",
- "invite.ssodomain": "El SSO de su empresa no admite este correo: su administrador lo corrige en la lista o hace aprobar su dominio.",
  "signin.sso.invitation": "La invitación ya no es válida: pida una nueva a su administrador.",
- "signin.sso.invitationemail": "Su proveedor le ha iniciado sesión con otro correo que el de la invitación: inicie sesión allí con el correo al que se envió."
+ "signin.sso.invitationemail": "Su proveedor le ha iniciado sesión con otro correo que el de la invitación: inicie sesión allí con el correo al que se envió.",
+ "invite.ssorequired": "Esta empresa solo se abre a un inicio de sesión por su SSO, que la cuenta de este correo no puede hacer aquí: pregunte a su administrador."
 }

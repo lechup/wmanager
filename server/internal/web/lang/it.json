@@ -2193,7 +2193,7 @@
  "invite.ssotext": "Accedi con l'accesso della tua azienda, %s, come %s: il pannello crea allora il tuo account e accetti l'invito.",
  "invite.sso": "Accedi con %s",
  "invite.ssodomainof": "%s è fuori dai domini e-mail che %s fa accedere: il tuo amministratore corregge l'e-mail nell'elenco o fa approvare il suo dominio.",
- "invite.ssodomain": "L'SSO della tua azienda non fa accedere questa e-mail: il tuo amministratore la corregge nell'elenco o fa approvare il suo dominio.",
  "signin.sso.invitation": "L'invito non è più valido: chiedine uno nuovo al tuo amministratore.",
- "signin.sso.invitationemail": "Il tuo provider ti ha fatto accedere con un'e-mail diversa da quella dell'invito: accedi lì con l'e-mail a cui è stato inviato."
+ "signin.sso.invitationemail": "Il tuo provider ti ha fatto accedere con un'e-mail diversa da quella dell'invito: accedi lì con l'e-mail a cui è stato inviato.",
+ "invite.ssorequired": "Questa azienda si apre solo a un accesso tramite il suo SSO, che l'account di questa e-mail qui non può fare: chiedi al tuo amministratore."
 }

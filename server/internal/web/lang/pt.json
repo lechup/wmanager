@@ -2190,10 +2190,10 @@
  "admin.removepasskeyonly.email": "Escreva o seu e-mail",
  "error.removeemail": "O e-mail escrito não é o da conta.",
  "invite.ssotitle": "O início de sessão da sua empresa",
- "invite.ssotext": "Inicie sessão pelo início de sessão da sua empresa, %s, como %s: o painel cria então a sua conta e aceita o convite.",
+ "invite.ssotext": "Inicie sessão pelo início de sessão da sua empresa, %s, como %s: o painel cria então a sua conta e depois você aceita o convite.",
  "invite.sso": "Iniciar sessão com %s",
  "invite.ssodomainof": "%s está fora dos domínios de e-mail que %s admite: o seu administrador corrige o e-mail na lista ou faz aprovar o seu domínio.",
- "invite.ssodomain": "O SSO da sua empresa não admite este e-mail: o seu administrador corrige-o na lista ou faz aprovar o seu domínio.",
  "signin.sso.invitation": "O convite já não é válido: peça um novo ao seu administrador.",
- "signin.sso.invitationemail": "O seu fornecedor iniciou a sua sessão com outro e-mail que não o do convite: inicie lá sessão com o e-mail para o qual foi enviado."
+ "signin.sso.invitationemail": "O seu fornecedor iniciou a sua sessão com outro e-mail que não o do convite: inicie lá sessão com o e-mail para o qual foi enviado.",
+ "invite.ssorequired": "Esta empresa só se abre a um início de sessão pelo seu SSO, que a conta deste e-mail não pode fazer aqui: pergunte ao seu administrador."
 }
