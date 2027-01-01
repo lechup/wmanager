@@ -315,7 +315,7 @@
  "state.activity": "Statistieken van het computergebruik (v1.5): de melding aan de medewerkers en vanaf wanneer de computers verzamelen:",
  "state.activity.none": "geen (geen statistieken)",
  "state.activity.on": "aan: aangekondigd op %s, verzameld vanaf %s",
- "state.activity.anew": "opnieuw aangezet: vandaag aangekondigd volgens de datum van deze computer; elke computer toont eerst deze melding en verzamelt pas %d dagen daarna, wat de data ook zeggen",
+ "state.activity.anew": "opnieuw aangezet: elke computer toont eerst deze melding en verzamelt pas %d dagen daarna, wat de data ook zeggen",
  "state.activity.off": "uit: er wordt niets verzameld",
  "state.activity.leftout": "uitgezonderde groepen: %s",
  "state.activity.same": "ongewijzigd",

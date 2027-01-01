@@ -315,7 +315,7 @@
  "state.activity": "Statistiche d'uso dei computer (v1.5): l'avviso ai dipendenti e da quando i computer raccolgono:",
  "state.activity.none": "nessuna (niente statistiche)",
  "state.activity.on": "attive: annunciate il %s, raccolte dal %s",
- "state.activity.anew": "riattivate: annunciate oggi secondo la data di questo computer; ogni computer mostra prima questo avviso e raccoglie solo %d giorni dopo, qualunque siano le date",
+ "state.activity.anew": "riattivate: ogni computer mostra prima questo avviso e raccoglie solo %d giorni dopo, qualunque siano le date",
  "state.activity.off": "disattivate: non si raccoglie nulla",
  "state.activity.leftout": "gruppi esclusi: %s",
  "state.activity.same": "invariato",

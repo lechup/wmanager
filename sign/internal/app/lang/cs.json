@@ -315,7 +315,7 @@
  "state.activity": "Statistiky používání počítačů (v1.5): oznámení zaměstnancům a od kdy počítače sbírají:",
  "state.activity.none": "žádné (bez statistik)",
  "state.activity.on": "zapnuto: oznámeno %s, sbíráno od %s",
- "state.activity.anew": "zapnuto znovu: oznámeno dnes podle data tohoto počítače; každý počítač nejprve ukáže toto oznámení a sbírá až %d dní poté, ať jsou data jakákoli",
+ "state.activity.anew": "zapnuto znovu: každý počítač nejprve ukáže toto oznámení a sbírá až %d dní poté, ať jsou data jakákoli",
  "state.activity.off": "vypnuto: nic se nesbírá",
  "state.activity.leftout": "vynechané skupiny: %s",
  "state.activity.same": "beze změny",

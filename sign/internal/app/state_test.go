@@ -883,7 +883,7 @@ func TestStateActivity(t *testing.T) {
 	out := w.anna.must("1\n"+typedID(office3.ID)+"\n"+typedID(laptop4.ID)+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"Statistics of the computers' use (v1.5)",
 		"on: announced " + first + ", gathered from " + day(14),
-		"turned on anew: announced today by this computer's date; each computer shows this notice first and gathers only 14 days after it",
+		"turned on anew: each computer shows this notice first and gathers only 14 days after it",
 		"groups left out: laptops", "+ [pl] Statystyki pracy", "    Od dnia startu zbieramy czas pracy.",
 		"    Szczegóły w regulaminie <U+003C>U+0021>.", "+ [en] Work statistics", "    The computers count active time.",
 		"computers that start gathering: OFFICE-03"} {
@@ -924,6 +924,12 @@ func TestStateActivity(t *testing.T) {
 	srv.Draft(w.anna.account, acme, "state", d)
 	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "computers that stop gathering: LAPTOP-04") {
 		t.Fatalf("a group left out:\n%s", out)
+	}
+	// The laptop taken off the list: not listed, it gathers by default_new's groups (none left out), shown
+	d["computers"] = []verify.Computer{office3}
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "computers that start gathering: LAPTOP-04") {
+		t.Fatalf("taken off the list:\n%s", out)
 	}
 	// Turned off, then on again days later: announced anew, that day
 	activity.On = false

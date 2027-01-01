@@ -315,7 +315,7 @@
  "state.activity": "Statistiques d'utilisation des ordinateurs (v1.5) : l'avis remis aux employés, et à partir de quand les ordinateurs collectent :",
  "state.activity.none": "aucune (pas de statistiques)",
  "state.activity.on": "activées : annoncées le %s, collectées à partir du %s",
- "state.activity.anew": "réactivées : annoncées aujourd'hui selon la date de cet ordinateur ; chaque ordinateur affiche d'abord cet avis et ne collecte que %d jours après, quelles que soient les dates",
+ "state.activity.anew": "réactivées : chaque ordinateur affiche d'abord cet avis et ne collecte que %d jours après, quelles que soient les dates",
  "state.activity.off": "désactivées : rien n'est collecté",
  "state.activity.leftout": "groupes exclus : %s",
  "state.activity.same": "inchangé",

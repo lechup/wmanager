@@ -315,7 +315,7 @@
  "state.activity": "Statystyki użycia komputerów (v1.5): powiadomienie dla pracowników i od kiedy komputery zbierają dane:",
  "state.activity.none": "brak (bez statystyk)",
  "state.activity.on": "włączone: ogłoszone %s, zbierane od %s",
- "state.activity.anew": "włączone na nowo: ogłoszone dziś wg daty tego komputera; każdy komputer najpierw pokazuje to powiadomienie i zbiera dane dopiero %d dni później, niezależnie od dat",
+ "state.activity.anew": "włączone na nowo: każdy komputer najpierw pokazuje to powiadomienie i zbiera dane dopiero %d dni później, niezależnie od dat",
  "state.activity.off": "wyłączone: nic nie jest zbierane",
  "state.activity.leftout": "pominięte grupy: %s",
  "state.activity.same": "bez zmian",

@@ -680,17 +680,32 @@ func (a *App) activityLines(old, next *verify.State) []string {
 			}
 		}
 	}
-	// Who gathers, by the state: a computer listed in both, or in next only (one not listed gathers by default_new)
+	// Who gathers, by the state: each computer of either (one not listed, or taken off the list, gathers by
+	// default_new's groups, as ViewOf gives it), its groups read once
 	if old.ActivityOn() || next.ActivityOn() {
-		gathers := func(st *verify.State, id string) bool { return st.Gathers(st.ViewOf(id)) }
-		inOld := map[string]bool{}
-		for _, co := range old.Computers {
-			inOld[co.ID] = true
+		gatherers := func(st *verify.State) (map[string]bool, bool) {
+			m := map[string]bool{}
+			for _, co := range st.Computers {
+				m[co.ID] = st.Gathers(verify.View{Groups: append(slices.Clone(st.Default), co.Groups...)})
+			}
+			return m, st.Gathers(verify.View{Groups: st.DefaultNew})
+		}
+		oldG, oldNew := gatherers(old)
+		nextG, nextNew := gatherers(next)
+		of := func(m map[string]bool, unlisted bool, id string) bool {
+			if g, listed := m[id]; listed {
+				return g
+			}
+			return unlisted
 		}
 		var starts, stops []string
-		for _, co := range next.Computers {
-			before := inOld[co.ID] && gathers(old, co.ID)
-			switch after := gathers(next, co.ID); {
+		seen := map[string]bool{}
+		for _, co := range slices.Concat(next.Computers, old.Computers) {
+			if seen[co.ID] {
+				continue
+			}
+			seen[co.ID] = true
+			switch before, after := of(oldG, oldNew, co.ID), of(nextG, nextNew, co.ID); {
 			case after && !before:
 				starts = append(starts, co.Name)
 			case before && !after:
@@ -703,9 +718,9 @@ func (a *App) activityLines(old, next *verify.State) []string {
 		if len(stops) > 0 {
 			out = append(out, a.t("state.activity.stops", show.Visible(strings.Join(stops, ", "))))
 		}
-		if b, n := gathers(old, ""), gathers(next, ""); b != n {
+		if oldNew != nextNew {
 			key := "state.activity.newno"
-			if n {
+			if nextNew {
 				key = "state.activity.newyes"
 			}
 			out = append(out, a.t(key))

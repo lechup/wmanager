@@ -315,7 +315,7 @@
  "state.activity": "Statisticile utilizării calculatoarelor (v1.5): notificarea pentru angajați și de când colectează calculatoarele:",
  "state.activity.none": "niciuna (fără statistici)",
  "state.activity.on": "pornite: anunțate pe %s, colectate de la %s",
- "state.activity.anew": "pornite din nou: anunțate azi după data acestui calculator; fiecare calculator arată întâi această notificare și colectează abia după %d zile, oricare ar fi datele",
+ "state.activity.anew": "pornite din nou: fiecare calculator arată întâi această notificare și colectează abia după %d zile, oricare ar fi datele",
  "state.activity.off": "oprite: nu se colectează nimic",
  "state.activity.leftout": "grupuri excluse: %s",
  "state.activity.same": "neschimbat",

@@ -315,7 +315,7 @@
  "state.activity": "Statistics of the computers' use (v1.5): the notice the employees get, and from when the computers gather:",
  "state.activity.none": "none (no statistics)",
  "state.activity.on": "on: announced %s, gathered from %s",
- "state.activity.anew": "turned on anew: announced today by this computer's date; each computer shows this notice first and gathers only %d days after it, whatever the dates",
+ "state.activity.anew": "turned on anew: each computer shows this notice first and gathers only %d days after it, whatever the dates",
  "state.activity.off": "off: nothing gathered",
  "state.activity.leftout": "groups left out: %s",
  "state.activity.same": "unchanged",

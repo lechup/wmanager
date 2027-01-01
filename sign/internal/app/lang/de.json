@@ -315,7 +315,7 @@
  "state.activity": "Statistik der Computernutzung (v1.5): der Hinweis an die Mitarbeiter und ab wann die Computer erfassen:",
  "state.activity.none": "keine (keine Statistik)",
  "state.activity.on": "an: angekündigt am %s, erfasst ab %s",
- "state.activity.anew": "neu eingeschaltet: heute angekündigt, nach dem Datum dieses Computers; jeder Computer zeigt zuerst diesen Hinweis und erfasst erst %d Tage danach, was auch immer die Daten sagen",
+ "state.activity.anew": "neu eingeschaltet: jeder Computer zeigt zuerst diesen Hinweis und erfasst erst %d Tage danach, was auch immer die Daten sagen",
  "state.activity.off": "aus: nichts wird erfasst",
  "state.activity.leftout": "ausgenommene Gruppen: %s",
  "state.activity.same": "unverändert",

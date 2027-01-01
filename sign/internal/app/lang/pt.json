@@ -315,7 +315,7 @@
  "state.activity": "Estatísticas de uso dos computadores (v1.5): o aviso aos funcionários e a partir de quando os computadores recolhem:",
  "state.activity.none": "nenhuma (sem estatísticas)",
  "state.activity.on": "ligadas: anunciadas em %s, recolhidas a partir de %s",
- "state.activity.anew": "ligadas de novo: anunciadas hoje pela data deste computador; cada computador mostra primeiro este aviso e só recolhe %d dias depois, sejam quais forem as datas",
+ "state.activity.anew": "ligadas de novo: cada computador mostra primeiro este aviso e só recolhe %d dias depois, sejam quais forem as datas",
  "state.activity.off": "desligadas: nada é recolhido",
  "state.activity.leftout": "grupos excluídos: %s",
  "state.activity.same": "sem alterações",

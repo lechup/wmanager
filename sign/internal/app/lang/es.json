@@ -315,7 +315,7 @@
  "state.activity": "Estadísticas de uso de los equipos (v1.5): el aviso a los empleados y desde cuándo recopilan los equipos:",
  "state.activity.none": "ninguna (sin estadísticas)",
  "state.activity.on": "activadas: anunciadas el %s, recopiladas desde el %s",
- "state.activity.anew": "activadas de nuevo: anunciadas hoy según la fecha de este equipo; cada equipo muestra primero este aviso y solo recopila %d días después, sean cuales sean las fechas",
+ "state.activity.anew": "activadas de nuevo: cada equipo muestra primero este aviso y solo recopila %d días después, sean cuales sean las fechas",
  "state.activity.off": "desactivadas: no se recopila nada",
  "state.activity.leftout": "grupos excluidos: %s",
  "state.activity.same": "sin cambios",

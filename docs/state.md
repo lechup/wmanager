@@ -162,8 +162,9 @@ anew, and every computer shows the notice again and waits its 14 days.
 `wmanager-sign` shows the member when anything of it changes, with what it was before: on or off with its days,
 whether it turns on anew, the groups left out, each language's notice (whole when new or changed, its title when
 unchanged or taken out; the letters of the ten languages shown as they are, `<` as `<U+003C>`); and, whenever
-gathering is on before or after, the computers that start or stop gathering by it (a group left out, a computer's
-groups, the default ones, and whether a computer just enrolled gathers).
+gathering is on before or after, the computers of either state that start or stop gathering by it (a group left out,
+a computer's groups, the default ones, one taken off the list and so gathering by `default_new`'s groups), and
+whether a computer just enrolled gathers.
 
 Until part 44e-3 the agents tell level 6 (`verify.StateLevel`), so the server gives no state with the member; an
 agent of part 44e-1 parses one with it but does nothing with it, and the helper stays off (part 44a-2).
