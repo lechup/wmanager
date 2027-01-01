@@ -166,8 +166,10 @@ more than the highest it knows under that list
 (the newest state it verified and the newest it signed; it signs nothing when the computers report a newer one); the
 server, the one it is connected to; the activity member's announced day, by its own clock (its local date): the state
 held's while gathering stays on, today when it turns on after a state with it off or missing (or after a state held
-not here, whose computers' ids and secrets are typed too), none while off; and each secret's hash, kept from the state it holds or made from a value
-typed now (again when the server lacks the value). It shows every change from the newer of the state it verified
+not here, whose computers' ids and secrets are typed too: so the first state after an administrator's removal,
+when the newest was theirs, announces gathering anew and the computers show the notice again), none while off; and
+each secret's hash, kept from the state it holds or made from a value typed now (again when the server lacks the
+value). It shows every change from the newer of the state it verified
 and the one it signed, and from any other state some computers may have: each new or
 changed file fetched by its hash and checked (a file that isn't text can't be shown, so it comes only with
 `add-file`), each new hash of wmanager's version, and the release certificate's. It asks for each new computer's

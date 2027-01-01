@@ -314,8 +314,13 @@
  "err.ssorequired": "%[1]s requiere un inicio de sesión mediante su SSO: cree un código en la página Cuenta del panel en una sesión iniciada mediante él y luego ejecute de nuevo wmanager-sign connect.",
  "state.activity": "Estadísticas de uso de los equipos (v1.5): el aviso a los empleados y desde cuándo recopilan los equipos:",
  "state.activity.none": "ninguna (sin estadísticas)",
- "state.activity.on": "activadas: anunciadas el %s (según la fecha de este equipo), recopiladas desde el %s",
- "state.activity.anew": "activadas de nuevo: cada equipo muestra primero este aviso y solo recopila %d días después, sean cuales sean las fechas",
+ "state.activity.on": "activadas: anunciadas el %s, recopiladas desde el %s",
+ "state.activity.anew": "activadas de nuevo: anunciadas hoy según la fecha de este equipo; cada equipo muestra primero este aviso y solo recopila %d días después, sean cuales sean las fechas",
  "state.activity.off": "desactivadas: no se recopila nada",
- "state.activity.leftout": "grupos excluidos: %s"
+ "state.activity.leftout": "grupos excluidos: %s",
+ "state.activity.same": "sin cambios",
+ "state.activity.starts": "equipos que empiezan a recopilar: %s",
+ "state.activity.stops": "equipos que dejan de recopilar: %s",
+ "state.activity.newyes": "un equipo recién inscrito (aún no en la lista) ahora recopila",
+ "state.activity.newno": "un equipo recién inscrito (aún no en la lista) ya no recopila"
 }

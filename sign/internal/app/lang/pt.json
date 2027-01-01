@@ -314,8 +314,13 @@
  "err.ssorequired": "%[1]s exige um início de sessão através do seu SSO: crie um código na página Conta do painel numa sessão iniciada através dele e depois execute de novo wmanager-sign connect.",
  "state.activity": "Estatísticas de uso dos computadores (v1.5): o aviso aos funcionários e a partir de quando os computadores recolhem:",
  "state.activity.none": "nenhuma (sem estatísticas)",
- "state.activity.on": "ligadas: anunciadas em %s (pela data deste computador), recolhidas a partir de %s",
- "state.activity.anew": "ligadas de novo: cada computador mostra primeiro este aviso e só recolhe %d dias depois, sejam quais forem as datas",
+ "state.activity.on": "ligadas: anunciadas em %s, recolhidas a partir de %s",
+ "state.activity.anew": "ligadas de novo: anunciadas hoje pela data deste computador; cada computador mostra primeiro este aviso e só recolhe %d dias depois, sejam quais forem as datas",
  "state.activity.off": "desligadas: nada é recolhido",
- "state.activity.leftout": "grupos excluídos: %s"
+ "state.activity.leftout": "grupos excluídos: %s",
+ "state.activity.same": "sem alterações",
+ "state.activity.starts": "computadores que começam a recolher: %s",
+ "state.activity.stops": "computadores que deixam de recolher: %s",
+ "state.activity.newyes": "um computador acabado de inscrever (ainda não na lista) agora recolhe",
+ "state.activity.newno": "um computador acabado de inscrever (ainda não na lista) já não recolhe"
 }

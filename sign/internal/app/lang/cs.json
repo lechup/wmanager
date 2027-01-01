@@ -314,8 +314,13 @@
  "err.ssorequired": "%[1]s vyžaduje přihlášení přes své SSO: vytvořte kód na stránce Účet v panelu v relaci přihlášené přes něj a pak znovu spusťte wmanager-sign connect.",
  "state.activity": "Statistiky používání počítačů (v1.5): oznámení zaměstnancům a od kdy počítače sbírají:",
  "state.activity.none": "žádné (bez statistik)",
- "state.activity.on": "zapnuto: oznámeno %s (podle data tohoto počítače), sbíráno od %s",
- "state.activity.anew": "zapnuto znovu: každý počítač nejprve ukáže toto oznámení a sbírá až %d dní poté, ať jsou data jakákoli",
+ "state.activity.on": "zapnuto: oznámeno %s, sbíráno od %s",
+ "state.activity.anew": "zapnuto znovu: oznámeno dnes podle data tohoto počítače; každý počítač nejprve ukáže toto oznámení a sbírá až %d dní poté, ať jsou data jakákoli",
  "state.activity.off": "vypnuto: nic se nesbírá",
- "state.activity.leftout": "vynechané skupiny: %s"
+ "state.activity.leftout": "vynechané skupiny: %s",
+ "state.activity.same": "beze změny",
+ "state.activity.starts": "počítače, které začínají sbírat: %s",
+ "state.activity.stops": "počítače, které přestávají sbírat: %s",
+ "state.activity.newyes": "právě zapsaný počítač (ještě ne v seznamu) nyní sbírá",
+ "state.activity.newno": "právě zapsaný počítač (ještě ne v seznamu) už nesbírá"
 }

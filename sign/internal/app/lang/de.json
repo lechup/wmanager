@@ -314,8 +314,13 @@
  "err.ssorequired": "%[1]s erfordert eine Anmeldung über ihr SSO: Erzeugen Sie einen Code auf der Seite Konto des Panels in einer darüber angemeldeten Sitzung und starten Sie dann wmanager-sign connect erneut.",
  "state.activity": "Statistik der Computernutzung (v1.5): der Hinweis an die Mitarbeiter und ab wann die Computer erfassen:",
  "state.activity.none": "keine (keine Statistik)",
- "state.activity.on": "an: angekündigt am %s (nach dem Datum dieses Computers), erfasst ab %s",
- "state.activity.anew": "neu eingeschaltet: jeder Computer zeigt zuerst diesen Hinweis und erfasst erst %d Tage danach, was auch immer die Daten sagen",
+ "state.activity.on": "an: angekündigt am %s, erfasst ab %s",
+ "state.activity.anew": "neu eingeschaltet: heute angekündigt, nach dem Datum dieses Computers; jeder Computer zeigt zuerst diesen Hinweis und erfasst erst %d Tage danach, was auch immer die Daten sagen",
  "state.activity.off": "aus: nichts wird erfasst",
- "state.activity.leftout": "ausgenommene Gruppen: %s"
+ "state.activity.leftout": "ausgenommene Gruppen: %s",
+ "state.activity.same": "unverändert",
+ "state.activity.starts": "Computer, die mit dem Erfassen beginnen: %s",
+ "state.activity.stops": "Computer, die mit dem Erfassen aufhören: %s",
+ "state.activity.newyes": "ein gerade aufgenommener Computer (noch nicht in der Liste) erfasst jetzt",
+ "state.activity.newno": "ein gerade aufgenommener Computer (noch nicht in der Liste) erfasst nicht mehr"
 }

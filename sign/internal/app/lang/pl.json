@@ -314,8 +314,13 @@
  "err.ssorequired": "Firma %[1]s wymaga logowania przez swoje SSO: utwórz kod na stronie Konto w panelu w sesji zalogowanej przez nie, a potem ponownie uruchom wmanager-sign connect.",
  "state.activity": "Statystyki użycia komputerów (v1.5): powiadomienie dla pracowników i od kiedy komputery zbierają dane:",
  "state.activity.none": "brak (bez statystyk)",
- "state.activity.on": "włączone: ogłoszone %s (wg daty tego komputera), zbierane od %s",
- "state.activity.anew": "włączone na nowo: każdy komputer najpierw pokazuje to powiadomienie i zbiera dane dopiero %d dni później, niezależnie od dat",
+ "state.activity.on": "włączone: ogłoszone %s, zbierane od %s",
+ "state.activity.anew": "włączone na nowo: ogłoszone dziś wg daty tego komputera; każdy komputer najpierw pokazuje to powiadomienie i zbiera dane dopiero %d dni później, niezależnie od dat",
  "state.activity.off": "wyłączone: nic nie jest zbierane",
- "state.activity.leftout": "pominięte grupy: %s"
+ "state.activity.leftout": "pominięte grupy: %s",
+ "state.activity.same": "bez zmian",
+ "state.activity.starts": "komputery, które zaczynają zbierać dane: %s",
+ "state.activity.stops": "komputery, które przestają zbierać dane: %s",
+ "state.activity.newyes": "komputer dopiero zapisany (jeszcze nie na liście) teraz zbiera dane",
+ "state.activity.newno": "komputer dopiero zapisany (jeszcze nie na liście) już nie zbiera danych"
 }

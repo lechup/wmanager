@@ -478,10 +478,10 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 			add("  %s", l)
 		}
 	}
-	// The statistics of the computers' use (v1.5): what the employees are told, and from when the computers gather
-	if was, now := activityJSON(old.Activity), activityJSON(next.Activity); was != now {
+	// The statistics of the computers' use (v1.5): what the employees are told, and which computers gather from when
+	if lines := a.activityLines(old, next); len(lines) > 0 {
 		add("%s", a.t("state.activity"))
-		for _, l := range a.activityLines(old, next) {
+		for _, l := range lines {
 			add("  %s", l)
 		}
 	}
@@ -602,8 +602,6 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 	return out, shown
 }
 
-// network is a network of the state as one line: its name ("" none) and site, quoted, its subnet and router, the work
-// done there and the secrets SNMP may take there.
 // activityJSON is an activity member as it is signed ("" none), to tell a change.
 func activityJSON(x *verify.Activity) string {
 	if x == nil {
@@ -613,37 +611,129 @@ func activityJSON(x *verify.Activity) string {
 	return string(b)
 }
 
-// activityLines is the next state's activity member whole, every notice's line shown visibly: what the employees
-// are told is signed as shown.
+// activityLines is what changes of the statistics of the computers' use (v1.5) from old to next, nil when nothing:
+// the member's on or off with its days, the groups left out, each with what it was before; each language's notice
+// whole when new or changed, as the employees will read it, its title when unchanged or taken out; and the
+// computers that start or stop gathering by it (a group left out or not, a computer's groups, the default ones).
 func (a *App) activityLines(old, next *verify.State) []string {
-	x := next.Activity
-	if x == nil {
-		return []string{a.t("state.activity.none")}
-	}
 	var out []string
-	switch {
-	case x.On:
-		out = append(out, a.t("state.activity.on", x.Announced, x.Start))
+	was, now := old.Activity, next.Activity
+	if activityJSON(was) != activityJSON(now) {
+		status := func(x *verify.Activity) string {
+			switch {
+			case x == nil:
+				return a.t("state.activity.none")
+			case x.On:
+				return a.t("state.activity.on", x.Announced, x.Start)
+			default:
+				return a.t("state.activity.off")
+			}
+		}
+		left := func(x *verify.Activity) string {
+			if x == nil || len(x.LeftOut) == 0 {
+				return a.t("state.none")
+			}
+			return show.Visible(strings.Join(x.LeftOut, ", "))
+		}
+		out = append(out, status(now))
+		if was != nil && status(was) != status(now) {
+			out = append(out, "    "+a.t("state.network.was", status(was)))
+		}
 		if verify.Reannounced(old, next) {
 			out = append(out, a.t("state.activity.anew", verify.ActivityNoticeDays))
 		}
-	default:
-		out = append(out, a.t("state.activity.off"))
+		if now != nil {
+			out = append(out, a.t("state.activity.leftout", left(now)))
+			if was != nil && left(was) != left(now) {
+				out = append(out, "    "+a.t("state.network.was", left(was)))
+			}
+		}
+		had := map[string]verify.ActivityNotice{}
+		if was != nil {
+			for _, n := range was.Notice {
+				had[n.Lang] = n
+			}
+		}
+		var notices []verify.ActivityNotice
+		if now != nil {
+			notices = now.Notice
+		}
+		for _, n := range notices {
+			b, ok := had[n.Lang]
+			delete(had, n.Lang)
+			switch {
+			case ok && b == n:
+				out = append(out, fmt.Sprintf("= [%s] %s (%s)", n.Lang, noticeVisible(n.Title), a.t("state.activity.same")))
+				continue
+			case ok:
+				out = append(out, fmt.Sprintf("~ [%s] %s", n.Lang, noticeVisible(n.Title)))
+			default:
+				out = append(out, fmt.Sprintf("+ [%s] %s", n.Lang, noticeVisible(n.Title)))
+			}
+			for _, l := range strings.Split(n.Text, "\n") {
+				out = append(out, "    "+noticeVisible(l))
+			}
+		}
+		for _, l := range verify.ActivityLanguages {
+			if b, ok := had[l]; ok {
+				out = append(out, fmt.Sprintf("- [%s] %s", l, noticeVisible(b.Title)))
+			}
+		}
 	}
-	left := a.t("state.none")
-	if len(x.LeftOut) > 0 {
-		left = show.Visible(strings.Join(x.LeftOut, ", "))
-	}
-	out = append(out, a.t("state.activity.leftout", left))
-	for _, n := range x.Notice {
-		out = append(out, fmt.Sprintf("[%s] %s", n.Lang, show.Visible(n.Title)))
-		for _, l := range strings.Split(n.Text, "\n") {
-			out = append(out, "    "+show.Visible(l))
+	// Who gathers, by the state: a computer listed in both, or in next only (one not listed gathers by default_new)
+	if old.ActivityOn() || next.ActivityOn() {
+		gathers := func(st *verify.State, id string) bool { return st.Gathers(st.ViewOf(id)) }
+		inOld := map[string]bool{}
+		for _, co := range old.Computers {
+			inOld[co.ID] = true
+		}
+		var starts, stops []string
+		for _, co := range next.Computers {
+			before := inOld[co.ID] && gathers(old, co.ID)
+			switch after := gathers(next, co.ID); {
+			case after && !before:
+				starts = append(starts, co.Name)
+			case before && !after:
+				stops = append(stops, co.Name)
+			}
+		}
+		if len(starts) > 0 {
+			out = append(out, a.t("state.activity.starts", show.Visible(strings.Join(starts, ", "))))
+		}
+		if len(stops) > 0 {
+			out = append(out, a.t("state.activity.stops", show.Visible(strings.Join(stops, ", "))))
+		}
+		if b, n := gathers(old, ""), gathers(next, ""); b != n {
+			key := "state.activity.newno"
+			if n {
+				key = "state.activity.newyes"
+			}
+			out = append(out, a.t(key))
 		}
 	}
 	return out
 }
 
+// noticeVisible is a notice's line as Visible shows it, but for the letters of wmanager's ten languages (Latin-1's
+// and Latin Extended-A's, and Romanian's ș and ț) and their quotes and dashes, shown as they are so the notice can
+// be read; "<" is shown as <U+003C>, so an escape typed into the text looks like none.
+func noticeVisible(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '<':
+			b.WriteString("<U+003C>")
+		case r >= 0xC0 && r <= 0x17F && r != 0xD7 && r != 0xF7, r >= 0x218 && r <= 0x21B, strings.ContainsRune("„“”‚‘’«»–—…", r):
+			b.WriteRune(r)
+		default:
+			b.WriteString(show.Visible(string(r)))
+		}
+	}
+	return b.String()
+}
+
+// network is a network of the state as one line: its name ("" none) and site, quoted, its subnet and router, the work
+// done there and the secrets SNMP may take there.
 func (a *App) network(n verify.Network) string {
 	var work []string
 	for _, w := range []struct {

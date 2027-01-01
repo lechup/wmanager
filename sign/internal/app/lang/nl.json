@@ -314,8 +314,13 @@
  "err.ssorequired": "%[1]s vereist aanmelden via zijn SSO: maak een code op de pagina Account van het paneel in een sessie die daarmee is aangemeld en gebruik dan opnieuw wmanager-sign connect.",
  "state.activity": "Statistieken van het computergebruik (v1.5): de melding aan de medewerkers en vanaf wanneer de computers verzamelen:",
  "state.activity.none": "geen (geen statistieken)",
- "state.activity.on": "aan: aangekondigd op %s (volgens de datum van deze computer), verzameld vanaf %s",
- "state.activity.anew": "opnieuw aangezet: elke computer toont eerst deze melding en verzamelt pas %d dagen daarna, wat de data ook zeggen",
+ "state.activity.on": "aan: aangekondigd op %s, verzameld vanaf %s",
+ "state.activity.anew": "opnieuw aangezet: vandaag aangekondigd volgens de datum van deze computer; elke computer toont eerst deze melding en verzamelt pas %d dagen daarna, wat de data ook zeggen",
  "state.activity.off": "uit: er wordt niets verzameld",
- "state.activity.leftout": "uitgezonderde groepen: %s"
+ "state.activity.leftout": "uitgezonderde groepen: %s",
+ "state.activity.same": "ongewijzigd",
+ "state.activity.starts": "computers die beginnen met verzamelen: %s",
+ "state.activity.stops": "computers die stoppen met verzamelen: %s",
+ "state.activity.newyes": "een net ingeschreven computer (nog niet in de lijst) verzamelt nu",
+ "state.activity.newno": "een net ingeschreven computer (nog niet in de lijst) verzamelt niet meer"
 }

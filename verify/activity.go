@@ -21,7 +21,8 @@ type Activity struct {
 	On bool `json:"on"`
 	// Announced is the day gathering was turned on (YYYY-MM-DD, wmanager-sign's own clock, its local date): set in
 	// the first state that turns it on after one with it off or missing, kept in the states after while it stays on;
-	// "" while off.
+	// "" while off. A state held signed by an administrator removed since counts as none: the next one is announced
+	// anew (wmanager-sign knows nothing of it as its own).
 	Announced string `json:"announced"`
 	// Start is the first day gathered (YYYY-MM-DD, each computer's local date): at least ActivityNoticeDays after
 	// Announced while on; "" or a day while off (the panel keeps what it had).
@@ -52,6 +53,7 @@ const ActivityNoticeDays = 14
 const (
 	MaxNoticeTitle = 100
 	MaxNoticeText  = 4000
+	MaxNoticeLines = 100 // a text's lines, blank ones too
 )
 
 // DayLayout is how the activity member writes a day.
@@ -98,12 +100,12 @@ func checkActivity(a *Activity) error {
 		}
 		return nil
 	}
+	if a.Start == "" || len(a.Notice) == 0 {
+		return bad("state: activity: on without a start or a notice")
+	}
 	announced, ok := ParseDay(a.Announced)
 	if !ok {
 		return bad("state: activity: announced %q not a day", a.Announced)
-	}
-	if a.Start == "" || len(a.Notice) == 0 {
-		return bad("state: activity: on without a start or a notice")
 	}
 	if start, _ := ParseDay(a.Start); start.Before(announced.AddDate(0, 0, ActivityNoticeDays)) {
 		return bad("state: activity: start %s less than %d days after it was announced, %s", a.Start,
@@ -121,12 +123,21 @@ func checkNoticeText(what, s string, max int, lines bool) error {
 	if !lines && strings.Contains(s, "\n") {
 		return bad("state: activity: a notice's %s of more than one line", what)
 	}
+	if strings.Count(s, "\n") >= MaxNoticeLines {
+		return bad("state: activity: a notice's %s of more than %d lines", what, MaxNoticeLines)
+	}
 	for _, l := range strings.Split(s, "\n") {
-		if !printable(l) {
+		if !printable(l) || strings.ContainsFunc(l, noticeInvisible) {
 			return bad("state: activity: a notice's %s with a control or invisible character", what)
 		}
 	}
 	return nil
+}
+
+// noticeInvisible is a character a notice's text has no use for that shows nothing, beyond those no name takes
+// (printable): the combining grapheme joiner, Khmer's inherent vowels, the variation selectors.
+func noticeInvisible(r rune) bool {
+	return r == 0x034F || r == 0x17B4 || r == 0x17B5 || r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF
 }
 
 // NeedsActivityLevel says whether the state has anything of level 7 (ActivityLevel).
@@ -149,9 +160,10 @@ func (s *State) Gathers(v View) bool {
 // ActivityOn says whether a state has gathering on.
 func (s *State) ActivityOn() bool { return s != nil && s.Activity != nil && s.Activity.On }
 
-// Reannounced says whether next turns gathering on anew after held: held had it off or missing (or is none), or
-// next names another announced day. A computer then gathers only ActivityNoticeDays after it shows next's notice
-// (agent.md), so a state signed against an older one can't skip the notice.
+// Reannounced says whether next turns gathering on anew after held, as wmanager-sign shows it: held had it off or
+// missing (or is none, as a state not held here), or next names another announced day. What a computer makes of
+// it (its own 14 days from the notice it shows, and one enrolled later) is the agent's, part 44e-3: it keeps which
+// announced day's notice it showed, not only the state it holds.
 func Reannounced(held, next *State) bool {
 	return next.ActivityOn() && (!held.ActivityOn() || held.Activity.Announced != next.Activity.Announced)
 }

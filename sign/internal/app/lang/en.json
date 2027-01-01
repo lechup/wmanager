@@ -314,8 +314,13 @@
  "err.ssorequired": "%[1]s requires a sign-in through its SSO: make a code on the panel's page Account in a session signed in through it, then run wmanager-sign connect again.",
  "state.activity": "Statistics of the computers' use (v1.5): the notice the employees get, and from when the computers gather:",
  "state.activity.none": "none (no statistics)",
- "state.activity.on": "on: announced %s (by this computer's date), gathered from %s",
- "state.activity.anew": "turned on anew: each computer shows this notice first and gathers only %d days after it, whatever the dates",
+ "state.activity.on": "on: announced %s, gathered from %s",
+ "state.activity.anew": "turned on anew: announced today by this computer's date; each computer shows this notice first and gathers only %d days after it, whatever the dates",
  "state.activity.off": "off: nothing gathered",
- "state.activity.leftout": "groups left out: %s"
+ "state.activity.leftout": "groups left out: %s",
+ "state.activity.same": "unchanged",
+ "state.activity.starts": "computers that start gathering: %s",
+ "state.activity.stops": "computers that stop gathering: %s",
+ "state.activity.newyes": "a computer just enrolled (not listed yet) now gathers",
+ "state.activity.newno": "a computer just enrolled (not listed yet) no longer gathers"
 }

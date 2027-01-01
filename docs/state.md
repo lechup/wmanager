@@ -155,7 +155,15 @@ next state has one. `wmanager-sign` shows it added, changed and taken out as any
 setting of the day never makes. A computer doesn't refuse one: it may have missed the states between (gathering
 turned off and on again while it was away, so the announced day is new), and a refusal would leave it on its old
 state for good. It takes the state and, as after a state with gathering off, gathers only 14 days after it shows
-the new notice (`verify.Reannounced`; [agent](agent.md), part 44e-3).
+the new notice: it keeps which announced day's notice it showed and when ([agent](agent.md), part 44e-3). A state
+held signed by an administrator removed since counts as none for `wmanager-sign`: the next state announces gathering
+anew, and every computer shows the notice again and waits its 14 days.
+
+`wmanager-sign` shows the member when anything of it changes, with what it was before: on or off with its days,
+whether it turns on anew, the groups left out, each language's notice (whole when new or changed, its title when
+unchanged or taken out; the letters of the ten languages shown as they are, `<` as `<U+003C>`); and, whenever
+gathering is on before or after, the computers that start or stop gathering by it (a group left out, a computer's
+groups, the default ones, and whether a computer just enrolled gathers).
 
 Until part 44e-3 the agents tell level 6 (`verify.StateLevel`), so the server gives no state with the member; an
 agent of part 44e-1 parses one with it but does nothing with it, and the helper stays off (part 44a-2).

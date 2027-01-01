@@ -77,6 +77,9 @@ func TestStateActivity(t *testing.T) {
 		"a text with an invisible":   func(a *verify.Activity) { a.Notice[0].Text = "One​Two" },
 		"a text with a bidi control": func(a *verify.Activity) { a.Notice[0].Text = "One‮Two" },
 		"a group left out twice":     func(a *verify.Activity) { a.LeftOut = []string{"laptops", "Laptops"} },
+		"a variation selector":       func(a *verify.Activity) { a.Notice[0].Text = "One\ufe0fTwo" },
+		"a grapheme joiner":          func(a *verify.Activity) { a.Notice[0].Text = "One\u034fTwo" },
+		"a text of 101 lines":        func(a *verify.Activity) { a.Notice[0].Text = "a" + strings.Repeat("\n", verify.MaxNoticeLines) + "b" },
 		"a bad group":                func(a *verify.Activity) { a.LeftOut = []string{"a/b"} },
 	} {
 		s := withActivity(t)
@@ -88,7 +91,7 @@ func TestStateActivity(t *testing.T) {
 	// At the limits: taken
 	s = withActivity(t)
 	s.Activity.Notice[0].Title = strings.Repeat("ą", verify.MaxNoticeTitle)
-	s.Activity.Notice[0].Text = strings.Repeat("ą", verify.MaxNoticeText)
+	s.Activity.Notice[0].Text = strings.Repeat("ą", verify.MaxNoticeText-verify.MaxNoticeLines) + strings.Repeat("\n", verify.MaxNoticeLines-1) + "ą"
 	s.Activity.Start = "2027-01-18"
 	if _, err := verify.ParseState(marshal(t, s)); err != nil {
 		t.Fatalf("at the limits: %v", err)
@@ -191,8 +194,12 @@ func TestDraftActivity(t *testing.T) {
 		t.Fatalf("on: %v", err)
 	}
 	d.Activity = &verify.Activity{On: true, Start: "2027-01-18"}
-	if err := d.Check(); !errors.Is(err, verify.ErrStatement) {
+	if err := d.Check(); !errors.Is(err, verify.ErrStatement) || !strings.Contains(err.Error(), "on without a start or a notice") {
 		t.Fatalf("on without a notice: %v", err)
+	}
+	d.Activity = &verify.Activity{On: true, Notice: s.Activity.Notice}
+	if err := d.Check(); !errors.Is(err, verify.ErrStatement) || !strings.Contains(err.Error(), "on without a start or a notice") {
+		t.Fatalf("on without a start: %v", err)
 	}
 	d.Activity = &verify.Activity{On: false}
 	if err := d.Check(); err != nil || d.Filled().Activity.Notice == nil || d.Filled().Activity.LeftOut == nil {
