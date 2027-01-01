@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // The notice's window takes only a notice it can show: none, or one that isn't JSON or has no text, ends it at once.
@@ -20,6 +24,96 @@ func TestNoticeWindowInput(t *testing.T) {
 		if code := NoticeWindow(strings.NewReader(in), &out); code != 1 || out.Len() != 0 {
 			t.Errorf("%.20q: %d %q", in, code, out.String())
 		}
+	}
+}
+
+// The notice's windows as the gathering keeps them (a program of Windows' standing for the window): one ended by its
+// OK told and counted, out of the windows before its handle is closed, a look asked for at once; one of a text no
+// longer to show told with the notice it showed, not counted; one the service ends (endNotices) not counted either,
+// its session's end noted.
+func TestNoticeWindowsKept(t *testing.T) {
+	var mu sync.Mutex
+	var oks [][3]string
+	text := "Text."
+	a := &Activity{Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Notice: func() (string, string, string, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			return "2027-01-01", "Statistics", text, true
+		},
+		NoticeOK: func(day, caption, tx string) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			oks = append(oks, [3]string{day, caption, tx})
+			return tx == text
+		}}
+	a.notices, a.noticeEnded, a.kick = map[noticeKey]noticeShown{}, map[noticeKey]time.Time{}, make(chan struct{}, 1)
+	run := func(k noticeKey, shows string, args ...string) *exec.Cmd {
+		t.Helper()
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ir, iw, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Stdout, cmd.Stdin = pw, ir
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pw.Close()
+		ir.Close()
+		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE|
+			windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := noticeShown{h, pr, iw, "2027-01-01", "Statistics", shows}
+		a.mu.Lock()
+		a.notices[k] = n
+		a.mu.Unlock()
+		a.wg.Add(1)
+		go a.readNotice(k, n)
+		return cmd
+	}
+	kept := func(k noticeKey) (shown, ended bool) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		_, shown = a.notices[k]
+		_, ended = a.noticeEnded[k]
+		return shown, ended
+	}
+	// Its OK: counted, a look at once
+	k := noticeKey{1, 100}
+	c := run(k, "Text.", "cmd.exe", "/c", "echo ok")
+	a.wg.Wait()
+	c.Wait()
+	if shown, ended := kept(k); len(oks) != 1 || oks[0] != [3]string{"2027-01-01", "Statistics", "Text."} || shown ||
+		!ended {
+		t.Fatalf("the OK: %v %v %v", oks, shown, ended)
+	}
+	select {
+	case <-a.kick:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no look after the OK")
+	}
+	// An OK of the text before: told with it, not counted
+	c = run(noticeKey{2, 200}, "An older text.", "cmd.exe", "/c", "echo ok")
+	a.wg.Wait()
+	c.Wait()
+	if len(oks) != 2 || oks[1][2] != "An older text." {
+		t.Fatalf("the text before: %v", oks)
+	}
+	// Ended by the service: none told
+	k = noticeKey{3, 300}
+	c = run(k, "Text.", "cmd.exe", "/c", "pause")
+	a.endNotices(func(noticeShown) bool { return true })
+	a.wg.Wait()
+	c.Wait()
+	if shown, ended := kept(k); len(oks) != 2 || shown || !ended {
+		t.Fatalf("ended by the service: %v %v %v", oks, shown, ended)
 	}
 }
 
@@ -75,7 +169,7 @@ func TestNoticeWindowTrial(t *testing.T) {
 			defer mu.Unlock()
 			return "2027-01-01", caption, text, show
 		},
-		NoticeOK: func(day string) bool {
+		NoticeOK: func(day, _, _ string) bool {
 			mu.Lock()
 			defer mu.Unlock()
 			oks++

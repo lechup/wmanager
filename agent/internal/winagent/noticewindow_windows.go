@@ -196,7 +196,7 @@ func NoticeWindow(in io.Reader, out io.Writer) int {
 	w.layout(hwnd)
 	procShowWindow.Call(hwnd, swShowNormal)
 	procSetForegroundWindow.Call(hwnd)
-	procSetFocus.Call(w.ok) // Enter presses it, Tab goes to the text
+	procSetFocus.Call(w.edit) // the text first: a key that wakes the screen, or typed elsewhere, doesn't press the OK
 	var m winMsg
 	for {
 		if r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) <= 0 {
@@ -217,19 +217,23 @@ func NoticeWindow(in io.Reader, out io.Writer) int {
 	return 2
 }
 
-// key takes Tab (the text and the OK in turn) and Enter (the OK) in the window: the text, a multi-line edit control,
-// would keep them, the window being no dialog (trial 71).
+// key takes Tab (the text and the OK in turn) and Enter (the OK, once it has the focus) in the window: the text, a
+// multi-line edit control, would keep them, the window being no dialog (trial 71). Enter in the text does nothing:
+// the OK is the notice seen, pressed only on purpose.
 func (w *noticeWindow) key(hwnd, vk uintptr) bool {
+	focus, _, _ := procGetFocus.Call()
 	switch vk {
 	case vkTab:
 		next := w.edit
-		if f, _, _ := procGetFocus.Call(); f == w.edit {
+		if focus == w.edit {
 			next = w.ok
 		}
 		procSetFocus.Call(next)
 		return true
 	case vkReturn:
-		procSendMessageW.Call(hwnd, wmCommand, idOK, w.ok)
+		if focus == w.ok {
+			procSendMessageW.Call(hwnd, wmCommand, idOK, w.ok)
+		}
 		return true
 	}
 	return false

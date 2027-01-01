@@ -15,9 +15,10 @@ import (
 // the computer gathers from the start date, but never before 14 days after an employee first signed in past that
 // notice (decided 2027-01-01: each computer counts its own 14 days, one enrolled later too). A new announced day is
 // a new notice: its 14 days are counted again. A computer in a group left out shows nothing (decided 2027-01-01).
-// Where the sign-in screen can't show it, the company holding a legal notice of its own there or Windows signing in
-// by itself (which the legal notice would hold, trial 53), the helper shows it in each session (part 44e-3b): until
-// then such a computer doesn't gather.
+// Where the sign-in screen can't show it (the company holding a legal notice of its own there or in Winlogon's older
+// place, or Windows signing in by itself, which the legal notice would hold: trials 53 and 71), the service shows it
+// in a window of its own in each employee's session until one first presses its OK (part 44e-3b, NoticeToShow and
+// NoticeOK; decided 2027-01-01), the OK its showing.
 
 // ActivityNoticeFile is what the agent keeps of the notice.
 const ActivityNoticeFile = "activity-notice.json"
@@ -163,23 +164,25 @@ func theAgents(caption, text string, mine ...[2]string) bool {
 	return is(caption, 0) && is(text, 1)
 }
 
-// NoticeToShow is the notice the helper shows in the employees' sessions (part 44e-3b), with its announced day: while
+// NoticeToShow is the notice the window shows in the employees' sessions (part 44e-3b), with its announced day: while
 // the held state has the computer gather, the sign-in can't show it (the company's own legal notice there, or an
-// automatic sign-in), and nobody pressed its OK yet (decided 2027-01-01); ok false otherwise.
+// automatic sign-in), and nobody pressed its OK yet (decided 2027-01-01); ok false otherwise, and while the clock is
+// behind the setting it follows (an OK not counted then: shown once the clock is past it).
 func (a *Agent) NoticeToShow() (announced, caption, text string, ok bool) {
 	act, gathers := a.activityHere()
 	k := a.noticeNow.Load()
-	if !gathers || k == nil || k.Announced != act.Announced || !k.Helper || !k.Shown.IsZero() {
+	if !gathers || k == nil || k.Announced != act.Announced || !k.Helper || !k.Shown.IsZero() ||
+		a.now().Before(later(k.Floor, k.Set)) {
 		return "", "", "", false
 	}
 	caption, text = noticeOf(act.Notice)
 	return act.Announced, caption, text, true
 }
 
-// NoticeOK notes that an employee pressed the OK of the helper's notice of the announced day: shown then, its 14 days
-// counted from it. False when it isn't counted: not the notice the helper is to show (NoticeToShow), or the clock
-// behind the setting it follows (the OK is asked for again).
-func (a *Agent) NoticeOK(announced string) bool {
+// NoticeOK notes that an employee pressed the OK of the window's notice, as NoticeToShow gave it: shown then, its 14
+// days counted from it. False when it isn't counted: not the notice to show now (another announced day, another text,
+// none), or the clock behind the setting it follows (the OK is asked for again).
+func (a *Agent) NoticeOK(announced, caption, text string) bool {
 	a.noticeMu.Lock()
 	defer a.noticeMu.Unlock()
 	kept := a.noticeNow.Load()
@@ -187,6 +190,9 @@ func (a *Agent) NoticeOK(announced string) bool {
 	if !gathers || kept == nil || kept.Announced != announced || act.Announced != announced || !kept.Helper ||
 		!kept.Shown.IsZero() {
 		return false
+	}
+	if c, t := noticeOf(act.Notice); c != caption || t != text {
+		return false // a window of the text before: the new one shown instead
 	}
 	now := a.now()
 	if floor := later(kept.Floor, kept.Set); now.Before(floor) {

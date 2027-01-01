@@ -40,9 +40,9 @@ type Activity struct {
 	Gathering    func(time.Time) bool
 	SourcesEvery time.Duration // how often the sources are read; 0: SourcesEvery
 	// Notice is the statistics' notice to show in the employees' sessions, with its announced day (ok false: none);
-	// NoticeOK is told an employee pressed its OK, false when it isn't counted (shown again)
+	// NoticeOK is told an employee pressed the OK of a notice it gave, false when it isn't counted (shown again)
 	Notice   func() (announced, caption, text string, ok bool)
-	NoticeOK func(announced string) bool
+	NoticeOK func(announced, caption, text string) bool
 
 	g     *activity.Gatherer
 	ss    *activity.Sessions
@@ -74,12 +74,19 @@ type noticeKey struct {
 	logon int64
 }
 
-// noticeShown is a notice's window shown in a session: its process, its pipe's end the service reads, and the
-// announced day of the notice it shows.
+// noticeShown is a notice's window shown in a session: its process, its pipes' ends the service reads and writes (the
+// notice given on its input), and the notice it shows.
 type noticeShown struct {
-	proc      windows.Handle
-	out       *os.File
-	announced string
+	proc                     windows.Handle
+	out, in                  *os.File
+	announced, caption, text string
+}
+
+// stop ends the window and closes its pipes (cancelling a read or a write the window's account would hold on).
+func (n noticeShown) stop() {
+	windows.TerminateProcess(n.proc, 0)
+	n.out.Close()
+	n.in.Close()
 }
 
 // NoticeAgain is how long after a notice's window ended otherwise than by a counted OK (ended by the employee, or
@@ -243,7 +250,9 @@ func (a *Activity) look() {
 	if a.Notice != nil {
 		announced, caption, text, show = a.Notice()
 	}
-	a.endNotices(func(n noticeShown) bool { return !show || n.announced != announced })
+	a.endNotices(func(n noticeShown) bool {
+		return !show || n.announced != announced || n.caption != caption || n.text != text
+	})
 	if !on && !show {
 		return
 	}
@@ -309,8 +318,7 @@ func (a *Activity) endNotices(end func(noticeShown) bool) {
 	defer a.mu.Unlock()
 	for _, n := range a.notices {
 		if end(n) {
-			windows.TerminateProcess(n.proc, 0)
-			n.out.Close()
+			n.stop()
 		}
 	}
 }
@@ -318,8 +326,9 @@ func (a *Activity) endNotices(end func(noticeShown) bool) {
 // showNotice shows the notice in each employee's session connected without its window: one ended otherwise than
 // by a counted OK shown again after NoticeAgain.
 func (a *Activity) showNotice(now time.Time, list []activity.Session, announced, caption, text string) {
-	in, err := json.Marshal(noticeInput{Caption: caption, Text: text})
+	input, err := json.Marshal(noticeInput{Caption: caption, Text: text})
 	if err != nil {
+		a.Log.Warn("the statistics' notice: not given to its window", "err", err)
 		return
 	}
 	a.mu.Lock()
@@ -342,7 +351,7 @@ func (a *Activity) showNotice(now time.Time, list []activity.Session, announced,
 		if !s.Active || shown || was && now.Sub(ended) < NoticeAgain {
 			continue
 		}
-		proc, out, pid, err := a.spawn(s.ID, "activity-notice", true, in)
+		proc, out, in, pid, err := a.spawn(s.ID, "activity-notice", true)
 		a.mu.Lock()
 		if err != nil {
 			a.noticeEnded[k] = now
@@ -352,11 +361,16 @@ func (a *Activity) showNotice(now time.Time, list []activity.Session, announced,
 			a.kickAfter(NoticeAgain)
 			continue
 		}
-		n := noticeShown{proc, out, announced}
+		n := noticeShown{proc, out, in, announced, caption, text}
 		a.notices[k] = n
 		a.mu.Unlock()
-		a.Log.Info("the statistics' notice shown by the helper", "session", s.ID, "pid", pid, "announced", announced)
-		a.wg.Add(1)
+		a.Log.Info("the statistics' notice shown in its window", "session", s.ID, "pid", pid, "announced", announced)
+		a.wg.Add(2)
+		go func() { // more than a pipe's buffer: given while the window reads it (stop cancels it)
+			defer a.wg.Done()
+			in.Write(input)
+			in.Close()
+		}()
 		go a.readNotice(k, n)
 	}
 }
@@ -368,32 +382,40 @@ func (a *Activity) readNotice(k noticeKey, n noticeShown) {
 	n.out.Close()
 	counted := false
 	if s := strings.TrimRight(string(line), "\r\n"); s == "ok" && a.NoticeOK != nil {
-		counted = a.NoticeOK(n.announced)
+		counted = a.NoticeOK(n.announced, n.caption, n.text)
 	}
 	var code uint32
 	windows.WaitForSingleObject(n.proc, 10_000)
 	if err := windows.GetExitCodeProcess(n.proc, &code); err != nil {
 		code = 1
 	}
-	windows.CloseHandle(n.proc)
-	a.mu.Lock()
+	a.mu.Lock() // out of the windows first: endNotices never terminates a handle closed, whose value Windows gives again
 	delete(a.notices, k)
 	a.noticeEnded[k] = time.Now()
 	a.mu.Unlock()
-	if counted {
+	n.in.Close()
+	windows.CloseHandle(n.proc)
+	switch {
+	case counted:
 		a.Log.Info("the statistics' notice: an employee pressed its OK", "session", k.id)
 		a.kickAfter(time.Millisecond) // the other sessions' windows ended at once
-		return
+	case a.Notice == nil:
+	default:
+		if announced, caption, text, show := a.Notice(); !show || announced != n.announced || caption != n.caption ||
+			text != n.text {
+			a.Log.Info("the statistics' notice: its window ended, the notice to show no more", "session", k.id)
+			return
+		}
+		a.Log.Info("the statistics' notice: its window ended without a counted OK", "session", k.id, "exit",
+			fmt.Sprintf("%#x", code), "again in", NoticeAgain.String())
+		a.kickAfter(NoticeAgain)
 	}
-	a.Log.Info("the statistics' notice: its window ended without a counted OK", "session", k.id, "exit",
-		fmt.Sprintf("%#x", code), "again in", NoticeAgain.String())
-	a.kickAfter(NoticeAgain)
 }
 
 // start starts a helper in a session.
 func (a *Activity) start(st activity.Start) {
 	began := time.Now()
-	proc, pr, pid, err := a.spawn(st.ID, "activity", false, nil)
+	proc, pr, _, pid, err := a.spawn(st.ID, "activity", false)
 	if err != nil {
 		wait := a.ss.Ended(st, 0, time.Now())
 		a.Log.Warn("the activity: the helper didn't start", "session", st.ID, "err", err, "again in", wait.String())
@@ -410,17 +432,19 @@ func (a *Activity) start(st activity.Start) {
 }
 
 // spawn starts the agent's program (Helper) with args in a session with its token, on its desktop, its standard
-// output a pipe that only it gets, and its standard input one holding in (none when nil); its windows hidden, or
-// shown (the notice's). It gives the process, the pipe's end the service reads, and its id.
-func (a *Activity) spawn(id uint32, args string, shown bool, in []byte) (windows.Handle, *os.File, uint32, error) {
+// output a pipe that only it gets; shown (the notice's), its windows shown and its standard input a pipe too, else
+// hidden with none. It gives the process, the pipes' ends the service reads and writes (in nil when hidden), and its
+// id.
+func (a *Activity) spawn(id uint32, args string, shown bool) (proc windows.Handle, out, in *os.File, pid uint32,
+	err error) {
 	var token windows.Token
 	if err := windows.WTSQueryUserToken(id, &token); err != nil {
-		return 0, nil, 0, fmt.Errorf("the session's token: %w", err)
+		return 0, nil, nil, 0, fmt.Errorf("the session's token: %w", err)
 	}
 	defer token.Close()
 	env, err := token.Environ(false)
 	if err != nil {
-		return 0, nil, 0, fmt.Errorf("the account's environment: %w", err)
+		return 0, nil, nil, 0, fmt.Errorf("the account's environment: %w", err)
 	}
 	var block []uint16
 	for _, kv := range env {
@@ -430,25 +454,25 @@ func (a *Activity) spawn(id uint32, args string, shown bool, in []byte) (windows
 	block = append(block, 0)
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		return 0, nil, 0, err
+		return 0, nil, nil, 0, err
 	}
 	defer pw.Close() // the child's end of it only
 	handles := []windows.Handle{windows.Handle(pw.Fd())}
 	var inR, inW *os.File
-	if in != nil {
+	if shown {
 		if inR, inW, err = os.Pipe(); err != nil {
 			pr.Close()
-			return 0, nil, 0, err
+			return 0, nil, nil, 0, err
 		}
 		defer inR.Close()
 		handles = append(handles, windows.Handle(inR.Fd()))
 	}
-	fail := func(err error) (windows.Handle, *os.File, uint32, error) {
+	fail := func(err error) (windows.Handle, *os.File, *os.File, uint32, error) {
 		pr.Close()
 		if inW != nil {
 			inW.Close()
 		}
-		return 0, nil, 0, err
+		return 0, nil, nil, 0, err
 	}
 	for _, h := range handles {
 		if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
@@ -488,13 +512,7 @@ func (a *Activity) spawn(id uint32, args string, shown bool, in []byte) (windows
 		return fail(err)
 	}
 	windows.CloseHandle(pi.Thread)
-	if inW != nil {
-		go func() { // more than a pipe's buffer: given while the child reads it
-			inW.Write(in)
-			inW.Close()
-		}()
-	}
-	return pi.Process, pr, pi.ProcessId, nil
+	return pi.Process, pr, inW, pi.ProcessId, nil
 }
 
 // read takes a helper's lines until it ends, then tells its end; a line it may not give ends it.

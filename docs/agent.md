@@ -1810,8 +1810,10 @@ Part 44e-3 ([The notice and the start date](v1.5.md#the-notice-and-the-start-dat
   44e-3b): in each employee's connected session, one already open too, a window of its own (`wmanager-agent
   activity-notice`, started with the session's token as the helper is, the notice given on its input: the title,
   the text to scroll, OK, no other way to close it), until an employee first presses its OK (decided 2027-01-01);
-  then no window again until a new announced day. A window ended otherwise (by the employee, or not started) is shown
-  again a minute after.
+  then no window again until a new announced day. The text has the focus first and Enter presses the OK only once it
+  has it (Tab), so a key that wakes the screen, or typed elsewhere, doesn't. A window ended otherwise (by the
+  employee, or not started) is shown again a minute after; one of a text no longer to show is ended, its OK not
+  counted, and the new one shown; none is shown while the clock is behind the setting it follows.
 - **Shown:** at the first sign-in of an employee's session (its sign-in's time, `WTSSessionInfoEx`) after the agent
   set the notice, while the sign-in shows it; or, where it can't, when an employee presses the window's OK
   (`NoticeOK`, the service's time, not counted with the clock behind the setting it follows: shown again). Shown
