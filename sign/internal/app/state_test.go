@@ -863,6 +863,73 @@ func TestStateNetworks(t *testing.T) {
 	}
 }
 
+// The state's activity member (v1.5, 44e) signed as the draft has it but for its announced day, this program's own:
+// today when gathering turns on, kept while it stays on, whatever the server's draft says; shown whole before; a
+// start less than 14 days after it refused; turned off, then on again anew.
+func TestStateActivity(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
+	d := draft([]verify.Computer{office3}, map[string]string{})
+	now := srv.Now().Local()
+	day := func(n int) string { return now.AddDate(0, 0, n).Format(verify.DayLayout) }
+	activity := verify.Activity{On: true, Announced: "2020-01-01", Start: day(14), LeftOut: []string{"laptops"},
+		Notice: []verify.ActivityNotice{{Lang: "pl", Title: "Statystyki pracy", Text: "Od dnia startu zbieramy czas pracy.\n\nSzczegóły w regulaminie."},
+			{Lang: "en", Title: "Work statistics", Text: "The computers count active time."}}}
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	out := w.anna.must("1\n"+typedID(office3.ID)+"\nyes\n", "sign", "Acme")
+	for _, want := range []string{"Statistics of the computers' use (v1.5)",
+		"on: announced " + day(0) + " (by this computer's date), gathered from " + day(14),
+		"turned on anew: each computer shows this notice first and gathers only 14 days after it",
+		"groups left out: laptops", "[pl] Statystyki pracy", "    Od dnia startu zbieramy czas pracy.", "    Szczeg<U+00F3><U+0142>y w regulaminie.",
+		"[en] Work statistics", "    The computers count active time."} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("not shown %q:\n%s", want, out)
+		}
+	}
+	st := srv.NewestState(acme)
+	if st == nil || !st.ActivityOn() || st.Activity.Announced != day(0) || st.Activity.Start != day(14) || len(st.Activity.Notice) != 2 {
+		t.Fatalf("the state signed: %+v", st.Activity)
+	}
+	// Kept on, a later start, the server's draft naming another announced day: the state held's kept
+	activity.Start, activity.Announced = day(20), day(-30)
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "on: announced "+day(0)+" (by this computer's date), gathered from "+day(20)) || strings.Contains(out, "turned on anew") {
+		t.Fatalf("kept on:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st.Activity.Announced != day(0) || st.Activity.Start != day(20) {
+		t.Fatalf("kept on: %+v", st.Activity)
+	}
+	// Turned off, then on again: announced anew; a start 13 days after refused (the draft left, the last here)
+	activity.On = false
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "off: nothing gathered") {
+		t.Fatalf("off:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st.ActivityOn() || st.Activity.Announced != "" {
+		t.Fatalf("off: %+v", st.Activity)
+	}
+	activity.On, activity.Start = true, day(14)
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "turned on anew") {
+		t.Fatalf("on again:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st.Activity.Announced != day(0) || !st.ActivityOn() {
+		t.Fatalf("on again: %+v", st.Activity)
+	}
+	activity.Start = day(13)
+	d["activity"] = activity
+	srv.Draft(w.anna.account, acme, "state", d)
+	if _, err := w.anna.run("1\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "less than 14 days after it was announced") {
+		t.Fatalf("13 days: %v", err)
+	}
+}
+
 // A state's version checked before it is signed (stage 6d, decided 2026-12-01): its files against its release's
 // SHA256SUMS fetched from the releases (GitHub's; here a test's), signed with the release certificate the state
 // names; a file the release doesn't name so, another certificate's release, or one that can't be fetched: not signed.

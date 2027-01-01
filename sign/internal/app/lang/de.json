@@ -311,5 +311,11 @@
  "err.closed": "Laut Server ist %[1]s von seinem Eigentümer geschlossen: Für sie wird nichts signiert. Sie wird nach %[2]s gelöscht, sofern sie nicht wieder geöffnet wird.",
  "err.closednow": "Laut Server ist die Firma geschlossen: Für sie wird nichts signiert.",
  "status.ssorequired": "%[1]s (%[2]s): sie erfordert eine Anmeldung über ihr SSO, und der Code dieser Verbindung stammt aus einer Sitzung, die nicht darüber angemeldet war: Erzeugen Sie einen Code in einer solchen Sitzung und verbinden Sie sich erneut. Bis dahin wird für sie nichts signiert.",
- "err.ssorequired": "%[1]s erfordert eine Anmeldung über ihr SSO: Erzeugen Sie einen Code auf der Seite Konto des Panels in einer darüber angemeldeten Sitzung und starten Sie dann wmanager-sign connect erneut."
+ "err.ssorequired": "%[1]s erfordert eine Anmeldung über ihr SSO: Erzeugen Sie einen Code auf der Seite Konto des Panels in einer darüber angemeldeten Sitzung und starten Sie dann wmanager-sign connect erneut.",
+ "state.activity": "Statistik der Computernutzung (v1.5): der Hinweis an die Mitarbeiter und ab wann die Computer erfassen:",
+ "state.activity.none": "keine (keine Statistik)",
+ "state.activity.on": "an: angekündigt am %s (nach dem Datum dieses Computers), erfasst ab %s",
+ "state.activity.anew": "neu eingeschaltet: jeder Computer zeigt zuerst diesen Hinweis und erfasst erst %d Tage danach, was auch immer die Daten sagen",
+ "state.activity.off": "aus: nichts wird erfasst",
+ "state.activity.leftout": "ausgenommene Gruppen: %s"
 }

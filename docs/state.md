@@ -128,6 +128,38 @@ before anything is fetched. An agent of level 5 and before refuses a state with 
 once every computer of the company tells level 6, and the state's page warns of a computer that doesn't while the
 next state has one. `wmanager-sign` shows it added, changed and taken out as any other setting.
 
+**Level 7** (v1.5, requirement 44, [its design](v1.5.md#the-notice-and-the-start-date); `verify.ActivityLevel`) adds
+`activity`, the statistics of the computers' use, left out of a state without it:
+
+```json
+"activity": {"on": true, "announced": "2027-01-04", "start": "2027-01-18",
+             "notice": [{"lang": "pl", "title": "Statystyki pracy", "text": "Od 18 stycznia…\n\nSzczegóły w regulaminie."},
+                        {"lang": "en", "title": "Work statistics", "text": "From 18 January…"}],
+             "left_out": ["laptops"]}
+```
+
+- `on`: whether the computers gather. `announced` is the day it was turned on (YYYY-MM-DD), which `wmanager-sign`
+  sets by its own clock, its local date: today in the first state that turns it on after one with it off or missing,
+  the state held's in the states after while it stays on; `""` while off. The draft's is not used.
+- `start`: the first day gathered (YYYY-MM-DD, each computer's local date), at least 14 days after `announced` while
+  on (`verify.ActivityNoticeDays`); while off `""` or a day the panel keeps.
+- `notice`: the company's notice, one per language among wmanager's ten (`verify.ActivityLanguages`), each language
+  once; a title (one line, at most 100 characters) and a text (at most 4000, lines split by `\n`), neither empty
+  nor spaced around, with no control, formatting or invisible character. One at least while on. The computers show
+  them one after another at Windows' sign-in, and the employee's page of the panel shows them.
+- `left_out`: groups whose computers gather nothing: a computer in any of them, its own or a default group,
+  regardless of case (`State.Gathers`).
+
+`verify` refuses a start less than 14 days after the announced day, in `wmanager-sign` and on the computers;
+`wmanager-sign` refuses an announced day moved while gathering stays on (`verify.CheckActivityAfter`), which its own
+setting of the day never makes. A computer doesn't refuse one: it may have missed the states between (gathering
+turned off and on again while it was away, so the announced day is new), and a refusal would leave it on its old
+state for good. It takes the state and, as after a state with gathering off, gathers only 14 days after it shows
+the new notice (`verify.Reannounced`; [agent](agent.md), part 44e-3).
+
+Until part 44e-3 the agents tell level 6 (`verify.StateLevel`), so the server gives no state with the member; an
+agent of part 44e-1 parses one with it but does nothing with it, and the helper stays off (part 44a-2).
+
 ## Editing in the panel
 
 Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator

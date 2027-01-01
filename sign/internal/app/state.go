@@ -478,6 +478,13 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 			add("  %s", l)
 		}
 	}
+	// The statistics of the computers' use (v1.5): what the employees are told, and from when the computers gather
+	if was, now := activityJSON(old.Activity), activityJSON(next.Activity); was != now {
+		add("%s", a.t("state.activity"))
+		for _, l := range a.activityLines(old, next) {
+			add("  %s", l)
+		}
+	}
 
 	// Files, by path.
 	paths := slices.Sorted(maps.Keys(next.Files))
@@ -597,6 +604,46 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 
 // network is a network of the state as one line: its name ("" none) and site, quoted, its subnet and router, the work
 // done there and the secrets SNMP may take there.
+// activityJSON is an activity member as it is signed ("" none), to tell a change.
+func activityJSON(x *verify.Activity) string {
+	if x == nil {
+		return ""
+	}
+	b, _ := verify.Marshal(x)
+	return string(b)
+}
+
+// activityLines is the next state's activity member whole, every notice's line shown visibly: what the employees
+// are told is signed as shown.
+func (a *App) activityLines(old, next *verify.State) []string {
+	x := next.Activity
+	if x == nil {
+		return []string{a.t("state.activity.none")}
+	}
+	var out []string
+	switch {
+	case x.On:
+		out = append(out, a.t("state.activity.on", x.Announced, x.Start))
+		if verify.Reannounced(old, next) {
+			out = append(out, a.t("state.activity.anew", verify.ActivityNoticeDays))
+		}
+	default:
+		out = append(out, a.t("state.activity.off"))
+	}
+	left := a.t("state.none")
+	if len(x.LeftOut) > 0 {
+		left = show.Visible(strings.Join(x.LeftOut, ", "))
+	}
+	out = append(out, a.t("state.activity.leftout", left))
+	for _, n := range x.Notice {
+		out = append(out, fmt.Sprintf("[%s] %s", n.Lang, show.Visible(n.Title)))
+		for _, l := range strings.Split(n.Text, "\n") {
+			out = append(out, "    "+show.Visible(l))
+		}
+	}
+	return out
+}
+
 func (a *App) network(n verify.Network) string {
 	var work []string
 	for _, w := range []struct {
@@ -1161,7 +1208,13 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
 		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
 		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions,
-		Maintenance: dr.Filled().Maintenance, AuditKeep: dr.AuditKeep, Networks: dr.Filled().Networks}
+		Maintenance: dr.Filled().Maintenance, AuditKeep: dr.AuditKeep, Networks: dr.Filled().Networks,
+		Activity: dr.Filled().Activity}
+	if x := next.Activity; x != nil {
+		// The announced day is this program's, by its own clock (its local date): the state held's while gathering
+		// stays on, today when it turns on anew; the server's draft has no say (docs/v1.5.md)
+		x.Announced = verify.AnnouncedOn(held, x.On, a.Now().Local())
+	}
 	for _, p := range dr.People {
 		for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
 			if *xs == nil {
@@ -1219,6 +1272,9 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		return a.fail("err.badstate", err.Error())
 	}
 	if err := ch.PeopleApart(parsed); err != nil {
+		return a.fail("err.badstate", err.Error())
+	}
+	if err := verify.CheckActivityAfter(held, parsed); err != nil {
 		return a.fail("err.badstate", err.Error())
 	}
 	if len(raw) > verify.MaxSize[verify.TypeState] {

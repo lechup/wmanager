@@ -626,6 +626,9 @@ type StateDraft struct {
 	AuditKeep int `json:"audit_keep,omitzero"`
 	// Networks are v1.4's (none: a state v1.3's agents take)
 	Networks []Network `json:"networks,omitzero"`
+	// Activity is v1.5's (nil: none, a state v1.4's agents take); its announced day is wmanager-sign's to set
+	// (AnnouncedOn), whatever the draft has
+	Activity *Activity `json:"activity,omitzero"`
 }
 
 // DraftOf is the draft of a state as it is: where the next one starts.
@@ -636,7 +639,7 @@ func DraftOf(s *State) StateDraft {
 	}
 	return StateDraft{Computers: s.Computers, Default: s.Default, DefaultNew: s.DefaultNew, Files: s.Files,
 		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People, Actions: s.Actions,
-		Maintenance: s.Maintenance, AuditKeep: s.AuditKeep, Networks: s.Networks}
+		Maintenance: s.Maintenance, AuditKeep: s.AuditKeep, Networks: s.Networks, Activity: s.Activity}
 }
 
 // Filled is the draft with every list and map it lacks made empty, as a state writes them.
@@ -701,6 +704,16 @@ func (d StateDraft) Filled() StateDraft {
 		}
 		d.Maintenance = &m
 	}
+	if d.Activity != nil {
+		a := *d.Activity
+		if a.Notice == nil {
+			a.Notice = []ActivityNotice{}
+		}
+		if a.LeftOut == nil {
+			a.LeftOut = []string{}
+		}
+		d.Activity = &a
+	}
 	return d
 }
 
@@ -714,7 +727,17 @@ func (d StateDraft) Check() error {
 	st := State{Format: Format, Type: TypeState, SignedAt: time.Unix(1, 0).UTC(), Company: zero, Admins: 1, Serial: 1,
 		Server: "https://wmanager.invalid", Release: d.Release, Computers: d.Computers, Default: d.Default,
 		DefaultNew: d.DefaultNew, Files: d.Files, Version: d.Version, Settings: d.Settings, Secrets: map[string]string{},
-		People: d.People, Actions: d.Actions, Maintenance: d.Maintenance, AuditKeep: d.AuditKeep, Networks: d.Networks}
+		People: d.People, Actions: d.Actions, Maintenance: d.Maintenance, AuditKeep: d.AuditKeep, Networks: d.Networks,
+		Activity: d.Activity}
+	if a := st.Activity; a != nil {
+		// Its announced day is wmanager-sign's: the start's 14 days are checked there, against its own clock
+		c := *a
+		c.Announced = ""
+		if start, ok := ParseDay(c.Start); c.On && ok {
+			c.Announced = start.AddDate(0, 0, -ActivityNoticeDays).Format(DayLayout)
+		}
+		st.Activity = &c
+	}
 	if st.Release == "" {
 		st.Release = zero
 	}

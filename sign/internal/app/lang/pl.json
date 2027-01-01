@@ -311,5 +311,11 @@
  "err.closed": "Według serwera firma %[1]s jest zamknięta przez jego właściciela: nic się dla niej nie podpisuje. Zostanie usunięta po %[2]s, chyba że zostanie otwarta ponownie.",
  "err.closednow": "Serwer mówi, że firma jest zamknięta: nic się dla niej nie podpisuje.",
  "status.ssorequired": "%[1]s (%[2]s): wymaga logowania przez swoje SSO, a kod tego połączenia pochodzi z sesji niezalogowanej przez nie: utwórz kod w takiej sesji i połącz się ponownie. Do tego czasu nic się dla niej nie podpisuje.",
- "err.ssorequired": "Firma %[1]s wymaga logowania przez swoje SSO: utwórz kod na stronie Konto w panelu w sesji zalogowanej przez nie, a potem ponownie uruchom wmanager-sign connect."
+ "err.ssorequired": "Firma %[1]s wymaga logowania przez swoje SSO: utwórz kod na stronie Konto w panelu w sesji zalogowanej przez nie, a potem ponownie uruchom wmanager-sign connect.",
+ "state.activity": "Statystyki użycia komputerów (v1.5): powiadomienie dla pracowników i od kiedy komputery zbierają dane:",
+ "state.activity.none": "brak (bez statystyk)",
+ "state.activity.on": "włączone: ogłoszone %s (wg daty tego komputera), zbierane od %s",
+ "state.activity.anew": "włączone na nowo: każdy komputer najpierw pokazuje to powiadomienie i zbiera dane dopiero %d dni później, niezależnie od dat",
+ "state.activity.off": "wyłączone: nic nie jest zbierane",
+ "state.activity.leftout": "pominięte grupy: %s"
 }

@@ -135,6 +135,10 @@ Files:
   turned on there and its SNMP secrets; the wake action with the groups that send it and those it may wake.
 - A setting written only when set (level 6's `chocolatey_install_sha256`) is shown added (`- -> value`) and taken
   out (`value -> -`) as any other.
+- v1.5's activity member (level 7) is shown whole when anything of it changes: on (the announced day this program
+  sets, by its own date, and the start) or off; when it turns on anew, that each computer shows the notice first
+  and gathers only 14 days after it; the groups left out; and each language's notice, its title and every line of
+  its text, as the employees will read it. A start less than 14 days after the announced day is refused.
 - A new file is shown whole, a changed one as its changed lines with two around each. Each is fetched by its hash
   and checked; a file that can't be shown isn't signed. That includes a file that isn't text, unless it was added
   here with `add-file` (see below).
