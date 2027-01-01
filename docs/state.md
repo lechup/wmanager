@@ -256,6 +256,24 @@ from `wmanager-sign add-file`. The editors:
   doesn't start it: a computer's page does (part 17c, [Waking a computer](server.md#networks): the server picks the
   senders); started otherwise (the API), the computer to wake is one the action may wake, not a sender, and the
   starter's as much as the senders are (a person's units, a token's: requirement 24).
+- **Statistics of the computers' use** (v1.5, part 44e-2; `/c/{company}/state/activity`, linked from the state's
+  page): on or off, the first day gathered, the notice in each of the ten languages (a title and a text, both or
+  neither; the text's lines split by `\n` whatever the browser sends, without the spaces after them), and the groups
+  left out, among the draft's (by their names there, whatever the case typed; a group renamed stays left out,
+  removed it is no longer). Turned on only once every computer of the company takes level 7 (409 before); off then
+  keeps the start, the notice and the groups for later, and while a computer doesn't take it off leaves the member
+  out, so the state is one every computer takes (the state's page warns of a computer of v1.4 enrolled while the
+  draft has it). On needs a notice and a start from the earliest the panel takes: 14 days after the newest state's
+  announced day while gathering stays on there, else 14 days from today by the server's date; the page says to pick
+  a later day when the state is signed later, as `wmanager-sign` checks the start against the day it signs. What is
+  refused is shown again as typed. The announced day is `wmanager-sign`'s to set: the draft keeps the newest state's
+  while gathering stays on (saved as it is, it is the newest state), none when turned on anew, and the next state
+  settles once the state signed from it is kept whatever day that state was announced. A draft without the member
+  keeps none when a state with it is kept: each state with the member comes from the next state, or from one
+  `wmanager-sign` holds (signed again after a new admin list, or with a file or a job's values added), so the next state lacks it as an administrator took
+  it out since, or as the server is behind the state `wmanager-sign` gives it (restored from a backup: the state's
+  page says the next state is behind) (unlike `maintenance`, which the server adds as a default); `wmanager-sign` shows gathering
+  turned off when it signs that. The page shows the newest signed state's member (on since when, off, or none).
 
 The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the
 difference from the state it holds, each file whole or as its changed lines (as it does now). Go and PowerShell parse

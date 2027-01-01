@@ -59,8 +59,12 @@ type Next struct {
 	// maintenance (v1.0's: verify.MaintenanceLevel); OldAudit how many refuse one with the audit log's period (v1.2's
 	// and before: verify.AuditKeepLevel); OldNetworks how many refuse one with networks (v1.3's and before:
 	// verify.NetworksLevel); OldInstallHash how many refuse one with a Chocolatey install script's SHA-256
-	// (verify.InstallHashLevel)
-	Computers, Old, OldAudit, OldNetworks, OldInstallHash int
+	// (verify.InstallHashLevel); OldActivity how many refuse one with the statistics' member (v1.4's and before:
+	// verify.ActivityLevel)
+	Computers, Old, OldAudit, OldNetworks, OldInstallHash, OldActivity int
+	// Activity is the newest state's statistics member, as the computers have it (nil: none, no state, or one this
+	// server can't read): its announced day is what a start is counted from while gathering stays on
+	Activity *verify.Activity
 }
 
 // Behind says whether a newer state than the one it was made from is kept since: what that one changed isn't in it.
@@ -130,20 +134,28 @@ func nextStateOf(ctx context.Context, tx pgx.Tx, companyID string, def Defaults,
 	// v1.0 would refuse the state
 	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE state_level < $2),
 	                                   count(*) FILTER (WHERE state_level < $3), count(*) FILTER (WHERE state_level < $4),
-	                                   count(*) FILTER (WHERE state_level < $5)
+	                                   count(*) FILTER (WHERE state_level < $5), count(*) FILTER (WHERE state_level < $6)
 	                            FROM computers WHERE company_id = $1`,
-		companyID, verify.MaintenanceLevel, verify.AuditKeepLevel, verify.NetworksLevel, verify.InstallHashLevel).Scan(&n.Computers,
-		&n.Old, &n.OldAudit, &n.OldNetworks, &n.OldInstallHash); err != nil {
+		companyID, verify.MaintenanceLevel, verify.AuditKeepLevel, verify.NetworksLevel, verify.InstallHashLevel,
+		verify.ActivityLevel).Scan(&n.Computers, &n.Old, &n.OldAudit, &n.OldNetworks, &n.OldInstallHash, &n.OldActivity); err != nil {
 		return n, err
+	}
+	// The newest state as this server reads states now: its statistics' member for the panel (what a start is counted
+	// from); one it can't read fails only what needs it (the maintenance of a draft without any)
+	var newest *verify.State
+	var unreadable error
+	if raw != nil {
+		if newest, unreadable = stateOf(raw); unreadable == nil {
+			n.Activity = newest.Activity
+		}
 	}
 	if n.Draft.Maintenance == nil {
 		// A draft saved before the newest state had it keeps the newest's: none is dropped unseen
-		if raw != nil {
-			if m, err := maintenanceOf(raw); err != nil {
-				return n, err
-			} else if m != nil {
-				n.Draft.Maintenance = m
-			}
+		if unreadable != nil {
+			return n, unreadable
+		}
+		if newest != nil && newest.Maintenance != nil {
+			n.Draft.Maintenance = newest.Maintenance
 		}
 		if n.Draft.Maintenance == nil && n.Computers > 0 && n.Old == 0 {
 			n.Draft.Maintenance = verify.DefaultMaintenance()
@@ -166,8 +178,8 @@ func nextStateOf(ctx context.Context, tx pgx.Tx, companyID string, def Defaults,
 	return n, nil
 }
 
-// maintenanceOf is the maintenance of a signed state as stored (nil for none).
-func maintenanceOf(raw []byte) (*verify.Maintenance, error) {
+// stateOf is a signed state as stored, read as this server reads states now.
+func stateOf(raw []byte) (*verify.State, error) {
 	var signed verify.Signed
 	if err := json.Unmarshal(raw, &signed); err != nil {
 		return nil, err
@@ -176,7 +188,7 @@ func maintenanceOf(raw []byte) (*verify.Maintenance, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
-	return st.Maintenance, nil
+	return st, nil
 }
 
 // EditNext changes the company's next state, for one of its administrators who saw it as seen (Next.Seen): edit
@@ -531,12 +543,22 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	if d.Version.Name == "" {
 		d.Version.Name = st.Version.Name
 	}
-	saved, err1 := verify.Marshal(d.Filled())
+	// The statistics' member (v1.5, part 44e-2): its announced day is the state's, as wmanager-sign set it. A draft
+	// without it keeps none: each draft is sent from the next state (or drafted into it), so a state kept with the
+	// member and a next state without it means an administrator took it out since
+	compared := d
+	if d.Activity != nil && st.Activity != nil {
+		a := *d.Activity
+		a.Announced = st.Activity.Announced
+		compared.Activity = &a
+	}
+	saved, err1 := verify.Marshal(compared.Filled())
 	kept, err2 := verify.Marshal(verify.DraftOf(st).Filled())
-	switch {
-	case err1 == nil && err2 == nil && bytes.Equal(saved, kept):
+	if err1 == nil && err2 == nil && bytes.Equal(saved, kept) {
 		_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
 		return waiting, err
+	}
+	switch {
 	case fromNext:
 		var done, left []GroupEdit
 		for _, e := range waiting {

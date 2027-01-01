@@ -140,7 +140,8 @@ func AddGroup(d *verify.StateDraft, name, listHash string) error {
 }
 
 // RenameGroup renames a group everywhere the draft names it: its files' paths, the computers' and people's groups,
-// the default groups, the actions' groups (the wake action's targets too) and its own version. The new name may be the old one in another case.
+// the default groups, the actions' groups (the wake action's targets too), its own version, its maintenance window
+// and the statistics' groups left out. The new name may be the old one in another case.
 func RenameGroup(d *verify.StateDraft, from, to string) error {
 	if err := verify.CheckGroupName(to); err != nil {
 		return err
@@ -198,11 +199,16 @@ func RenameGroup(d *verify.StateDraft, from, to string) error {
 			}
 		}
 	}
+	if d.Activity != nil { // a group left out stays so
+		a := *d.Activity
+		a.LeftOut = rename(a.LeftOut)
+		d.Activity = &a
+	}
 	return nil
 }
 
-// RemoveGroup removes a group: its files, and its name from the computers, the people, the default groups and the
-// groups' versions.
+// RemoveGroup removes a group: its files, and its name from the computers, the people, the default groups, the
+// groups' versions, the maintenance windows and the statistics' groups left out.
 func RemoveGroup(d *verify.StateDraft, name string) error {
 	name = strings.TrimSpace(name)
 	if !hasGroup(d, name) {
@@ -247,6 +253,11 @@ func RemoveGroup(d *verify.StateDraft, name string) error {
 				delete(d.Maintenance.Windows, g)
 			}
 		}
+	}
+	if d.Activity != nil { // a group made again with the name isn't left out
+		a := *d.Activity
+		a.LeftOut = drop(a.LeftOut)
+		d.Activity = &a
 	}
 	return nil
 }

@@ -388,6 +388,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/state/secrets/remove", s.full(s.removeSecret))
 	mux.HandleFunc("GET /c/{company}/state/maintenance", s.full(s.maintenancePage))
 	mux.HandleFunc("POST /c/{company}/state/maintenance", s.full(s.saveMaintenance))
+	mux.HandleFunc("GET /c/{company}/state/activity", s.full(s.activityPage))
+	mux.HandleFunc("POST /c/{company}/state/activity", s.full(s.saveActivity))
 	mux.HandleFunc("POST /c/{company}/state/window", s.full(s.setWindow))
 	mux.HandleFunc("GET /c/{company}/state/settings", s.full(s.settingsPage))
 	mux.HandleFunc("POST /c/{company}/state/settings", s.full(s.saveSettings))
@@ -493,6 +495,9 @@ func limitBody(next http.Handler) http.Handler {
 		} else if r.Method == http.MethodPost && (r.URL.Path == "/admin/sso" || (strings.HasPrefix(r.URL.Path, "/c/") && strings.HasSuffix(r.URL.Path, "/sso"))) {
 			// An SSO connection's form: a SAML provider's metadata pasted, 1 MB at most, %-escaped (v1.3, requirement 20b)
 			limit = 3*sso.MaxMetadata + 64<<10
+		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/activity") {
+			// The statistics' form: the notice in ten languages, 4100 characters each, %-escaped (v1.5, part 44e-2)
+			limit = 1 << 20
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/settings") {
 			// The settings' form: up to 500 apps' patterns and 500 packages' 20 processes each, %-escaped
 			limit = 4 << 20

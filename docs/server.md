@@ -681,6 +681,9 @@ v1.5, requirement 44 ([On the server](v1.5.md#on-the-server)), part 44c-1. Each 
 it, summed there, and its own day (its power), one a call (`POST /api/agent/v1/activity`, [The days to the
 server](agent.md#the-days-to-the-server)); the server keeps, of each, the one the computer made last (`rev`):
 
+- **Turned on:** in the signed state, never by the server ([Level 7](state.md#what-a-state-holds)): an administrator
+  sets it in the next state's draft (part 44e-2, the page "Statistics of the computers' use" of [Editing in the
+  panel](state.md#editing-in-the-panel)), and `wmanager-sign` sets its announced day when it signs.
 - **Its tables:** `activity_days`, a person's day on a computer (the company, the computer's id, the employee, the
   day, the active time, its hours, the time not gathered, and the other sums in one JSON object: the programs in the
   foreground, the browsers' page titles, the programs started, the prints per printer, the network per program);
