@@ -269,9 +269,10 @@ from `wmanager-sign add-file`. The editors:
   refused is shown again as typed. The announced day is `wmanager-sign`'s to set: the draft keeps the newest state's
   while gathering stays on (saved as it is, it is the newest state), none when turned on anew, and the next state
   settles once the state signed from it is kept whatever day that state was announced. A draft without the member
-  takes the newest state's when that state is kept (in the draft, not when read, so a draft's none set while a
-  computer doesn't take the member stays none), so gathering isn't turned off unseen. The page shows the newest
-  signed state's member (on since when, off, or none).
+  keeps none when a state with it is kept: each state with the member comes from the next state, or from one
+  `wmanager-sign` holds (signed again after a new admin list, or with a file or a job's values added), so the next state lacks it only as an administrator
+  took it out since (unlike `maintenance`, which the server adds as a default); `wmanager-sign` shows gathering
+  turned off when it signs that. The page shows the newest signed state's member (on since when, off, or none).
 
 The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the
 difference from the state it holds, each file whole or as its changed lines (as it does now). Go and PowerShell parse

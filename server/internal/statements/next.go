@@ -543,13 +543,9 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	if d.Version.Name == "" {
 		d.Version.Name = st.Version.Name
 	}
-	// The statistics' member (v1.5, part 44e-2): a draft without any takes the state's, kept in it if it stays (not
-	// when read, so a draft's none, set while a computer doesn't take the member, stays none); its announced day is
-	// the state's, as wmanager-sign set it
-	filled := d.Activity == nil && st.Activity != nil
-	if filled {
-		d.Activity = st.Activity
-	}
+	// The statistics' member (v1.5, part 44e-2): its announced day is the state's, as wmanager-sign set it. A draft
+	// without it keeps none: each draft is sent from the next state (or drafted into it), so a state kept with the
+	// member and a next state without it means an administrator took it out since
 	compared := d
 	if d.Activity != nil && st.Activity != nil {
 		a := *d.Activity
@@ -561,20 +557,6 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	if err1 == nil && err2 == nil && bytes.Equal(saved, kept) {
 		_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
 		return waiting, err
-	}
-	if filled {
-		var withActivity verify.StateDraft
-		if err := json.Unmarshal(body, &withActivity, json.RejectUnknownMembers(true)); err != nil {
-			return nil, err
-		}
-		withActivity.Activity = st.Activity
-		b, err := verify.Marshal(withActivity)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE next_states SET body = $2 WHERE company_id = $1`, companyID, b); err != nil {
-			return nil, err
-		}
 	}
 	switch {
 	case fromNext:

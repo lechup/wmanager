@@ -119,8 +119,10 @@ func (s *Server) saveActivity(w http.ResponseWriter, r *http.Request, ses auth.S
 			a.Notice = append(a.Notice, verify.ActivityNotice{Lang: l, Title: title, Text: text})
 		}
 	}
-	// A group left out is one of the draft's, by its name there (as it is renamed, regardless of case)
+	// A group left out is one of the draft's, by its name there (as it is renamed, regardless of case); those the
+	// draft leaves out already keep their order, so the member saved as it is is the draft's
 	groups := statements.Groups(n.Draft)
+	var chosen []string
 	for _, g := range r.PostForm["left_out"] {
 		i := slices.IndexFunc(groups, func(x statements.Group) bool { return strings.EqualFold(x.Name, g) })
 		if i < 0 {
@@ -129,8 +131,16 @@ func (s *Server) saveActivity(w http.ResponseWriter, r *http.Request, ses auth.S
 			}
 			continue
 		}
-		if !slices.ContainsFunc(a.LeftOut, func(x string) bool { return strings.EqualFold(x, groups[i].Name) }) {
-			a.LeftOut = append(a.LeftOut, groups[i].Name)
+		chosen = append(chosen, groups[i].Name)
+	}
+	var before []string
+	if n.Draft.Activity != nil {
+		before = n.Draft.Activity.LeftOut
+	}
+	for _, g := range slices.Concat(before, chosen) {
+		if slices.ContainsFunc(chosen, func(x string) bool { return strings.EqualFold(x, g) }) &&
+			!slices.ContainsFunc(a.LeftOut, func(x string) bool { return strings.EqualFold(x, g) }) {
+			a.LeftOut = append(a.LeftOut, g)
 		}
 	}
 	typed.Activity = a

@@ -20,8 +20,8 @@ import (
 
 // The statistics' editor (v1.5, part 44e-2): offered once every computer's agent takes the member; on needs a start
 // from 14 days ahead (after the announced day while it stays on) and a notice, each language's title and text
-// together; off keeps what it had, or takes the member out while a computer doesn't take it; a draft saved before the
-// newest state had the member keeps the newest's.
+// together; off keeps what it had, or takes the member out while a computer doesn't take it; a draft without the
+// member keeps none when a state with it is kept; one made from the newest state has the newest's.
 func TestActivityPage(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
@@ -176,8 +176,8 @@ func TestActivityPage(t *testing.T) {
 	if _, err := statements.SubmitState(ctx, e.panel.Store, "https://wm.example.com", me, acme, st, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if n := next(); n.Revision == 0 || n.Draft.Activity == nil || !n.Draft.Activity.On || n.Draft.Activity.Announced != day(-10) {
-		t.Fatalf("a draft saved before the newest had it: %+v", n.Draft.Activity)
+	if n := next(); n.Revision == 0 || n.Draft.Activity != nil || n.Activity == nil {
+		t.Fatalf("a draft without the member, a state with it kept (wmanager-sign's own, a file added to what it holds): %+v", n.Draft.Activity)
 	}
 	exec(`DELETE FROM next_states WHERE company_id = $1`, acme)
 	if a := next().Draft.Activity; a == nil || !a.On || a.Announced != day(-10) {
@@ -320,8 +320,8 @@ func (x *activityEnv) on(start string, more ...string) int {
 }
 
 // The next state settles once the state signed from it is kept, its announced day wmanager-sign's: a give isn't
-// refused after; kept on, the draft is the newest's. A draft saved before the newest state had the member takes it
-// when that state is kept, and settles once signed; off with a computer of v1.4 takes the member out for good.
+// refused after; kept on, the draft is the newest's. Off with a computer of v1.4 takes the member out for good: a
+// state sent with it before, kept after, doesn't bring it back.
 func TestActivitySettle(t *testing.T) {
 	ctx := context.Background()
 	x := newActivityEnv(t)
@@ -351,31 +351,34 @@ func TestActivitySettle(t *testing.T) {
 		t.Fatalf("a give after: %v", err)
 	}
 
-	// A draft saved without the member, a state with it kept from elsewhere: the draft takes it, then settles
-	x.exec(`DELETE FROM next_states WHERE company_id = $1`, x.acme)
-	x.exec(`DELETE FROM drafts WHERE company_id = $1`, x.acme)
+	// Sent with the member on, then off with a computer of v1.4 (none saved): the state sent kept, the none stays
 	x.owner.get("/c/" + x.acme + "/state/groups")
 	x.owner.post("/c/"+x.acme+"/state/groups/new", url.Values{"seen": {x.seen()}, "name": {"office"}})
-	x.owner.get("/c/" + x.acme + "/state/activity")
-	x.owner.post("/c/"+x.acme+"/state/activity", url.Values{"seen": {x.seen()}}) // off
-	x.owner.get("/c/" + x.acme + "/state/activity")
+	if code := x.on(x.day(14), "left_out", "office"); code != http.StatusOK {
+		t.Fatalf("on, office left out: %d", code)
+	}
+	n, id = x.send()
 	x.exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.ActivityLevel-1, x.acme)
+	x.owner.get("/c/" + x.acme + "/state/activity")
 	x.owner.post("/c/"+x.acme+"/state/activity", url.Values{"seen": {x.seen()}}) // off with a computer of v1.4: none
 	x.exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.ActivityLevel, x.acme)
 	if n := x.next(); n.Revision == 0 || n.Draft.Activity != nil {
-		t.Fatalf("saved without the member: %d %+v", n.Revision, n.Draft.Activity)
+		t.Fatalf("none saved: %d %+v", n.Revision, n.Draft.Activity)
 	}
-	other := verify.StateDraft{Settings: verify.DefaultSettings()} // without the group "office"
-	other.Activity = &verify.Activity{On: true, Start: x.day(14), Notice: []verify.ActivityNotice{{Lang: "de", Title: "T", Text: "x"}}}
-	x.sign(other, x.day(0), "")
-	if n := x.next(); n.Revision == 0 || n.Draft.Activity == nil || n.Draft.Activity.Notice[0].Lang != "de" {
-		t.Fatalf("taken when kept: %d %+v", n.Revision, n.Draft.Activity)
+	x.sign(n.Draft, x.day(0), id)
+	if n := x.next(); n.Revision == 0 || n.Draft.Activity != nil || n.Activity == nil {
+		t.Fatalf("the state sent before kept: %d %+v", n.Revision, n.Draft.Activity)
 	}
 	n, id = x.send()
 	x.sign(n.Draft, x.day(0), id)
-	if n := x.next(); n.Revision != 0 {
-		t.Fatalf("taken, then signed: revision %d", n.Revision)
+	if n := x.next(); n.Revision != 0 || n.Activity != nil {
+		t.Fatalf("none signed: %d %+v", n.Revision, n.Activity)
 	}
+	if code := x.on(x.day(14)); code != http.StatusOK { // on again, for what follows
+		t.Fatalf("on again: %d", code)
+	}
+	n, id = x.send()
+	x.sign(n.Draft, x.day(0), id)
 
 	// Off with a computer of v1.4 while the newest has the member: none, and none stays
 	x.exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $2, '\x00', 'OLD', $3)`,
@@ -423,6 +426,16 @@ func TestActivityGroups(t *testing.T) {
 	if !strings.Contains(x.owner.last, `name="left_out" value="board" checked`) || !strings.Contains(x.owner.last, `name="left_out" value="Office" checked`) {
 		t.Fatalf("renamed, the page: %.3000s", x.owner.last)
 	}
+	x.owner.get(groups)
+	x.owner.post(groups+"/rename", url.Values{"seen": {x.seen()}, "group": {"board"}, "name": {"zeta"}})
+	if code := x.on(x.day(14), "left_out", "Office", "left_out", "zeta"); code != http.StatusOK { // as the page sends them
+		t.Fatalf("saved as it is: %d", code)
+	}
+	if a := x.next().Draft.Activity; a == nil || !slices.Equal(a.LeftOut, []string{"zeta", "Office"}) {
+		t.Fatalf("saved as it is, the draft's order: %+v", a)
+	}
+	x.owner.get(groups)
+	x.owner.post(groups+"/rename", url.Values{"seen": {x.seen()}, "group": {"zeta"}, "name": {"board"}})
 	x.owner.get(groups)
 	x.owner.post(groups+"/remove", url.Values{"seen": {x.seen()}, "group": {"board"}, "confirm": {"board"}})
 	if a := x.next().Draft.Activity; a == nil || !slices.Equal(a.LeftOut, []string{"Office"}) {
