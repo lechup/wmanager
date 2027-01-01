@@ -469,7 +469,8 @@ func TestEmployeePasskey(t *testing.T) {
 	}
 
 	// An account bound nowhere (her employee left), invited again before the server removes it: taken for none, its
-	// page makes a new account, the old one removed when the passkey is begun, in the server's log (the review's)
+	// page makes a new account (or she signs in with her passkey and accepts), the old one removed when the passkey is
+	// begun, in the server's log (the review's)
 	e.clock.add(time.Minute)
 	iza := employee(acme, "Iza", "iza@example.com")
 	link = invite(acme, iza)
@@ -484,7 +485,7 @@ func TestEmployeePasskey(t *testing.T) {
 	iza2 := employee(acme, "Iza", "iza@example.com")
 	link = invite(acme, iza2)
 	page := e.browser()
-	if page.get(link); strings.Contains(page.last, "Lost your passkey?") || strings.Contains(page.last, "Sign in as iza@example.com") ||
+	if page.get(link); strings.Contains(page.last, "Lost your passkey?") || !strings.Contains(page.last, "Sign in as iza@example.com") ||
 		!strings.Contains(page.last, `data-begin="`+link+`/passkey/begin?for=new"`) {
 		t.Fatalf("the page for an account bound nowhere: %.4000s", page.last)
 	}

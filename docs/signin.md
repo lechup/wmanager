@@ -310,7 +310,8 @@ fingerprint, the phone's lock); a security key answering with the touch alone is
   freed for an account of its own): its bindings go, each company's log saying `employee.unbind`, the server's
   `account.remove`;
 - bound in no company and invited again before the server removes it, is taken for none: the invitation's page makes
-  a new account, the old one removed when its passkey is begun (`account.remove`).
+  a new account, the old one removed when its passkey is begun (`account.remove`), or the person signs in with its
+  passkey and accepts.
 
 The invitation's page says which passkey it makes, and its request says so too: a page shown for a new account once
 the e-mail has one (another company's invitation used first), or shown for the e-mail's account once that account is

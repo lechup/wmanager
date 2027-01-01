@@ -15,7 +15,7 @@
 {{else if .Passkey}}{{if $.Data.CanPasskey}}
 {{if .Replaces}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>
 <h2>{{t "invite.replacetitle"}}</h2>
-<p>{{t "invite.replacetext"}}</p>{{else}}<h2>{{t "invite.passkeytitle"}}</h2>
+<p>{{t "invite.replacetext"}}</p>{{else}}{{if .Unbound}}<p>{{t "invite.signin" .Email}} <a href="/signin">{{t "invite.signinlink"}}</a> · <a href="/invite/{{$.Data.Token}}">{{t "invite.continue"}}</a></p>{{end}}<h2>{{t "invite.passkeytitle"}}</h2>
 <p>{{t "invite.passkeytext" .Email}}</p>{{end}}
 <div class="row">
   <label>{{t "account.passkeyname"}} <input id="passkey-name" maxlength="60" placeholder="{{t "account.passkeyexample"}}"></label>
