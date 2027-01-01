@@ -230,6 +230,12 @@ type Agent struct {
 	BootMarked func() (bool, error)
 	// BootedAt is when Windows last started (nil: an install is taken as never restarted after; winagent)
 	BootedAt func() time.Time
+	// Legal is Windows' legal notice at the sign-in, where the statistics' notice is shown (v1.5, part 44e-3; nil: no
+	// notice, nothing gathered); SignIns the sign-in times of the employees' sessions signed in now, the notice seen
+	// at the first after it was set; OnGathering is told when gathering turns on or off (Gathering)
+	Legal       LegalNotice
+	SignIns     func() ([]time.Time, error)
+	OnGathering func()
 	// biosFlash keeps the agent's own update from replacing its program while a BIOS update installs, and an install
 	// from starting once it has; biosInstalling says one runs (the service's stop waits for it)
 	biosFlash      sync.Mutex
@@ -248,9 +254,14 @@ type Agent struct {
 	// merged is the report written at mergedAt with its adapters, until the server has it
 	merged     []byte
 	mergedAt   time.Time
-	eventsAt   time.Time  // when the logs were last read
-	activityAt time.Time  // when the statistics' days were last looked at
-	refusedMu  sync.Mutex // RefusedFile's
+	eventsAt   time.Time // when the logs were last read
+	activityAt time.Time // when the statistics' days were last looked at
+	// noticeNow is the statistics' notice kept (ActivityNoticeFile; nil: none), noticeLoaded: read since the agent
+	// started; gatheringWas: Gathering at the last round (syncNotice)
+	noticeNow    atomic.Pointer[noticeKept]
+	noticeLoaded bool
+	gatheringWas bool
+	refusedMu    sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
@@ -686,6 +697,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
 		a.shipActivity(ctx)
+		a.syncNotice()
 		a.prepareRelease(ctx)
 		if a.updateSelf(ctx, stopJobs) {
 			return ErrUpdated // the platform starts the new program; no install starts before (the lock kept)

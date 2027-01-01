@@ -166,8 +166,9 @@ gathering is on before or after, the computers of either state that start or sto
 a computer's groups, the default ones, one taken off the list and so gathering by `default_new`'s groups), and
 whether a computer just enrolled gathers.
 
-Until part 44e-3 the agents tell level 6 (`verify.StateLevel`), so the server gives no state with the member; an
-agent of part 44e-1 parses one with it but does nothing with it, and the helper stays off (part 44a-2).
+Until part 44e-3b the agents tell level 6 (`verify.StateLevel`), so the server gives no state with the member; an
+agent of part 44e-1 parses one with it but does nothing with it, and one of part 44e-3a acts on it
+([The notice and the computer's 14 days](agent.md#the-notice-and-the-computers-14-days)).
 
 ## Editing in the panel
 

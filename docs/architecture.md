@@ -481,6 +481,10 @@ It **can't**, on an enrolled computer:
 - move the computers to another server (the address is part of the signed state);
 - make a computer look into a network the state doesn't list (an employee's home among them), or scan more than the
   fixed ports or faster than the fixed rate (v1.4);
+- make a computer gather the statistics of its use unannounced (v1.5): gathering is turned on in the signed state,
+  from a start at least 14 days after its announced day, and each computer gathers only 14 days after an employee
+  signed in past its notice of that day, a state hidden from an administrator (below) or a computer enrolled later
+  too ([The notice and the computer's 14 days](agent.md#the-notice-and-the-computers-14-days));
 - put a WireGuard key of its own on the company's VPN server in a computer's place (decided 2026-12-03): each
   computer signs its tunnels' public keys with its own key and the time, again at least once in 20 hours, the server
   only passes them on, and `wmanager-sign wireguard` prints for the VPN server only those whose signature checks with

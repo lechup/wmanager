@@ -1642,9 +1642,11 @@ version's agent isn't tried again until the state names another. `wmanager-agent
 v1.5's statistics of the computers' use ([requirement 44](v1.5.md#requirement-44-statistics-of-the-computers-use)):
 the service starts a helper, `wmanager-agent activity`, in each session of an employee's account, and sums its
 samples per person and day (`agent/internal/activity`, the service's side in `agent/internal/winagent`'s
-`Activity`). It runs once the state turns gathering on (part 44e); until then the service only takes Windows'
-notices of the sessions (a sign-in or out, a lock, a connection), each a cue to read the sessions again, never the
-notice's own data ([trial 53](trials.md#trial-53-a-helper-in-each-session-v15-s1)).
+`Activity`). The service runs it while the agent runs (part 44e-3); its helpers are started only while the
+computer gathers ([The notice and the computer's 14 days](#the-notice-and-the-computers-14-days)), turned off they
+are ended and nothing of the sessions is kept. The service takes Windows' notices of the sessions (a sign-in or out,
+a lock, a connection), each a cue to read the sessions again, never the notice's own data
+([trial 53](trials.md#trial-53-a-helper-in-each-session-v15-s1)).
 
 - **Whose sessions:** it reads the sessions at each notice and every 30 seconds (`WTSEnumerateSessions`, each one's
   `WTSSessionInfoEx`: its state, its lock, its sign-in's time), and the account of each signed-in one from its token:
@@ -1786,6 +1788,50 @@ stateDiagram-v2
     Closing --> Started: still signed in 3 min later (counted not gathered)
 ```
 
+### The notice and the computer's 14 days
+
+Part 44e-3 ([The notice and the start date](v1.5.md#the-notice-and-the-start-date)); `agent/internal/agent`'s
+`syncNotice` and `Gathering`, each round of the agent's loop:
+
+- **Where the held state has the computer gather** (on, none of its groups left out, `State.Gathers`): its notice is
+  Windows' legal notice at the sign-in (`LegalNoticeCaption` and `LegalNoticeText` under
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, the values the security policy's "Interactive
+  logon: Message title/text" sets): one language's title and text, or the titles together (`Title / Tytuł`) and each
+  text under its title. A computer in a group left out shows nothing, and takes its own notice off (decided
+  2027-01-01).
+- **Where the sign-in screen can't show it:** a legal notice of the company's own there (neither empty nor the
+  agent's as it wrote it, nor the one it would write), which the agent leaves as it is; or Windows signing in by
+  itself (`AutoAdminLogon`), which the legal notice would hold until someone presses OK (trial 53), the agent's own
+  taken off. The helper shows it there in each session (part 44e-3b); until then such a computer doesn't gather.
+- **Shown:** at the first sign-in of an employee's session (its sign-in's time, `WTSSessionInfoEx`) after the agent
+  set the notice. The computer gathers from the start date (00:00 by its clock), but never before 14 days after
+  that sign-in: each computer counts its own, one enrolled later or installed again too, so a state hidden from an
+  administrator can't skip the notice (decided 2027-01-01). A new announced day is a new notice, shown and counted
+  again; a notice's text changed with the same day is written again, its days as they were.
+- **Kept:** `activity-notice.json`: the announced day, when the notice was set and shown, the legal notice as the
+  agent wrote it. Gathering turned off, or the computer left out: the agent's own legal notice taken off (the
+  company's set since left as it is) and the file removed. The uninstall takes it off too (`ClearLegalNotice`), and
+  sets back the settings the gathering set (`SetBackSources`), with the agent stopped, before its folder goes.
+- **Turned on or off:** told to the gathering at once (`OnGathering`: the sources read and the sessions looked at),
+  each look and each read asking `Gathering` again. The print log's clears the gathering made are noted before the
+  security events are read, at the service's start (`NoteSourcesClears`), so none is taken for another's.
+
+```mermaid
+stateDiagram-v2
+    [*] --> None
+    None --> Set: the state has the computer gather (the legal notice written)
+    None --> Helper: the company's own legal notice, or an automatic sign-in
+    Helper --> Set: the sign-in screen free again
+    Set --> Shown: an employee signs in after it
+    Shown --> Gathering: the start date, and 14 days after that sign-in
+    Set --> Set: another text, the same announced day
+    Shown --> Set: a new announced day
+    Gathering --> Set: a new announced day
+    Set --> None: gathering off, or a group left out (the agent's notice taken off)
+    Shown --> None: gathering off, or a group left out
+    Gathering --> None: gathering off, or a group left out
+```
+
 ### The days to the server
 
 ```
@@ -1867,7 +1913,8 @@ link](#its-internet-link)), and `firmware.json` (what its maker's catalog listed
 own BIOS password](#each-computers-own-bios-password)), and `bios-update.json` with `bios-update\` (the job
 `bios-update`'s mark and the BIOS fetched for it: [A BIOS update in the window](#a-bios-update-in-the-window)), and
 `activity\` (the statistics' days, v1.5: [The statistics' gathering](#the-statistics-gathering)) with
-`activity-sent.json` (each day's hash as the server answered it: [The days to the server](#the-days-to-the-server)). The key
+`activity-sent.json` (each day's hash as the server answered it: [The days to the server](#the-days-to-the-server))
+and `activity-notice.json` (the notice set and shown: [The notice and the computer's 14 days](#the-notice-and-the-computers-14-days)). The key
 isn't there: it is in the TPM. Everything in the folder is checked again when the agent starts: the chain from its first
 list, which is the company's id, the state against the chain, and the key against the computer's id.
 

@@ -53,6 +53,7 @@ type Activity struct {
 	ctx         context.Context // Run's
 	today       string
 	kick        chan struct{}
+	helpersOn   bool // the helpers started: gathering on at the last look
 	mu          sync.Mutex
 	procs       map[uint64]helperProc // the helpers running, by their start's Gen
 	wg          sync.WaitGroup
@@ -195,13 +196,28 @@ func (a *Activity) save() bool {
 	return all
 }
 
+// look reads the sessions and starts the helpers while gathering is on (Gathering); turned off, the helpers are ended
+// and nothing of the sessions kept, so a session is counted from the look that turns it on again.
 func (a *Activity) look() {
+	now := time.Now()
+	on := a.Gathering != nil && a.Gathering(now)
+	if on != a.helpersOn {
+		a.helpersOn = on
+		a.Log.Info("the activity: the helpers", "on", on)
+		CueSources() // the sources' periods turned at once with them
+		if !on {
+			a.endAll()
+			a.ss = activity.NewSessions(a.g)
+		}
+	}
+	if !on {
+		return
+	}
 	list, err := readSessions()
 	if err != nil {
 		a.Log.Warn("the activity: the sessions not read", "err", err)
 		return
 	}
-	now := time.Now()
 	starts := a.ss.Look(now, list)
 	for _, st := range a.ss.Stalled(now) {
 		a.Log.Warn("the activity: the helper gave no sample for a while: ended", "session", st.ID)

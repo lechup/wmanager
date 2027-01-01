@@ -387,6 +387,10 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	a.LockBIOSUpdate, a.RunBIOSInstall, a.BootedAt = BIOSUpdateLock, BIOSInstaller(a.Dir), BootedAt
 	a.MarkBoot, a.BootMarked = MarkBoot, BootMarked
 	a.ActOnMark = a.ActLost
+	// The statistics' notice at the sign-in, and the gathering it starts 14 days after an employee's sign-in past it
+	// (v1.5, part 44e-3)
+	a.Legal, a.SignIns = LegalNotice{}, EmployeeSignIns
+	a.OnGathering = func() { CueSources(); CueSessions() }
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
 	if a.SelfHash, err = SelfHash(); err != nil {
@@ -410,6 +414,29 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		BIOSOffMains: a.BIOSOffMains}
 	restarted := make(chan struct{}) // the restart's step under way ended
 	go func() { restarter.Run(ctx); close(restarted) }()
+	// The statistics' gathering runs while the agent runs, the state turning it on and off (Gathering); its print log's
+	// clears noted before the security events are read, which would take them for another's (v1.5, part 44e-3)
+	activityDone := make(chan struct{})
+	if helper, err := os.Executable(); err != nil {
+		log.Error("the statistics aren't gathered: the agent's program not found", "err", err)
+		close(activityDone)
+	} else {
+		NoteSourcesClears(ActivityDir(dir), log)
+		act := &Activity{Dir: ActivityDir(dir), Helper: helper, Log: log, Gathering: a.Gathering}
+		go func() {
+			defer close(activityDone)
+			if err := act.Run(ctx); err != nil {
+				log.Error("the statistics aren't gathered", "err", err)
+			}
+		}()
+	}
+	defer func() { // its helpers ended and its days kept, the service ending otherwise than by a stop
+		cancel()
+		select {
+		case <-activityDone:
+		case <-time.After(20 * time.Second):
+		}
+	}()
 	done := make(chan struct{})
 	var runErr error
 	go func() { runErr = a.Run(ctx); close(done) }()
@@ -429,6 +456,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 				cancel()
 				// Windows' controls taken meanwhile (its sessions' notices among them), as the channel holds none
 				waitStopping(req, status, done, 20*time.Second)
+				waitStopping(req, status, activityDone, 20*time.Second)
 				// The restart's step under way ends first: a BIOS update's install in it (its job object would end it with
 				// the agent, half done) and the restart after it; at a shutdown Windows doesn't wait that long
 				if a.BIOSInstalling() {
