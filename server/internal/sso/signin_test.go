@@ -142,8 +142,9 @@ func TestSignIn(t *testing.T) {
 		t.Fatalf("the account left with no role: %d %v", n, err)
 	}
 	es := entries(t, e.s, audit.CompanyChain(e.acme))
-	if !strings.HasPrefix(es[len(es)-1], "sso.signin") || !strings.Contains(es[len(es)-1], `"removed":true`) {
-		t.Fatalf("the company's audit log: %s", es[len(es)-1])
+	if !strings.HasPrefix(es[len(es)-1], "sso.signin") || !strings.Contains(es[len(es)-1], `"removed":true`) ||
+		!strings.Contains(es[len(es)-1], `"taken":true`) || !strings.Contains(es[len(es)-1], `"email":"anna@acme.example"`) {
+		t.Fatalf("the company's audit log: %s", es[len(es)-1]) // a role taken: the member's e-mail kept (v1.3)
 	}
 
 	// A disabled account: refused, not changed nor removed; in the audit log

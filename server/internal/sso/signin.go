@@ -8,6 +8,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"net/http"
 	"net/mail"
 	"slices"
@@ -564,17 +565,45 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				return err
 			}
 		}
-		refused := func(why error, d map[string]any) error { // a refusal worth the company's notice, kept
+		// employeeOnly says an account is no member of the connection's company and an employee's there, or no member of
+		// any (an employee's elsewhere, one of a passkey alone, one left with no role): its company's entries leave its
+		// e-mail and subject out (v1.5, part 44d: the company's log is every member's, and names the employees by id
+		// alone; the server's has them)
+		employeeOnly := func(account string) (bool, error) {
+			if account == "" || c.company == "" {
+				return false, nil
+			}
+			var yes bool
+			err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM memberships WHERE account_id::text = $1 AND company_id::text = $2)
+			                           AND (NOT EXISTS (SELECT 1 FROM memberships WHERE account_id::text = $1)
+			                                OR EXISTS (SELECT 1 FROM employee_accounts WHERE account_id::text = $1 AND company_id::text = $2))`,
+				account, c.company).Scan(&yes)
+			return yes, err
+		}
+		// a refusal worth the company's notice, kept; accounts the ones it concerns
+		refused := func(why error, d map[string]any, accounts ...string) error {
 			refusal = why
 			d["connection"], d["connection_id"], d["subject"], d["email"], d["why"] = c.name, c.id, a.subject, email, why.Error()
 			if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "system", "sso.refused", d); err != nil {
 				return err
 			}
-			if c.company != "" {
-				_, err := audit.Append(ctx, tx, audit.CompanyChain(c.company), c.company, "system", "sso.refused", d)
-				return err
+			if c.company == "" {
+				return nil
 			}
-			return nil
+			cd := d
+			for _, account := range accounts {
+				if only, err := employeeOnly(account); err != nil {
+					return err
+				} else if only {
+					cd = maps.Clone(d)
+					delete(cd, "email")
+					delete(cd, "subject")
+					cd["employee_account"] = true
+					break
+				}
+			}
+			_, err := audit.Append(ctx, tx, audit.CompanyChain(c.company), c.company, "system", "sso.refused", cd)
+			return err
 		}
 		give, covered := c.roles(groups)
 		var accountID string
@@ -588,7 +617,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 		switch {
 		case err == nil && linkAccount != nil:
 			// A link, by a provider's account that is another account's already (or this one's, linked since)
-			return refused(ErrLinkTaken, map[string]any{"account": *linkAccount, "taken_by": accountID})
+			return refused(ErrLinkTaken, map[string]any{"account": *linkAccount, "taken_by": accountID}, *linkAccount, accountID)
 		case errors.Is(err, pgx.ErrNoRows):
 			var existing string
 			var isSSO, alone bool
@@ -597,7 +626,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				Scan(&existing, &isSSO, &conn, &disabled, &alone)
 			if err == nil && alone {
 				// An employee's account of a passkey alone (v1.5, part 44d-2) is no SSO account: a provider takes none over
-				return refused(ErrAccountExists, map[string]any{}) // as another account's: nothing of it told the company
+				return refused(ErrAccountExists, map[string]any{}, existing) // as another account's: nothing of it told the company
 			}
 			// The owner's consent: for this connection, its provider the same as then (an issuer changed since is another
 			// provider), not past its time, its owner still the server's; for an account not disabled. One given after
@@ -627,7 +656,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 					return err
 				}
 				// The provider's e-mail isn't the account's
-				return refused(ErrLinkEmail, map[string]any{"account": *linkAccount})
+				return refused(ErrLinkEmail, map[string]any{"account": *linkAccount}, *linkAccount)
 			case linkAccount != nil || (consent != nil && !isSSO):
 				// The account itself, signed in, links it; or the owner consented
 				accountID, linked = existing, "account"
@@ -655,7 +684,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				// again): linked again, its domain approved for this connection by the owner (again, after either). A
 				// disabled one is refused before anything changes: the refusal commits its audit entry
 				if disabled {
-					return refused(ErrDisabled, map[string]any{"account": existing})
+					return refused(ErrDisabled, map[string]any{"account": existing}, existing)
 				}
 				// Not one the provider knows under another subject now, though: another person of the e-mail (an address
 				// given again, or edited at a provider that lets its people edit it) takes no account over; the owner's
@@ -666,7 +695,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 					return err
 				}
 				if known && consent == nil {
-					return refused(ErrAccountExists, map[string]any{"account": existing, "another_subject": true})
+					return refused(ErrAccountExists, map[string]any{"account": existing, "another_subject": true}, existing)
 				}
 				accountID, relinked = existing, true
 				if _, err := tx.Exec(ctx, `UPDATE accounts SET sso_connection = $2 WHERE id = $1`, accountID, c.id); err != nil {
@@ -687,7 +716,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				}
 			default:
 				// Another account of the e-mail: a provider claiming an e-mail takes no account over
-				return refused(ErrAccountExists, map[string]any{})
+				return refused(ErrAccountExists, map[string]any{}, existing)
 			}
 			if linked == "" { // a link makes its own
 				if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, $3, $4, $5)`,
@@ -699,7 +728,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			return err
 		}
 		if disabled { // a disabled account isn't changed, nor removed, nor made again
-			return refused(ErrDisabled, map[string]any{"account": accountID})
+			return refused(ErrDisabled, map[string]any{"account": accountID}, accountID)
 		}
 		res.AccountID = accountID
 		// The companies this connection gave roles in before (a rule removed since takes them away), with those its
@@ -773,18 +802,12 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 		if invited != "" {
 			d["invitation"] = invited // the employee's
 		}
-		// An employee's account (bound in the connection's company, or an invitation's, and no member there): its
-		// company's entry without its e-mail and subject (v1.5, part 44d: the company's log is every member's, and names
-		// the employees by id alone; the server's has them)
-		employeeOnly := false
-		if c.company != "" {
-			var member, boundHere bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM memberships WHERE account_id = $1 AND company_id::text = $2),
-			                                   EXISTS (SELECT 1 FROM employee_accounts WHERE account_id = $1 AND company_id::text = $2)`,
-				accountID, c.company).Scan(&member, &boundHere); err != nil {
-				return err
-			}
-			employeeOnly = !member && (boundHere || invited != "")
+		// An employee's account's entry in its company's log (no member there, an employee's or an invitation's or one
+		// left with no role, and no role taken there by this sign-in: v1.3's entry of a role taken keeps its e-mail)
+		// without its e-mail and subject; the account of an invitation's is no member anywhere
+		ownOnly, err := employeeOnly(accountID)
+		if err != nil {
+			return err
 		}
 		for k, v := range relinkDetail { // taken by another subject, by the owner's consent
 			d["relink_"+k] = v
@@ -807,16 +830,13 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			if closed {
 				cd["taken"] = true
 			}
-			if employeeOnly && company == c.company {
-				for k := range cd {
-					if k == "email" || k == "subject" || strings.HasPrefix(k, "relink_") {
-						delete(cd, k)
-					}
-				}
-				cd["employee_account"] = true
-			}
 			for k, v := range relinkDetail {
 				cd["relink_"+k] = v
+			}
+			if ownOnly && !closed && company == c.company {
+				delete(cd, "email")
+				delete(cd, "subject")
+				cd["employee_account"] = true
 			}
 			if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.signin", cd); err != nil {
 				return err

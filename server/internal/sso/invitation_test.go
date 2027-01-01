@@ -116,17 +116,45 @@ func TestInvitationSignIn(t *testing.T) {
 	if err != nil || again.AccountID != res.AccountID || count(`SELECT count(*) FROM accounts WHERE id = $1`, res.AccountID) != 1 {
 		t.Fatalf("signed in again, bound: %+v %v", again, err)
 	}
+	// A member's link by the employee's account at the provider: refused, the company's entry without its e-mail
+	var lou string
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, name) VALUES ('lou@acme.example', 'Lou') RETURNING id::text`).Scan(&lou); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'person')`, lou, e.acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lk, err := sso.StartLink(ctx, e.s, p.Client(), lou, redirect, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lcb, _ := url.Parse(p.Authorize(t, lk.URL, eva))
+	if _, err := sso.Finish(ctx, e.s, p.Client(), lk.State, lcb.Query().Get("code"), redirect, now); !errors.Is(err, sso.ErrLinkTaken) {
+		t.Fatalf("a link by the employee's account: %v", err)
+	}
+	// Disabled by the owner: refused, the refusal in both logs (the company's without the e-mail)
+	e.exec(`UPDATE accounts SET disabled = true WHERE id = $1`, res.AccountID)
+	if _, err := signIn(t, e, p, "eva@acme.example", "", eva, now); !errors.Is(err, sso.ErrDisabled) {
+		t.Fatalf("disabled: %v", err)
+	}
+	e.exec(`UPDATE accounts SET disabled = false WHERE id = $1`, res.AccountID)
 	// The company's log, every member's, has no e-mail nor subject of its employee's account (the server's has them)
 	if count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND (convert_from(entry, 'UTF8') LIKE '%eva@acme.example%' OR convert_from(entry, 'UTF8') LIKE '%s-eva%')`,
 		"company:"+e.acme) != 0 ||
-		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'`, "company:"+e.acme) != 3 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'`, "company:"+e.acme) != 5 ||
 		count(`SELECT count(*) FROM audit_log WHERE chain = 'server' AND convert_from(entry, 'UTF8') LIKE '%"sso.signin"%' AND convert_from(entry, 'UTF8') LIKE '%eva@acme.example%'`) != 3 {
 		t.Fatal("the logs of an employee's account's sign-ins")
 	}
 	// Unbound (her employee removed): the next sign-in removes it, as an account of SSO's with no role is
 	e.exec(`DELETE FROM employees WHERE id = $1`, ev)
 	if _, err := signIn(t, e, p, "eva@acme.example", "", eva, now); !errors.Is(err, sso.ErrNoRole) ||
-		count(`SELECT count(*) FROM accounts WHERE id = $1`, res.AccountID) != 0 {
+		count(`SELECT count(*) FROM accounts WHERE id = $1`, res.AccountID) != 0 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%eva@acme.example%'`, "company:"+e.acme) != 0 ||
+		count(`SELECT count(*) FROM audit_log WHERE chain = $1 AND convert_from(entry, 'UTF8') LIKE '%"removed":true%' AND convert_from(entry, 'UTF8') LIKE '%"employee_account":true%'`,
+			"company:"+e.acme) != 1 {
 		t.Fatalf("signed in, unbound: %v", err)
 	}
 	// Its invitation gone meanwhile (the employee removed, or it taken): refused at the sign-in's end

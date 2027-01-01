@@ -539,8 +539,12 @@ the list or has its domain approved, and no passkey alone is offered. Refused at
 (`ErrInvitationEmail`, in the server's log), the invitation gone (`ErrInvitation`; the employee and the invitation
 locked while it is checked and the account made); nothing made.
 
-A company's log is every member's and names its employees by id alone: an employee's account's `sso.signin` in it
-(bound there, or an invitation's, and no member of it) leaves its e-mail and subject out, the server's log has them.
+A company's log is every member's and names its employees by id alone. So an entry in it about an account that is no
+member of the company, and either an employee's there or no member of any company (an employee's elsewhere, a
+passkey alone's, an invitation's, a leaver's left with no role), leaves out its e-mail and subject and says
+`employee_account`: `sso.signin`, and `sso.refused` for any account it names (one disabled, another subject, a
+passkey alone's, a link taken). The server's log has them. A role this sign-in takes in the company keeps v1.3's
+entry with the e-mail.
 
 A company requiring SSO opens to an employee's account only through a connection covering it: no passkey alone is
 made for its employees (the page says to ask the administrator), and an invitation is taken only by a sign-in that,
@@ -711,7 +715,7 @@ sequenceDiagram
 | `passkey.replace` | an employee's account of a passkey alone: a new invitation's passkey in place of its passkeys (how many went) |
 | `account.remove` | an employee's account of a passkey alone removed: left with no binding, by the server (`system`), or by the owner |
 | `passkey.vouch`, `passkey.withdraw` | a company vouched for a passkey, or withdrew it |
-| `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven; an invitation's, its employee (the server's log); an employee's account's entry in its company's log without its e-mail and subject (`employee_account`) |
+| `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven; an invitation's, its employee (the server's log); an employee's account's entry in its company's log without its e-mail and subject (`employee_account`, as in `sso.refused`) |
 | `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, another subject of an account's e-mail, a link refused, disabled) |
 | `sso.link`, `sso.link.allow`, `sso.link.withdraw` | an account linked; the owner's consent (`at_once`: given at once for a domain or a company); its withdrawal |
 | `sso.breakglass.open`, `sso.breakglass.passkey` | an account kept for a provider that is down opened its company, or added a passkey (e-mailed) |
