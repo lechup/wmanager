@@ -317,6 +317,33 @@ func TestActivityNoticeGuards(t *testing.T) {
 	if !a.noticeNow.Load().Shown.Equal(setAt.Add(time.Hour)) {
 		t.Fatal("the clock right again")
 	}
+	// Set again while the clock is behind (the company's own notice come and gone, another text written): never
+	// before the setting made void, or renewed
+	for _, again := range []func(){
+		func() { // the company's own, then none
+			l.caption, l.text = "Acme", "Authorized use only."
+			round(back.Add(time.Minute))
+			l.caption, l.text = "", ""
+		},
+		func() { // another text
+			other := *on
+			other.Notice = []verify.ActivityNotice{{Lang: "en", Title: "Statistics", Text: "Changed again."}}
+			a.view.Store(&heldView{state: &verify.State{Activity: &other}})
+		},
+	} {
+		a.view.Store(&heldView{state: &verify.State{}})
+		round(now.Add(time.Minute))
+		a.view.Store(&heldView{state: &verify.State{Activity: on}})
+		round(now.Add(time.Minute))
+		setAt = now
+		again()
+		signIns = []time.Time{back.Add(90 * time.Second)}
+		round(back.Add(time.Minute))
+		round(back.Add(2 * time.Minute))
+		if k := a.noticeNow.Load(); !k.Shown.IsZero() || !k.Set.Equal(setAt) {
+			t.Fatalf("set again, the clock behind: %+v", k)
+		}
+	}
 }
 
 // keptOf is the notice kept in dir (nil: none).

@@ -44,6 +44,20 @@ type noticeKept struct {
 	WasText    string `json:"was_text,omitempty"`
 	// Helper: the sign-in screen can't show it (the company's own legal notice there, or an automatic sign-in)
 	Helper bool `json:"helper,omitempty"`
+	// Floor: the latest setting made void before it was shown; one set again is never before it (nor before the
+	// setting it renews), so a clock set back since doesn't move it back
+	Floor time.Time `json:"floor,omitzero"`
+}
+
+// later is the latest of ts.
+func later(ts ...time.Time) time.Time {
+	var l time.Time
+	for _, t := range ts {
+		if t.After(l) {
+			l = t
+		}
+	}
+	return l
 }
 
 // written are the legal notices the agent wrote, as kept.
@@ -241,8 +255,8 @@ func (a *Agent) syncNotice() {
 			}
 		}
 		next.Caption, next.Text, next.Helper = "", "", true
-		if next.Shown.IsZero() { // set again once the sign-in shows it
-			next.Set = time.Time{}
+		if next.Shown.IsZero() { // set again once the sign-in shows it, not before this setting
+			next.Floor, next.Set = later(next.Floor, next.Set), time.Time{}
 		}
 	case caption != want[0] || text != want[1]:
 		// Kept first as it is to be written, with what of the agent's the sign-in holds now (still its own should the
@@ -263,13 +277,13 @@ func (a *Agent) syncNotice() {
 		next = pre
 		next.Helper, next.WasCaption, next.WasText = false, "", ""
 		if next.Shown.IsZero() {
-			next.Set = a.now()
+			next.Set = later(a.now(), next.Set, next.Floor)
 		}
 		a.Log.Info("the statistics' notice set at the sign-in", "announced", act.Announced)
 	default: // in place
 		next.Caption, next.Text, next.Helper, next.WasCaption, next.WasText = want[0], want[1], false, "", ""
 		if next.Set.IsZero() {
-			next.Set = now
+			next.Set = later(now, next.Floor)
 		}
 	}
 	// Shown at the first employee's sign-in after it was set, while the sign-in shows it

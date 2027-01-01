@@ -1808,8 +1808,9 @@ Part 44e-3 ([The notice and the start date](v1.5.md#the-notice-and-the-start-dat
   set the notice, while the sign-in shows it: a setting the sign-in stopped showing before anyone signed in (the
   company's own set over it, an automatic sign-in) is void, and the notice set again counts from then; so does one
   written again before it was shown. A sign-in ahead of the clock doesn't count, and a setting or a showing ahead of
-  it (a clock set back since) is never moved back: it waits for the clock, so no sign-in while the clock is behind
-  counts. The computer gathers from the start date (00:00 by its
+  it (a clock set back since) is never moved back: it waits for the clock. A notice set again (the sign-in free again,
+  another text) is set no earlier than the setting before it, so no sign-in while the clock is behind that setting
+  counts; a new announced day counts from the clock as it is. The computer gathers from the start date (00:00 by its
   clock), but never before 14 days after that sign-in: each computer counts its own, one enrolled later or installed
   again too, so a state hidden from an administrator can't skip the notice (decided 2027-01-01). A new announced day
   is a new notice, shown and counted again; a notice's text changed with the same day is written again, its days as
