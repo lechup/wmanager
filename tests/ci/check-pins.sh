@@ -98,6 +98,9 @@ grep -qxF "FROM $release AS build" server/Dockerfile && ok "tools/release-image 
 cpimage=$(sed -n 's/^cp-image=//p' tools/release-image)
 [[ $cpimage =~ ^debian:[a-z]+@sha256:[0-9a-f]{64}$ ]] && ok "tools/release-image names the provider's image by its digest" ||
     fail "tools/release-image names no provider's image by its digest (cp-image=debian:<suite>@sha256:...)"
+[[ $(grep -cE '^cp-inrelease=[0-9a-f]{64} [a-z-]+$' tools/release-image) == 3 ]] &&
+    ok "tools/release-image names the snapshot's three InRelease hashes for the provider" ||
+    fail "tools/release-image names no three InRelease hashes (cp-inrelease=<sha256> <suite>)"
 snapshot=$(sed -n 's/^debian-snapshot=//p' tools/release-image)
 [[ $snapshot =~ ^[0-9]{8}T[0-9]{6}Z$ ]] && ok "tools/release-image names a Debian snapshot ($snapshot)" ||
     fail "tools/release-image names no Debian snapshot (debian-snapshot=YYYYMMDDTHHMMSSZ)"

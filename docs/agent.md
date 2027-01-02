@@ -2060,8 +2060,9 @@ registers the provider or serves its pipe yet. What 45b-1 built:
 - **The provider,** `wmanager-cp.dll` (`agent/internal/cpdll/src`, grown from trial 58's), wraps Windows' password
   provider, adds a code field hidden as a password is to each of its tiles, and asks the agent, for the account the
   password provider's serialization names (not the tile's), before it hands that serialization on. Its filter keeps
-  no other provider, in every scenario. It holds no secret, decides nothing and logs nothing. A password's change in
-  a session (`CPUS_CHANGE_PASSWORD`) isn't asked (the session was signed in with the factor). Its words (the field's
+  no other provider, in every scenario. It holds no secret, decides nothing and logs nothing. A password's change
+  (`CPUS_CHANGE_PASSWORD`) isn't asked: whoever knows an account's password can change it through Windows' own call
+  anyway (`NetUserChangePassword`, no provider asked), and the code still guards the sign-in. Its words (the field's
   label, "the agent isn't answering", "the account can't be read", "can't be checked") come from
   `HKLM\SOFTWARE\wmanager\SecondFactor` (`CodeLabel`, `NoAgent`, `NoAccount`, `BadRequest`), which the agent writes
   in the computer's language when it registers the provider (45b-4), English without them; each refusal's message is
@@ -2072,16 +2073,22 @@ registers the provider or serves its pipe yet. What 45b-1 built:
   tag `cpdll` holding it (`cpdll.DLL`), so one signed program carries both and the agent checks the DLL on disk
   against its own copy (45b-4). A build without the tag (a developer's) holds none, and turns the second factor on
   nowhere.
-- **The pipe,** `\\.\pipe\wmanager-2fa` (`winagent.ServeSecondFactor`): SYSTEM's (`O:SYD:P(A;;GA;;;SY)(A;;0x12019b;;;AU)`:
-  the signed-in accounts read and write it, as Windows' credential prompt runs the provider as the account, but make
-  no instance of it), its first instance the agent's (`FILE_FLAG_FIRST_PIPE_INSTANCE`), no client from the network,
-  an instance there all the time it serves (the next made before one is served), 16 asks at once, 10 seconds each.
-  The provider opens it for identification only and takes no answer from a pipe whose owner isn't SYSTEM: no agent,
-  no sign-in. A program of a signed-in account holding the name while the agent doesn't serve it would leave no one
-  signing in (trial 73): the agent ends it and takes the name, when its process runs as the account owning the pipe
-  (the process id a pipe gives is its server's word), not SYSTEM's and not the agent itself; otherwise it logs it
-  and doesn't serve (an administrator's program, its pipe owned by the administrators, is left: an administrator
-  can stop the agent anyway).
+- **The pipes** (`winagent.ServeSecondFactor`), two, SYSTEM's, their names under `ProtectedPrefix\Administrators`, the
+  prefix Windows lets only the administrators (SYSTEM among them) make pipes in: no signed-in account's program takes
+  a name while the agent doesn't serve it (trial 73 found one could, leaving no one signing in), and an
+  administrator's program holding one is logged, nothing served.
+  - `\\.\pipe\ProtectedPrefix\Administrators\wmanager-2fa`, the sign-in's, the unlock's, UAC's and a PLAP's:
+    SYSTEM's alone (`O:SYD:P(A;;GA;;;SY)`; LogonUI and `consent.exe` run as SYSTEM), so no signed-in account's
+    program can keep it busy; an asker not SYSTEM is answered nothing.
+  - `…\wmanager-2fa-programs`, a program's prompt's: the signed-in accounts read and write it too
+    (`(A;;0x12019b;;;AU)`, as Windows' credential prompt runs the provider as the account) but make no instance of it.
+  - The provider asks through the first when it runs as SYSTEM, else the second, opens it for identification only and
+    takes no answer from a pipe whose owner isn't SYSTEM: no agent, no sign-in.
+  - Each pipe's first instance the agent's (`FILE_FLAG_FIRST_PIPE_INSTANCE`), no client from the network; eight
+    instances each, made at the start and kept, each serving one ask after another, so no one else makes the pipe
+    between two asks and no ask, however it ends (leaving before it is served, sending no line, never reading its
+    answer), stops the others. An ask's line within 2 seconds of its connection, the whole ask, its answer read,
+    within 10; nothing waits without a bound.
 - **Who asks** is read from the pipe's other side's token, after its line: SYSTEM (LogonUI, UAC's `consent.exe`) or
   the account a program's prompt runs as.
 - **The request,** one line of UTF-8, at most 2048 bytes: `1`, the scenario (`logon`, `unlock`, `change-password`,
@@ -2092,11 +2099,11 @@ registers the provider or serves its pipe yet. What 45b-1 built:
 - **The account** is read as Windows reads the name here (`secondfactor.LocalName`, `winagent.ResolveAccount`): `.\name`,
   the computer's own name before the backslash, or a bare name; off a domain, any host's name and a UPN's part before
   the @ too (trial 64: Windows takes `OTHERHOST\emp1` as the local `emp1`); on a computer of a domain, a bare name,
-  another host's and a UPN are the domain's; a Microsoft account's or Entra ID's never this computer's. Then the
-  local user's SID.
+  another host's and a UPN are the domain's; a Microsoft account's or Entra ID's never this computer's (`MicrosoftAccount`
+  or `AzureAD` before the backslash or as the domain). Then the local user's SID.
 - **The decision** (`secondfactor.Checker`): an account not found or not covered is refused where SYSTEM asks (the
   sign-in screen, UAC's prompt) and passed unchecked in a program's prompt; a covered account named in another
-  account's program is refused (`other-account`, counted nowhere); else its code: TOTP (RFC 6238, SHA-1, six digits,
+  account's program is refused (`other-account`, counted nowhere) before its secret is unsealed; else its code: TOTP (RFC 6238, SHA-1, six digits,
   30 seconds, a step each way), spaces and dashes left out, each step taken once, the account's last step kept in
   `second-factor-steps.json` in the agent's folder, written before the `ok`. A factor or a record that can't be read
   refuses (`failed`). Each ask is logged: who asked, the scenario, the account's SID, why; never a code. The tries'
@@ -2109,11 +2116,12 @@ sequenceDiagram
     participant A as wmanager-agent (SYSTEM)
     P->>L: the password, then the code
     L->>L: the password provider's serialization: its user and domain
-    L->>A: the pipe (identification only): 1, logon, emp1, OFFICE-01, the code
+    L->>A: the sign-in's pipe opened (identification only)
+    L->>L: the pipe's owner is SYSTEM, else no sign-in
+    L->>A: 1, logon, emp1, OFFICE-01, the code
     A->>A: who asks (SYSTEM), the account (emp1's SID), covered, the code of now, its step not taken
     A->>A: the step kept on disk
     A-->>L: ok (or no, why, the message)
-    L->>L: the pipe's owner is SYSTEM
     L-->>P: the serialization handed on, or the message
 ```
 

@@ -2106,9 +2106,10 @@ QEMU, the codes made on the host.
   instance of the pipe while the agent served refused ("access denied").
 - **Found and fixed: the name taken.** With the agent not serving, `emp1`'s program made the pipe itself and
   answered "ok": the provider took no answer from it (its owner not SYSTEM) and refused the sign-in, as it should; but
-  the agent, starting then, couldn't make the pipe, so no one would sign in while that program ran. The agent now ends
-  the program holding the name, unless it is SYSTEM's, and takes the name: tried, it ended `emp1`'s process and served,
-  and `emp1` unlocked with the right code.
+  the agent, starting then, couldn't make the pipe, so no one would sign in while that program ran. The trial's fix,
+  the agent ending the program holding the name unless SYSTEM's (tried: it ended `emp1`'s process and served, and
+  `emp1` unlocked with the right code), was replaced after 45b-1's review, which found ways around it: the pipes'
+  names are now under `ProtectedPrefix\Administrators`, where a signed-in account can't make a pipe (trial 73b).
 - **Found and fixed: the code in clear.** The code field was a text field, the code shown as typed; now a password's
   (`CPFT_PASSWORD_TEXT`), shown as dots.
 - **Fields and keys:** Tab from the password goes to its submit arrow, not to the code, so the trial clicked the code

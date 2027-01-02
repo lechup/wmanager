@@ -28,8 +28,11 @@ static const CLSID CLSID_Password = {0x60b78e88, 0xead8, 0x445c, {0x9c, 0xfd, 0x
 
 static LONG g_objects = 0, g_locks = 0;
 
-// The agent's pipe (agent/internal/secondfactor: PipeName, the request's form, MaxRequest).
-static const wchar_t kPipe[] = L"\\\\.\\pipe\\wmanager-2fa";
+// The agent's pipes (agent/internal/secondfactor: PipeSystem, PipePrograms, the request's form, MaxRequest), under the
+// prefix only the administrators, SYSTEM among them, make pipes in, so no signed-in account takes their names: the
+// sign-in's, UAC's and a PLAP's, SYSTEM's alone (LogonUI, consent.exe), and the programs' prompts'.
+static const wchar_t kPipeSystem[] = L"\\\\.\\pipe\\ProtectedPrefix\\Administrators\\wmanager-2fa";
+static const wchar_t kPipePrograms[] = L"\\\\.\\pipe\\ProtectedPrefix\\Administrators\\wmanager-2fa-programs";
 static const int kMaxRequest = 2048, kMaxReply = 1024;
 static const DWORD kAskTime = 15000; // the agent's own bound is 10 seconds
 
@@ -99,6 +102,20 @@ static bool Io(HANDLE h, bool write, void *buf, DWORD n, DWORD *done, DWORD unti
     return ok != FALSE;
 }
 
+// AsSystem: whether this process runs as SYSTEM (LogonUI, consent.exe), so asks through the sign-in's pipe.
+static bool AsSystem() {
+    HANDLE t;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) return false;
+    union {
+        TOKEN_USER user;
+        BYTE bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    } u;
+    DWORD n = 0;
+    bool system = GetTokenInformation(t, TokenUser, &u, sizeof u, &n) && IsWellKnownSid(u.user.User.Sid, WinLocalSystemSid);
+    CloseHandle(t);
+    return system;
+}
+
 // AskAgent sends "1\t<scenario>\t<user>\t<domain>\t<code>\n" to the agent's pipe and reads its answer: true only for
 // "ok\n"; a refusal's message (the agent's, in the computer's language) in msg. Fails closed: no agent, an agent
 // whose pipe isn't SYSTEM's, or no answer in its time, no sign-in.
@@ -119,14 +136,15 @@ static bool AskAgent(const char *scenario, const wchar_t *user, const wchar_t *d
     }
     line[n++] = '\n';
     DWORD until = GetTickCount() + kAskTime;
+    const wchar_t *pipe = AsSystem() ? kPipeSystem : kPipePrograms;
     HANDLE h = INVALID_HANDLE_VALUE;
     for (int i = 0; i < 6 && h == INVALID_HANDLE_VALUE; i++) {
         // identification only: the agent can't act as LogonUI's SYSTEM, nor as the account whose prompt this is
-        h = CreateFileW(kPipe, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+        h = CreateFileW(pipe, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
                         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
         if (h != INVALID_HANDLE_VALUE) break;
         DWORD e = GetLastError();
-        if (e == ERROR_PIPE_BUSY) WaitNamedPipeW(kPipe, 1000);
+        if (e == ERROR_PIPE_BUSY) WaitNamedPipeW(pipe, 1000);
         else if (e == ERROR_FILE_NOT_FOUND) Sleep(500); // the agent starting again (its restart takes 2 seconds)
         else break;
     }
@@ -334,7 +352,12 @@ public:
     IFACEMETHODIMP GetSerialization(CREDENTIAL_PROVIDER_GET_SERIALIZATION_RESPONSE *r, CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION *cs,
                                     LPWSTR *status, CREDENTIAL_PROVIDER_STATUS_ICON *icon) {
         HRESULT hr = inner_->GetSerialization(r, cs, status, icon);
-        if (!asks_ || FAILED(hr) || *r != CPGSR_RETURN_CREDENTIAL_FINISHED) return hr;
+        if (!asks_) return hr;
+        if (FAILED(hr) || *r != CPGSR_RETURN_CREDENTIAL_FINISHED) {
+            SecureZeroMemory(code_, sizeof code_); // typed again with the password
+            if (events_) events_->SetFieldString(this, codeField_, L"");
+            return hr;
+        }
         wchar_t user[CREDUI_MAX_USERNAME_LENGTH + 1] = L"", domain[CREDUI_MAX_DOMAIN_TARGET_LENGTH + 1] = L"";
         wchar_t msg[512] = L"";
         const char *scenario = Scenario(cpus_);

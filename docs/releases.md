@@ -38,8 +38,9 @@ permissions and order. So CI's build and the maintainer's are the same, byte for
 what they built themselves too. The second factor's provider, `wmanager-cp.dll` (v1.5), is built first
 (`tools/build-cp.sh`) in an image of its own the same file names (`cp-image=`, Debian's trixie by its digest: its
 mingw-w64 has Windows' Credential Provider headers, bookworm's doesn't), with `g++-mingw-w64-x86-64-win32` from the
-same snapshot (over HTTP: the image has no CA certificates, and apt checks the snapshot's signed Release and each
-package's hash), its SHA-256 printed; the agent, built with the tag `cpdll`, embeds it (decided 2027-01-02). CI
+same snapshot (over HTTP: the image has no CA certificates; apt checks the snapshot's signed Release and each
+package's hash, and `build-cp.sh` each suite's InRelease against its SHA-256 in `tools/release-image`, `cp-inrelease=`,
+so no older Release Debian signed is served in its place), its SHA-256 printed; the agent, built with the tag `cpdll`, embeds it (decided 2027-01-02). CI
 builds it the same way. A new Go version replaces the line in `tools/release-image` (with the server's
 Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a release twice and compares on every change,
 and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
@@ -48,7 +49,9 @@ The snapshot is moved by hand: Dependabot doesn't read `tools/release-image` (it
 `server/Dockerfile` fails `tests/ci/check-pins.sh` until the file follows). With a new image, in the same pull
 request, `debian-snapshot=` becomes a time after that image was built: its creation time (`docker image inspect -f
 '{{.Created}}' <image>`, or the registry's config of it), rounded up to the next midnight, UTC, as
-`YYYYMMDDT000000Z` (snapshot.debian.org serves the last snapshot before a time). A snapshot older than the image
+`YYYYMMDDT000000Z` (snapshot.debian.org serves the last snapshot before a time), and the provider's `cp-inrelease=`
+lines the new snapshot's (`curl -fsSL https://snapshot.debian.org/archive/debian/<snapshot>/dists/trixie/InRelease |
+sha256sum`, and the same for `trixie-updates` and `debian-security`'s `trixie-security`). A snapshot older than the image
 could hold older packages than the image's, which apt won't take. Between new images it is moved alone to take
 Debian's fixes of libfido2, OpenSSL and the like into `wmanager-sign-linux-amd64`, before a tag, never between a tag
 and its signing. A tag rebuilds the same as long as the checkout's `tools/release-image` is the tag's, the snapshot

@@ -3,6 +3,7 @@ package winagent
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -56,11 +57,12 @@ func TestSecondFactorLive(t *testing.T) {
 	words := &console.Console{Lang: console.Language("")}
 	c := &secondfactor.Checker{
 		Resolve: ResolveAccount,
-		Factor: func(sid string) (secondfactor.Factor, bool, error) {
-			if sid == covered.SID {
-				return secondfactor.Factor{TOTP: secret}, true, nil
+		Covered: func(sid string) (bool, error) { return sid == covered.SID, nil },
+		Factor: func(sid string) (secondfactor.Factor, error) {
+			if sid != covered.SID {
+				return secondfactor.Factor{}, errors.New("not covered")
 			}
-			return secondfactor.Factor{}, false, nil
+			return secondfactor.Factor{TOTP: secret}, nil
 		},
 		Steps: &secondfactor.Steps{Path: filepath.Join(dir, secondfactor.StepsFile)},
 		Words: func(key string) string { return words.T(key) },

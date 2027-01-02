@@ -20,8 +20,15 @@ import (
 	"unicode/utf8"
 )
 
-// PipeName is the agent's pipe the provider asks through: SYSTEM's, its first instance the agent's.
-const PipeName = `\\.\pipe\wmanager-2fa`
+// The agent's pipes the provider asks through, SYSTEM's, their first instances the agent's, under the prefix only the
+// administrators (SYSTEM among them) can make pipes in (Windows' ProtectedPrefix\Administrators), so no signed-in
+// account takes their names while the agent isn't serving: PipeSystem for the sign-in, the unlock, UAC's prompt and a
+// PLAP (LogonUI and consent.exe, SYSTEM's alone, so no signed-in account's program can keep it busy), PipePrograms for
+// a program's prompt (the signed-in accounts').
+const (
+	PipeSystem   = `\\.\pipe\ProtectedPrefix\Administrators\wmanager-2fa`
+	PipePrograms = `\\.\pipe\ProtectedPrefix\Administrators\wmanager-2fa-programs`
+)
 
 // Protocol is the version of the request's form; MaxRequest its longest line, in bytes.
 const (
@@ -177,9 +184,11 @@ type Checker struct {
 	// computer of a domain is the domain's, .\name and the computer's own name this computer's): an error is an
 	// account not found.
 	Resolve func(user, domain string) (Account, error)
-	// Factor gives a covered account's factor, by its SID: covered false for an account the second factor doesn't
-	// cover here. Part 45c gives it from the signed state.
-	Factor func(sid string) (f Factor, covered bool, err error)
+	// Covered tells whether the second factor covers an account here, by its SID; Factor gives a covered account's
+	// factor (its secret unsealed), asked only once who asks may have it checked. Part 45c gives them from the signed
+	// state.
+	Covered func(sid string) (bool, error)
+	Factor  func(sid string) (Factor, error)
 	// Steps keeps each account's last step taken, so a code is taken once.
 	Steps *Steps
 	// Words gives the person's message for a key (console's "2fa.*"), in the computer's language.
@@ -216,17 +225,17 @@ func (c *Checker) check(a Asker, r Request) (Reply, string) {
 		}
 		return Reply{OK: true, Why: whyUnchecked}, ""
 	}
-	f, covered, err := c.Factor(acc.SID)
+	covered, err := c.Covered(acc.SID)
 	switch {
 	case err != nil:
-		c.Log.Error("second factor: the account's factor not read", "account", acc.SID, "err", err)
+		c.Log.Error("second factor: whether the account is covered not read", "account", acc.SID, "err", err)
 		return c.no(WhyFailed), acc.SID
 	case !covered && a.System():
 		return c.no(WhyNotCovered), acc.SID
 	case !covered:
 		return Reply{OK: true, Why: whyUnchecked}, acc.SID
 	case !a.System() && a.SID != acc.SID:
-		return c.no(WhyOtherAccount), acc.SID
+		return c.no(WhyOtherAccount), acc.SID // before its factor is unsealed
 	}
 	code := strings.Map(func(r rune) rune {
 		if r == ' ' || r == '-' {
@@ -236,6 +245,11 @@ func (c *Checker) check(a Asker, r Request) (Reply, string) {
 	}, r.Code)
 	if code == "" {
 		return c.no(WhyNoCode), acc.SID
+	}
+	f, err := c.Factor(acc.SID)
+	if err != nil {
+		c.Log.Error("second factor: the account's factor not read", "account", acc.SID, "err", err)
+		return c.no(WhyFailed), acc.SID
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -285,6 +299,9 @@ func (c *Checker) no(why string) Reply {
 // (wmanager's own domain, 2.1); a Microsoft account's or Entra ID's never this computer's. computers are this
 // computer's names (NetBIOS, DNS).
 func LocalName(user, domain string, computers []string, joined bool) (string, bool) {
+	if strings.EqualFold(domain, "MicrosoftAccount") || strings.EqualFold(domain, "AzureAD") {
+		return "", false // a Microsoft or Entra account's UPN, its domain given apart (the review of 45b-1)
+	}
 	host, name, upn := domain, user, false
 	if h, n, ok := strings.Cut(user, `\`); ok {
 		host, name = h, n

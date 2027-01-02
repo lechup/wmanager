@@ -74,12 +74,13 @@ func TestCheck(t *testing.T) {
 		emp1   = "S-1-5-21-1-2-3-1001"
 		emp2   = "S-1-5-21-1-2-3-1002"
 		other  = "S-1-5-21-1-2-3-1003" // a local account not covered
-		broken = "S-1-5-21-1-2-3-1004" // its factor not read
+		broken = "S-1-5-21-1-2-3-1004" // whether covered not read
+		sealed = "S-1-5-21-1-2-3-1005" // covered, its factor not unsealed
 	)
 	secret := []byte("12345678901234567890")
 	now := time.Unix(1_800_000_000, 0)
 	dir := t.TempDir()
-	var words []string
+	var words, unsealed []string
 	c := &Checker{
 		Resolve: func(user, domain string) (Account, error) {
 			switch strings.ToLower(user) {
@@ -91,17 +92,27 @@ func TestCheck(t *testing.T) {
 				return Account{other, true}, nil
 			case "broken":
 				return Account{broken, true}, nil
+			case "sealed":
+				return Account{sealed, true}, nil
 			}
 			return Account{}, errors.New("not found")
 		},
-		Factor: func(sid string) (Factor, bool, error) {
+		Covered: func(sid string) (bool, error) {
+			switch sid {
+			case emp1, emp2, sealed:
+				return true, nil
+			case broken:
+				return false, errors.New("the state not read")
+			}
+			return false, nil
+		},
+		Factor: func(sid string) (Factor, error) {
+			unsealed = append(unsealed, sid)
 			switch sid {
 			case emp1, emp2:
-				return Factor{TOTP: secret}, true, nil
-			case broken:
-				return Factor{}, false, errors.New("the state not read")
+				return Factor{TOTP: secret}, nil
 			}
-			return Factor{}, false, nil
+			return Factor{}, errors.New("not unsealed")
 		},
 		Steps: &Steps{Path: filepath.Join(dir, StepsFile)},
 		Words: func(key string) string { words = append(words, key); return "message of " + key },
@@ -126,7 +137,8 @@ func TestCheck(t *testing.T) {
 		{system, ScenarioLogon, "other", "", false, WhyNotCovered},                         // not covered, the sign-in screen
 		{system, ScenarioCredUI, "other", "", false, WhyNotCovered},                        // not covered, UAC's prompt
 		{another, ScenarioCredUI, "other", "", true, whyUnchecked},                         // not covered, a program's prompt
-		{system, ScenarioLogon, "broken", code(0), false, WhyFailed},                       // its factor not read
+		{system, ScenarioLogon, "broken", code(0), false, WhyFailed},                       // whether covered not read
+		{system, ScenarioLogon, "sealed", code(0), false, WhyFailed},                       // its factor not unsealed
 		{system, ScenarioLogon, "emp1", "", false, WhyNoCode},                              // no code
 		{system, ScenarioLogon, "emp1", "12345", false, WhyWrongCode},                      // not six digits
 		{system, ScenarioLogon, "emp1", code(2), false, WhyWrongCode},                      // two steps ahead
@@ -146,6 +158,11 @@ func TestCheck(t *testing.T) {
 		if !got.OK && got.Message != "message of 2fa."+strings.ReplaceAll(x.why, "-", "_") {
 			t.Errorf("%d: the message %q", i, got.Message)
 		}
+	}
+	// Another account's program: refused before the account's secret is unsealed
+	unsealed = nil
+	if got := ask(another, ScenarioCredUI, "emp2", code(1)); got.Why != WhyOtherAccount || len(unsealed) != 0 {
+		t.Errorf("another account's program: %+v, unsealed %v", got, unsealed)
 	}
 	if got := c.Check(system, []byte("nonsense\n")); got.OK || got.Why != WhyRequest {
 		t.Errorf("not a request: %+v", got)
@@ -213,6 +230,9 @@ func TestLocalName(t *testing.T) {
 		{`EXAMPLE\emp1`, ``, true, ""},
 		{`emp1@example.com`, ``, true, ""},
 		{`MicrosoftAccount\jan@outlook.com`, ``, false, ""},
+		{`jan@outlook.com`, `MicrosoftAccount`, false, ""}, // the domain given apart
+		{`jan@contoso.com`, `AzureAD`, false, ""},
+		{`jan`, `microsoftaccount`, false, ""},
 		{`AzureAD\jan`, ``, false, ""},
 		{`.\`, ``, false, ""},
 		{`a\b\c`, ``, false, ""},
