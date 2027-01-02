@@ -2105,7 +2105,8 @@ registers the provider or serves its pipe yet. What 45b-1 built:
   sign-in screen, UAC's prompt) and passed unchecked in a program's prompt; a covered account named in another
   account's program is refused (`other-account`, counted nowhere) before its secret is unsealed; else its code: TOTP (RFC 6238, SHA-1, six digits,
   30 seconds, a step each way), spaces and dashes left out, each step taken once, the account's last step kept in
-  `second-factor-steps.json` in the agent's folder, written before the `ok`. A factor or a record that can't be read
+  `second-factor-steps.json` in the agent's folder, written before the `ok` (so a right code with a mistyped password
+  spends its step: the agent answers before Windows checks the password, trial 73b). A factor or a record that can't be read
   refuses (`failed`). Each ask is logged: who asked, the scenario, the account's SID, why; never a code. The tries'
   limits, the clock's floor, the session guard and the DLL's guard come in 45b-2 to 45b-4.
 

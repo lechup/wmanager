@@ -2109,7 +2109,8 @@ QEMU, the codes made on the host.
   the agent, starting then, couldn't make the pipe, so no one would sign in while that program ran. The trial's fix,
   the agent ending the program holding the name unless SYSTEM's (tried: it ended `emp1`'s process and served, and
   `emp1` unlocked with the right code), was replaced after 45b-1's review, which found ways around it: the pipes'
-  names are now under `ProtectedPrefix\Administrators`, where a signed-in account can't make a pipe (trial 73b).
+  names are now under `ProtectedPrefix\Administrators`, where a signed-in account can't make a pipe ([trial
+  73b](#trial-73b-the-pipes-under-the-administrators-prefix-v15-45b-1-after-its-review)).
 - **Found and fixed: the code in clear.** The code field was a text field, the code shown as typed; now a password's
   (`CPFT_PASSWORD_TEXT`), shown as dots.
 - **Fields and keys:** Tab from the password goes to its submit arrow, not to the code, so the trial clicked the code
@@ -2122,4 +2123,29 @@ closed, and keep another program from answering or holding the name.
 tile with a UPN, a computer of a domain, the automatic sign-in (trial 58: refused, tried again every 30 seconds): the
 provider registered by the agent itself and its words written by it (45b-4), the tries' limits (45b-2), the session
 guard (45b-3).
+
+## Trial 73b: the pipes under the administrators' prefix (v1.5, 45b-1 after its review)
+
+On `pro` again, 2027-01-02, after 45b-1's review replaced the ending of a program holding the pipe's name (trial 73)
+with two pipes whose names are under `ProtectedPrefix\Administrators`: the same setup as trial 73, the DLL and
+`TestSecondFactorLive` of the reworked code, `ServeSecondFactor` as SYSTEM with the agent's own security descriptors.
+
+- **A signed-in account can't take the names.** `emp1` (a standard user, in its session), with nothing served:
+  making `ProtectedPrefix\Administrators\wmanager-2fa`, `…\wmanager-2fa-programs` or any other name there refused
+  ("access denied to the path"); a name outside the prefix made. The same while the agent served.
+- **The agent, as SYSTEM, made both** and served them.
+- **The programs' pipe** asked by `emp1`'s program: its own account with no code `no-code`, with a wrong one
+  `wrong-code`, `tester` passed unchecked, the asker read as `emp1`.
+- **The sign-in's pipe** opened by `emp1`'s program: access denied (SYSTEM's alone).
+- **The unlock** through the sign-in's pipe, asked by `S-1-5-18`: a wrong code refused with its message, the right
+  code `checked` and the session unlocked.
+- **Seen:** a right code with a mistyped password spends its step: the agent's `ok` comes before Windows checks the
+  password, so the next try needs the next code (30 seconds). After a wrong password the tile shows "Reset password"
+  and the code field moves down.
+
+**What it decides:** the names under the prefix hold: no signed-in account answers for the agent or keeps a name from
+it, with nothing ended; the sign-in's pipe is SYSTEM's alone.
+
+**Not tried:** UAC's prompt through the sign-in's pipe (consent.exe runs as SYSTEM, trial 58), a program's
+prompt with the provider inside it (`CredUIPromptForWindowsCredentials`), Remote Desktop.
 
