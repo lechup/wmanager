@@ -6,3 +6,7 @@ golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec8
 # hand (docs/releases.md). This image was built 2026-12-19 04:15 UTC; the snapshot is the last before 2026-12-20
 # 00:00 UTC.
 debian-snapshot=20261220T000000Z
+# The image the second factor's provider, wmanager-cp.dll, is built in (tools/build-cp.sh): Debian's own, whose
+# mingw-w64 (12, from the snapshot above) has Windows' Credential Provider headers, which bookworm's (10) lacks. Pinned
+# by its digest; this one was built 2026-12-18, before the snapshot.
+cp-image=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c

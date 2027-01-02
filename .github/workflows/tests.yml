@@ -155,12 +155,12 @@ jobs:
       - name: Windows build
         run: GOOS=windows GOARCH=amd64 go build ./...
 
-      # The second factor's Credential Provider (v1.5, part 45b): wmanager-cp.dll built with mingw-w64 (warnings are
-      # errors), the agent with it embedded vetted and built; the release's own build, twice, is checked below
+      # The second factor's Credential Provider (v1.5, part 45b): wmanager-cp.dll built as the release builds it
+      # (tools/build-cp.sh: its pinned image, mingw-w64 from the Debian snapshot, warnings as errors), the agent with
+      # it embedded vetted and built; the release's own build, twice, is checked below
       - name: The second factor's provider
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-win32
-          sh agent/internal/cpdll/src/build.sh
+          tools/build-cp.sh . agent/internal/cpdll
           go test -tags cpdll ./agent/internal/cpdll
           GOOS=windows go vet -tags cpdll ./agent/...
           GOOS=windows GOARCH=amd64 go build -tags cpdll -o /dev/null ./agent/cmd/wmanager-agent

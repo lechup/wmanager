@@ -2067,7 +2067,8 @@ registers the provider or serves its pipe yet. What 45b-1 built:
   in the computer's language when it registers the provider (45b-4), English without them; each refusal's message is
   the agent's.
 - **Embedded in the agent** (decided 2027-01-02): built with mingw-w64 (`agent/internal/cpdll/src/build.sh`; in a
-  release, the Debian snapshot's `g++-mingw-w64-x86-64-win32`, [Releases](releases.md)), the agent built with the
+  release and in CI, `tools/build-cp.sh` in Debian trixie's pinned image, mingw-w64 from the Debian snapshot,
+  [Releases](releases.md#building-the-same-bytes-everywhere)), the agent built with the
   tag `cpdll` holding it (`cpdll.DLL`), so one signed program carries both and the agent checks the DLL on disk
   against its own copy (45b-4). A build without the tag (a developer's) holds none, and turns the second factor on
   nowhere.

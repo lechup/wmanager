@@ -28,16 +28,19 @@ ZIP and the Linux program too, which Authenticode can't.
 
 `tools/build-release.sh <tag> <folder>` builds the files, unsigned, from the tag's own files (`git archive`). The
 programs are built in the image `tools/release-image` names, pinned by its digest (Go, and for `wmanager-sign` on
-Linux its C toolchain), with libfido2-dev, mingw-w64's `g++-mingw-w64-x86-64-win32` (the second factor's provider,
-`agent/internal/cpdll/src/build.sh`, built first and embedded in the agent, built with the tag `cpdll`; its SHA-256
-printed) and the packages apt pulls in with them installed from the Debian snapshot
+Linux its C toolchain), with libfido2-dev and the packages apt pulls in with it installed from the Debian snapshot
 the same file names (`debian-snapshot=`, snapshot.debian.org, in the image's own suite: bookworm for
 `golang:…-bookworm`), not from the live mirrors, which can move between CI's build and the maintainer's; no paths,
 build id or VCS stamp; `wmanager-sign` gets the tag as its version
 (`-X github.com/lechup/wmanager/sign/internal/app.Version=<tag>`: its `update` refuses a release older than the newest
 installed), the tag being the one both builds are given; the two ZIPs have the tagged commit's times and fixed
 permissions and order. So CI's build and the maintainer's are the same, byte for byte, and the maintainer signs only
-what they built themselves too. A new Go version replaces the line in `tools/release-image` (with the server's
+what they built themselves too. The second factor's provider, `wmanager-cp.dll` (v1.5), is built first
+(`tools/build-cp.sh`) in an image of its own the same file names (`cp-image=`, Debian's trixie by its digest: its
+mingw-w64 has Windows' Credential Provider headers, bookworm's doesn't), with `g++-mingw-w64-x86-64-win32` from the
+same snapshot (over HTTP: the image has no CA certificates, and apt checks the snapshot's signed Release and each
+package's hash), its SHA-256 printed; the agent, built with the tag `cpdll`, embeds it (decided 2027-01-02). CI
+builds it the same way. A new Go version replaces the line in `tools/release-image` (with the server's
 Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a release twice and compares on every change,
 and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
 
