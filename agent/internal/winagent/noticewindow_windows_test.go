@@ -117,7 +117,7 @@ func TestNoticeWindowsKept(t *testing.T) {
 		t.Fatalf("ended by the service: %v %v %v", oks, shown, ended)
 	}
 	// A window whose input its account holds without reading it: the notice's write, blocked (more than a pipe's
-	// buffer), cancelled as the service ends the window
+	// buffer), cancelled as the window ends (ended by the service, or by itself once it read a key: pause's)
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
