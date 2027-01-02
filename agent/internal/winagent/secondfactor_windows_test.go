@@ -174,8 +174,9 @@ func TestSecondFactorPipe(t *testing.T) {
 		t.Error("answered after the stop")
 	}
 
-	// The sign-in's pipe as the agent makes it, SYSTEM alone let in: an administrator not let in
-	secondFactorSystemSDDL = "O:BAD:P(A;;GA;;;SY)"
+	// The sign-in's pipe as the agent makes it, SYSTEM alone reading and writing it: an administrator not let in (the
+	// test's administrators given only the making of its instances, 0x4, which SYSTEM's GA holds for the agent)
+	secondFactorSystemSDDL = "O:BAD:P(A;;GA;;;SY)(A;;0x4;;;BA)"
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	served2 := make(chan error, 1)
 	go func() { served2 <- ServeSecondFactor(ctx2, check, slog.New(slog.DiscardHandler)) }()
