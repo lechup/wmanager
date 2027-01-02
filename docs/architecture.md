@@ -446,7 +446,8 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
   record once its agent sends it; see [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
 - stop sending admin lists, states, jobs or updates, or delay them. That includes an admin list that removes a leaked
   key;
-- show a false picture in the panel (wrong names, statuses or output);
+- show a false picture in the panel (wrong names, statuses or output; v1.5, the company's notice on an employee's
+  own page too, the computers showing the signed one);
 - stop a single job before it starts;
 - start an [action approved in advance](#actions-approved-in-advance) at a bad time (e.g. restart every computer),
   within its limits;
@@ -482,9 +483,9 @@ It **can't**, on an enrolled computer:
 - make a computer look into a network the state doesn't list (an employee's home among them), or scan more than the
   fixed ports or faster than the fixed rate (v1.4);
 - make a computer gather the statistics of its use unannounced (v1.5): gathering is turned on in the signed state,
-  from a start at least 14 days after its announced day, and each computer gathers only 14 days after an employee
-  signed in past its notice of that day, a state hidden from an administrator (below) or a computer enrolled later
-  too ([The notice and the computer's 14 days](agent.md#the-notice-and-the-computers-14-days));
+  from a start at least 14 days after its announced day, and each computer gathers only 14 days after it showed its
+  notice of that day (an employee's sign-in past it, or, where the sign-in can't show it, an employee's OK of its
+  window), a state hidden from an administrator (below) or a computer enrolled later too ([The notice and the computer's 14 days](agent.md#the-notice-and-the-computers-14-days));
 - put a WireGuard key of its own on the company's VPN server in a computer's place (decided 2026-12-03): each
   computer signs its tunnels' public keys with its own key and the time, again at least once in 20 hours, the server
   only passes them on, and `wmanager-sign wireguard` prints for the VPN server only those whose signature checks with

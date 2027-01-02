@@ -755,6 +755,16 @@ from an employee's form, and from a computer's page:
   the hour of its last binding gone, the owner of the server at any time; its passkey lost, a new invitation of a
   company it is bound in makes another in place of all of them, ending its sessions and its bindings to other
   employees ([An employee's passkey alone](signin.md#an-employees-passkey-alone)).
+- **The company's notice on the employee's own page** (part 44e-4): as the company's newest signed state has it,
+  the state its computers take: on, the day it was announced and the start date (each computer gathering not before
+  14 days after it showed the notice, [The notice and the computer's 14
+  days](agent.md#the-notice-and-the-computers-14-days)), and the notice, in the language the panel is in first (the
+  company's first when it hasn't that one) and its other languages folded below; off, or no state with the member, a
+  line that the company doesn't gather now. Shown whatever the groups left out, whose computers show none: the
+  company's notice, its line saying it is gathered only on the computers that show it (not those of the groups left
+  out), the days telling which did. Read before the view's entry; a newest state this server can't read shows none
+  (logged). Never the draft, which no computer has. An administrator's view of the person shows none: the state's
+  page has it.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and
   programs on it in a period (the days, the active time, the time not gathered, the 5 programs most in the foreground
   and the rest of the active time as others), the most active first, 100 people at most (the rest counted, not
@@ -873,6 +883,8 @@ sequenceDiagram
   end
   E->>W: GET /c/{company}/statistics/me
   W->>D: one transaction: still bound and not left, their days on all the company's computers, entry activity.view, own
+  W->>D: the newest signed state's statistics member
+  W->>E: their days, and the company's notice (on: its days and texts, the panel's language first, or off)
 ```
 
 A computer's page, the same scope checked first:

@@ -178,6 +178,29 @@ func nextStateOf(ctx context.Context, tx pgx.Tx, companyID string, def Defaults,
 	return n, nil
 }
 
+// NewestActivity is the statistics' member of a company's newest state, as its computers have it (nil: none, or no
+// state; ErrUnreadable, one this server can't read): the notice the employee's own page shows (v1.5, part 44e-4). Its
+// caller checked who asks (records.BoundEmployee).
+func NewestActivity(ctx context.Context, s *store.Store, companyID string) (*verify.Activity, error) {
+	var raw []byte
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil || raw == nil {
+		return nil, err
+	}
+	st, err := stateOf(raw)
+	if err != nil {
+		return nil, err
+	}
+	return st.Activity, nil
+}
+
 // stateOf is a signed state as stored, read as this server reads states now.
 func stateOf(raw []byte) (*verify.State, error) {
 	var signed verify.Signed

@@ -18,6 +18,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // The statistics of the computers' use in the panel (v1.5, part 44c-3; docs/server.md, "Statistics of the
@@ -86,6 +87,41 @@ type PersonStatisticsPage struct {
 	Totals    activity.Totals
 	// Hours are the period's active time by the hour, as bars (the most the highest), for its shape
 	Hours []HourBar
+	// Notice is the company's notice on the employee's own page (v1.5, part 44e-4); nil, none (another's page, or the
+	// newest state unreadable here)
+	Notice *OwnNotice
+}
+
+// OwnNotice is the company's statistics as its newest state has them, for the employee's own page: on or off, the
+// days, and the notice in its languages, the viewer's first (or the company's first), as the computers show it.
+type OwnNotice struct {
+	On               bool
+	Announced, Start string
+	Texts            []NoticeText
+}
+
+// NoticeText is the notice in one language, with the language's own name.
+type NoticeText struct {
+	verify.ActivityNotice
+	Name string
+}
+
+// ownNotice is the notice of an activity member, the language lang first when it has it (nil member: off).
+func ownNotice(a *verify.Activity, lang string) *OwnNotice {
+	n := &OwnNotice{}
+	if a == nil || !a.On {
+		return n
+	}
+	n.On, n.Announced, n.Start = true, a.Announced, a.Start
+	for _, x := range a.Notice {
+		t := NoticeText{x, languageNames[x.Lang]}
+		if x.Lang == lang {
+			n.Texts = append([]NoticeText{t}, n.Texts...)
+		} else {
+			n.Texts = append(n.Texts, t)
+		}
+	}
+	return n
 }
 
 // HourBar is an hour's bar: its place, its height in HourBarHeight, its hour and active time.
