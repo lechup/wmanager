@@ -230,19 +230,22 @@ func TestKey(t *testing.T) {
 	fresh.Close()
 	// A key in software the folder names (made before a TPM was needed), without the leave: deleted, not taken; a key
 	// in the TPM made in its place where there is one, else none
+	if old, err := tpmkey.Open(tpmkey.SoftwareProvider, KeyName); err == nil { // where there is no TPM, fresh's
+		if err := old.Delete(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	soft, err := tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL)
-	if err != nil && !errors.Is(err, tpmkey.ErrExists) {
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err == nil {
-		id, err := keyID(soft)
-		soft.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := writeKeyRecord(dir, keyRecord{Store: tpmkey.SoftwareProvider, Computer: id}); err != nil {
-			t.Fatal(err)
-		}
+	id, err := keyID(soft)
+	soft.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeKeyRecord(dir, keyRecord{Store: tpmkey.SoftwareProvider, Computer: id}); err != nil {
+		t.Fatal(err)
 	}
 	softwareKeys = false
 	k, _, err = KeyForEnrollment(dir)

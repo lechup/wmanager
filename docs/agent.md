@@ -8,7 +8,7 @@
 ## The computer's key
 
 The agent makes an ECDSA P-256 key on the computer, in its TPM (`internal/tpmkey`, NCrypt's Platform Crypto
-Provider); a computer without one isn't enrolled ([Enrolling](#enrolling)). It never leaves it. The computer's **id** is the SHA-256
+Provider); a computer without one isn't enrolled ([Enrolling](#enrolling)). The key never leaves the TPM. The computer's **id** is the SHA-256
 of the key's public key in its PKIX form (SubjectPublicKeyInfo, DER), in lower-case hex; the installer shows its
 fingerprint (its first 128 bits in 8 groups of 4, as keys' fingerprints are shown), which an administrator types when
 the computer is added to a signed state.
