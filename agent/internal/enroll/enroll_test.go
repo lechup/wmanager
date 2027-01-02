@@ -64,8 +64,8 @@ func run(t *testing.T, srv *servertest.Server, dir, input string, s Setup) (*age
 	if s.Key == nil {
 		s.Key = newKey()
 	}
-	if s.KeyNote == "" {
-		s.KeyNote, s.KeyArg = "key.tpm", "TPM 2.0"
+	if s.KeyTPM == "" {
+		s.KeyTPM = "TPM 2.0"
 	}
 	id, err := Run(context.Background(), s)
 	return id, out.String(), err
@@ -111,11 +111,11 @@ func TestEnroll(t *testing.T) {
 	if !errors.Is(err, ErrAborted) || !strings.Contains(out, "Nothing has been enrolled") {
 		t.Fatalf("three wrong fingerprints: %v\n%s", err, out)
 	}
-	// The key in software: said so, without a stray argument
+	// The TPM's kind named
 	other := srv.EnrollmentToken(admin, acme, 1)
-	_, out, err = run(t, srv, t.TempDir(), fp+"\nOFFICE-05\n", Setup{Server: srv.URL, Token: other, KeyNote: "key.software"})
-	if err != nil || !strings.Contains(out, "kept by Windows in software") || strings.Contains(out, "%!") {
-		t.Fatalf("a key in software: %v\n%s", err, out)
+	_, out, err = run(t, srv, t.TempDir(), fp+"\nOFFICE-05\n", Setup{Server: srv.URL, Token: other, KeyTPM: "IFX 7.85"})
+	if err != nil || !strings.Contains(out, "The computer's key is made in its TPM (IFX 7.85) and never leaves it.") || strings.Contains(out, "%!") {
+		t.Fatalf("the TPM's kind: %v\n%s", err, out)
 	}
 	// The input ending: no answer
 	if _, _, err := run(t, srv, t.TempDir(), "", Setup{}); !errors.Is(err, console.ErrNoAnswer) {

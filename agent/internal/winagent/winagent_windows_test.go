@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/lechup/wmanager/internal/tpmkey"
 )
 
 // The folder made, secured and checked; then what makes it untrusted: another account let in, a link in it, a link
@@ -167,8 +169,9 @@ func TestFolderPath(t *testing.T) {
 	}
 }
 
-// The computer's key: made once (in software where there is no TPM), the same one opened again, then deleted. It
-// is a machine key of the real name, so this runs only where asked (CI, a test machine).
+// The computer's key: made once (in software where there is no TPM, by the tests' leave alone), the same one opened
+// again, then deleted; with no TPM and no such leave, none made (ErrNoTPM). It is a machine key of the real name, so
+// this runs only where asked (CI, a test machine).
 func TestKey(t *testing.T) {
 	if os.Getenv("WMANAGER_TEST_MACHINE") != "1" {
 		t.Skip("WMANAGER_TEST_MACHINE=1, as an administrator: it makes and deletes the machine's agent key")
@@ -182,6 +185,21 @@ func TestKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	k, tpmErr, err := KeyForEnrollment(dir)
+	switch {
+	case errors.Is(err, ErrNoTPM):
+		if tpmErr == nil || k != nil {
+			t.Fatalf("no TPM: %v %v", tpmErr, k)
+		}
+		if _, err := os.Stat(filepath.Join(dir, KeyFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("no TPM, the key's record written:", err)
+		}
+		t.Logf("no TPM (%v): refused; the rest in software", tpmErr)
+		softwareKeys = true
+		defer func() { softwareKeys = false }()
+		k, tpmErr, err = KeyForEnrollment(dir)
+	case err == nil && k.Provider != tpmkey.PlatformProvider:
+		t.Fatalf("made in %s with no leave", k.Provider)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,6 +228,55 @@ func TestKey(t *testing.T) {
 		t.Fatalf("a key the folder doesn't name, replaced: %v", err)
 	}
 	fresh.Close()
+	// A key in software the folder names (made before a TPM was needed), without the leave: deleted, not taken; a key
+	// in the TPM made in its place where there is one, else none
+	if old, err := tpmkey.Open(tpmkey.SoftwareProvider, KeyName); err == nil { // where there is no TPM, fresh's
+		if err := old.Delete(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	soft, err := tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := keyID(soft)
+	soft.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeKeyRecord(dir, keyRecord{Store: tpmkey.SoftwareProvider, Computer: id}); err != nil {
+		t.Fatal(err)
+	}
+	softwareKeys = false
+	k, _, err = KeyForEnrollment(dir)
+	switch {
+	case store == tpmkey.SoftwareProvider && (!errors.Is(err, ErrNoTPM) || k != nil):
+		t.Fatalf("no TPM, a software key taken without the leave: %v", err)
+	case store == tpmkey.PlatformProvider && (err != nil || k.Provider != tpmkey.PlatformProvider):
+		t.Fatalf("a TPM: not a key in it: %v", err)
+	}
+	if k != nil {
+		k.Close()
+	}
+	if _, err := OpenKey(tpmkey.SoftwareProvider); !errors.Is(err, tpmkey.ErrNotFound) {
+		t.Fatalf("the software key left: %v", err)
+	}
+	// A key in software of the name besides the one in the TPM the folder names: deleted too
+	if store == tpmkey.PlatformProvider {
+		again, err := tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.Close()
+		if k, _, err := KeyForEnrollment(dir); err != nil || k.Provider != tpmkey.PlatformProvider {
+			t.Fatalf("the TPM's key the folder names: %v", err)
+		} else {
+			k.Close()
+		}
+		if _, err := OpenKey(tpmkey.SoftwareProvider); !errors.Is(err, tpmkey.ErrNotFound) {
+			t.Fatalf("a software key beside the TPM's left: %v", err)
+		}
+	}
 	if err := DeleteKey(); err != nil {
 		t.Fatal(err)
 	}

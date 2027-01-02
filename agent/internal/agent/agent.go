@@ -40,7 +40,8 @@ type Identity struct {
 	Company       string    `json:"company"`        // the company's id in its chain: the hash of its first admin list
 	ServerCompany string    `json:"server_company"` // the server's id of the company
 	EnrolledAt    time.Time `json:"enrolled_at"`
-	// KeyStore is where the computer's key is (on Windows, the TPM's provider or the software one).
+	// KeyStore is where the computer's key is (on Windows, the TPM's provider; the software one only for an identity
+	// made before a TPM was needed, or by the tests).
 	KeyStore string `json:"key_store,omitempty"`
 }
 

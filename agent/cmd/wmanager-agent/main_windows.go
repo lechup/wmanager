@@ -231,21 +231,22 @@ func enrollCmd(c *console.Console, dir, server string) int {
 		c.Say("err.generic", err.Error())
 		return 1
 	}
-	key, _, err := winagent.KeyForEnrollment(dir)
+	key, tpmErr, err := winagent.KeyForEnrollment(dir)
+	if errors.Is(err, winagent.ErrNoTPM) {
+		c.Say("err.notpm", show.Clip(tpmErr.Error(), 200))
+		return 1
+	}
 	if err != nil {
 		c.Say("err.generic", err.Error())
 		return 1
 	}
 	defer key.Close()
-	note, arg := "key.software", ""
-	if key.Provider == tpmkey.PlatformProvider {
-		note, arg = "key.tpm", show.Visible(key.PlatformType())
-		if arg == "" {
-			arg = "TPM"
-		}
+	kind := show.Visible(key.PlatformType())
+	if kind == "" {
+		kind = "TPM"
 	}
 	name, _ := os.Hostname()
-	_, err = enroll.Run(context.Background(), enroll.Setup{Console: c, Dir: dir, Key: key, KeyNote: note, KeyArg: arg,
+	_, err = enroll.Run(context.Background(), enroll.Setup{Console: c, Dir: dir, Key: key, KeyTPM: kind,
 		KeyStore: key.Provider, Server: server, Name: name, Tag: tag})
 	if err != nil {
 		return 1
