@@ -179,15 +179,16 @@ flowchart TB
 
 `verify` imports nothing of the repository's but `internal/serveraddr` (a state's `server` is written as it writes a
 server's address), so the server, the agent and `wmanager-sign` read a statement the same way;
-`internal/agentproto` imports only `verify` and `serveraddr`.
+`internal/agentproto` imports only `verify` and `serveraddr`; `internal/seal` only `agentproto`.
 
 | Where | What |
 | --- | --- |
 | `verify/` | the statements (`admins`, `state`, `job`, `stop`, `session`, `lost`, `found`), their FIDO2 signatures, the admin chain, the rights, the job values, the networks of a state; `verify/softkey` a software key for tests |
-| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, each computer's own BIOS password, security events, the networks' work, a discovery's result, a monitoring's checks and their SNMP reads, SNMP's credentials in a secret, the statistics' days and their limits (v1.5) |
+| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys, the sealing key and a sealed secret, v1.5), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, each computer's own BIOS password, security events, the networks' work, a discovery's result, a monitoring's checks and their SNMP reads, SNMP's credentials in a secret, the statistics' days and their limits (v1.5) |
+| `internal/seal` | a secret sealed to a computer's sealing key and opened there (v1.5): the sealing key checked against the computer's id, AES-256-GCM with its key wrapped by RSA-OAEP, the sealer's signature |
 | `internal/certtag` | the tag of the installer exe (the server's address, the token, the admin chain), outside its signature |
 | `internal/show` | text shown so that what is shown is what is signed (`<U+202E>` and the like visible) |
-| `internal/serveraddr`, `pkglist`, `scriptlines`, `tpmkey` | a server's address in one form; a package list and a group script's comment lines read as the payload reads them, for the panel to show; the computer's key in the TPM |
+| `internal/serveraddr`, `pkglist`, `scriptlines`, `tpmkey` | a server's address in one form; a package list and a group script's comment lines read as the payload reads them, for the panel to show; the computer's key in the TPM, and its sealing key (v1.5) |
 | `server/cmd/wmanager-server` | the program: settings, the database's migrations, the HTTP server and the work in the background |
 | `server/internal/store` | PostgreSQL: the pool, the migrations built in (`migrations/`), transactions that tell row-level security who asks |
 | `server/internal/web` | the panel: Go templates, ten languages (`lang/`), static files, every page's handler |
@@ -243,6 +244,7 @@ One server holds many companies, and each is kept apart:
 | A viewer's key (v2, planned) | made by the viewer on the device a person works from, in its TPM where there is one | with a TOTP code, the opening of each remote work session, so a code counts only from that viewer | the agent, against the viewer the signed state gives the person |
 | The release key | with the maintainer, off the server | each release's `SHA256SUMS` (every file, including the Linux `wmanager-sign`), and the Windows exe files (Authenticode) | Windows, the agent (the payload and its own updates), `wmanager-sign` (its own updates, and a version before it signs it) |
 | A computer's key | made on the computer at enrollment, in its TPM (a computer without one isn't enrolled); the computer's id is the SHA-256 of its public key | the computer's sign-in to the server, its WireGuard tunnels' public keys (v1.1), and (v2) the key it makes for a remote session; each with a fixed prefix of its own, so a signature made for one use can't pass for the other | the server; for a remote session, the viewer, against the computer's id in its verified state |
+| A computer's sealing key (v1.5) | made by the agent in the computer's TPM, RSA-2048, decryption alone, SYSTEM's alone; its public part signed by the computer's key | nothing: secrets sealed to it (AES-256-GCM, its key wrapped by RSA-OAEP) are opened only by it, each signed by the sealing computer's key | whoever seals checks its signature against the computer's id in the state it verified; the receiver checks the sealer's ([The sealing keys](agent.md#the-sealing-keys)) |
 | The server's TLS certificate | Caddy (Let's Encrypt) | the connection | the agent and the browser |
 
 The release certificate that the agent accepts is named in the company's signed state. So if the release key has to
