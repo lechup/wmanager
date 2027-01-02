@@ -31,6 +31,7 @@ const (
 	nteBadKeyset           = 0x80090016
 	nteExists              = 0x8009000F
 	nteNotSupported        = 0x80090029
+	nteBadType             = 0x8009000A
 )
 
 var (
@@ -55,6 +56,9 @@ var (
 	ErrNoProvider = errors.New("tpmkey: the key store can't be opened")
 	// ErrNotSupported is something the key store doesn't do (an old TPM without ECDSA P-256, a property it lacks).
 	ErrNotSupported = errors.New("tpmkey: not supported by the key store")
+	// ErrWrongKind is a key of the name that isn't of the kind asked (an ECDSA key opened as a sealing key, an RSA key
+	// of another size or exponent).
+	ErrWrongKind = errors.New("tpmkey: a key of another kind")
 )
 
 // Key is a machine key in an NCrypt provider. Only SYSTEM and administrators can use a machine key.
@@ -75,6 +79,8 @@ func status(op string, r uintptr) error {
 		return fmt.Errorf("tpmkey: %s: %w", op, ErrExists)
 	case nteNotSupported:
 		return fmt.Errorf("tpmkey: %s: %w", op, ErrNotSupported)
+	case nteBadType:
+		return fmt.Errorf("tpmkey: %s: %w", op, ErrWrongKind)
 	case ntePermissionDenied:
 		return fmt.Errorf("tpmkey: %s: permission denied (needs SYSTEM or an administrator)", op)
 	}
@@ -308,6 +314,31 @@ func (k *Key) PlatformType() string {
 		return ""
 	}
 	return windows.UTF16ToString(buf[:n/2])
+}
+
+// DeleteNamed deletes the machine key of that name whatever its kind, its public part not read: one that opens as no
+// key wmanager asks for (ErrWrongKind). ErrNotFound when there is none.
+func DeleteNamed(provider, name string) error {
+	prov, err := openProvider(provider)
+	if err != nil {
+		return err
+	}
+	defer free(prov)
+	kn, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	var key uintptr
+	r, _, _ := procNCryptOpenKey.Call(prov, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(kn)), 0,
+		ncryptMachineKeyFlag|ncryptSilentFlag)
+	if err := status("open key", r); err != nil {
+		return err
+	}
+	r, _, _ = procNCryptDeleteKey.Call(key, 0)
+	if r != 0 {
+		free(key) // NCryptDeleteKey frees the handle only when it succeeds
+	}
+	return status("delete key", r)
 }
 
 // Delete removes the key from the provider. The Key can't be used after it.

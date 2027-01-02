@@ -409,9 +409,12 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
 - **The key:** an RSA-2048 machine key named `wmanager-agent-seal` in the computer's TPM (`internal/tpmkey`,
   `winagent.SealKey`), for decryption alone (OAEP with SHA-256), never exportable, owned by SYSTEM and usable by
   SYSTEM alone, as [trial 20](trials.md#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4) made it (the elevated
-  administrator refused). A key of the name that isn't so (another usage, exportable, another owner, anyone else in
-  its access list, not RSA-2048 with 65537) is deleted and a new one made; a new key can't open what was sealed to
-  the one before, so the agent gives it again. A computer without a TPM isn't enrolled at all
+  administrator refused). A key of the name that isn't so (usable for more than decryption, exportable, another
+  owner, anyone else let use it, an access list entry of another kind, not RSA-2048 with 65537) is deleted, whatever
+  its kind, and a new one made; a new key can't open what was sealed to the one before, so the agent gives it again.
+  A key that can't be opened or whose properties can't be read is kept and the error given, never deleted for it;
+  a key made is opened again and checked as the next start will check it, and refused if it reads otherwise, so it
+  isn't made again at each start. A computer without a TPM isn't enrolled at all
   ([Enrolling](#enrolling)).
 - **Given signed:** the computer's own key signs the sealing key's public key (PKIX DER in standard base64) at a
   time (UTC, to the second), over the SHA-256 of

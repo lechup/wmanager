@@ -26,7 +26,8 @@ import (
 	"github.com/lechup/wmanager/internal/agentproto"
 )
 
-// Format is the sealed blob's format.
+// Format is the sealed blob's format. Neither the signature nor the ciphertext's header names it: they begin with
+// agentproto.SealedPrefix ("sealed v1"), which another format changes with it.
 const Format = 1
 
 // KeyBits is a sealing key's size, and MaxSecret the most a blob seals.
@@ -70,33 +71,43 @@ var (
 	ErrBadInput = errors.New("seal: not a sealed secret of this format")
 )
 
+// Receiver is a computer to seal to: its id and its sealing key, as CheckKey checked them together.
+type Receiver struct {
+	ID  string
+	Key *rsa.PublicKey
+}
+
 // CheckKey checks a computer's sealing key as it gave it, signed: computer is its id as the state the caller verified
 // names it, computerKey its public key (PKIX DER), whose SHA-256 must be that id; the signature its, over
 // agentproto.SealKeyDigest, signed no longer ago than agentproto.SealKeyMaxAge and no more than
-// agentproto.SealKeyAhead after now; the key RSA-2048 with the exponent 65537. It gives the key to seal to.
-func CheckKey(computer string, computerKey []byte, k agentproto.SealKey, now time.Time) (*rsa.PublicKey, error) {
+// agentproto.SealKeyAhead after now; the key RSA-2048 with the exponent 65537. It gives the receiver to seal to.
+func CheckKey(computer string, computerKey []byte, k agentproto.SealKey, now time.Time) (Receiver, error) {
 	signer, err := computerPublic(computer, computerKey)
 	if err != nil {
-		return nil, err
+		return Receiver{}, err
 	}
 	at, ok := agentproto.ParseWireGuardTime(k.SignedAt)
 	switch {
 	case !ok:
-		return nil, fmt.Errorf("seal: a sealing key's time %q", k.SignedAt)
+		return Receiver{}, fmt.Errorf("seal: a sealing key's time %q", k.SignedAt)
 	case at.After(now.Add(agentproto.SealKeyAhead)):
-		return nil, fmt.Errorf("seal: a sealing key signed ahead, at %s", k.SignedAt)
+		return Receiver{}, fmt.Errorf("seal: a sealing key signed ahead, at %s", k.SignedAt)
 	case now.Sub(at) > agentproto.SealKeyMaxAge:
-		return nil, fmt.Errorf("seal: a sealing key signed at %s, longer ago than %s", k.SignedAt, agentproto.SealKeyMaxAge)
+		return Receiver{}, fmt.Errorf("seal: a sealing key signed at %s, longer ago than %s", k.SignedAt, agentproto.SealKeyMaxAge)
 	}
 	d := agentproto.SealKeyDigest(computer, k.Key, k.SignedAt)
 	if !ecdsa.VerifyASN1(signer, d[:], k.Signature) {
-		return nil, errors.New("seal: the sealing key's signature doesn't check with the computer's key")
+		return Receiver{}, errors.New("seal: the sealing key's signature doesn't check with the computer's key")
 	}
 	der, err := base64.StdEncoding.Strict().DecodeString(k.Key)
 	if err != nil || base64.StdEncoding.EncodeToString(der) != k.Key {
-		return nil, errors.New("seal: a sealing key not in standard base64")
+		return Receiver{}, errors.New("seal: a sealing key not in standard base64")
 	}
-	return KeyOf(der)
+	pub, err := KeyOf(der)
+	if err != nil {
+		return Receiver{}, err
+	}
+	return Receiver{computer, pub}, nil
 }
 
 // KeyOf is a sealing key's public key from its PKIX DER: RSA-2048 with the exponent 65537 alone.
@@ -146,12 +157,13 @@ func blobHash(key, nonce, data []byte) [32]byte {
 	return out
 }
 
-// Seal seals a secret to the receiver (its id, and its sealing key as CheckKey gave it) for a purpose and a job;
-// sealerKey is the sealing computer's public key (PKIX DER), sign its signing of a SHA-256 digest (ASN.1).
-func Seal(to *rsa.PublicKey, receiver string, sealerKey []byte, sign func(digest []byte) ([]byte, error), purpose, job string,
+// Seal seals a secret to the receiver (as CheckKey gave it) for a purpose and a job; sealerKey is the sealing
+// computer's public key (PKIX DER), sign its signing of a SHA-256 digest (ASN.1).
+func Seal(to Receiver, sealerKey []byte, sign func(digest []byte) ([]byte, error), purpose, job string,
 	secret []byte) (Sealed, error) {
+	receiver := to.ID
 	switch {
-	case to == nil || to.N.BitLen() != KeyBits || to.E != 65537:
+	case to.Key == nil || to.Key.N.BitLen() != KeyBits || to.Key.E != 65537:
 		return Sealed{}, errors.New("seal: the receiver's key isn't a sealing key")
 	case !idRe.MatchString(receiver):
 		return Sealed{}, errors.New("seal: the receiver isn't a computer's id")
@@ -175,7 +187,7 @@ func Seal(to *rsa.PublicKey, receiver string, sealerKey []byte, sign func(digest
 	s.Nonce = make([]byte, gcm.NonceSize())
 	rand.Read(s.Nonce)
 	s.Data = gcm.Seal(nil, s.Nonce, secret, header(s.Sealer, receiver, purpose, job))
-	if s.Key, err = rsa.EncryptOAEP(sha256.New(), rand.Reader, to, aesKey, nil); err != nil {
+	if s.Key, err = rsa.EncryptOAEP(sha256.New(), rand.Reader, to.Key, aesKey, nil); err != nil {
 		return Sealed{}, fmt.Errorf("seal: wrapping the key: %w", err)
 	}
 	d := agentproto.SealedDigest(s.Sealer, receiver, purpose, job, blobHash(s.Key, s.Nonce, s.Data))

@@ -53,7 +53,7 @@ func decryptWith(k *rsa.PrivateKey) func([]byte) ([]byte, error) {
 func TestSealOpen(t *testing.T) {
 	a, b := newComputer(t), newComputer(t)
 	secret := []byte("twenty bytes secret!")
-	s, err := Seal(&sealKey.PublicKey, b.id, a.spki, a.sign, "second-factor", "enrol-1", secret)
+	s, err := Seal(Receiver{b.id, &sealKey.PublicKey}, a.spki, a.sign, "second-factor", "enrol-1", secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,14 +150,14 @@ func TestSealOpen(t *testing.T) {
 		t.Fatalf("a key not AES-256's: %v", err)
 	}
 	// Sealed twice: other bytes each time
-	s2, _ := Seal(&sealKey.PublicKey, b.id, a.spki, a.sign, "second-factor", "enrol-1", secret)
+	s2, _ := Seal(Receiver{b.id, &sealKey.PublicKey}, a.spki, a.sign, "second-factor", "enrol-1", secret)
 	if bytes.Equal(s2.Key, s.Key) || bytes.Equal(s2.Nonce, s.Nonce) || bytes.Equal(s2.Data, s.Data) {
 		t.Fatal("sealed twice, the same bytes")
 	}
 	// An empty secret, and the most
 	for _, n := range []int{0, MaxSecret} {
 		big := bytes.Repeat([]byte{7}, n)
-		s, err := Seal(&sealKey.PublicKey, b.id, a.spki, a.sign, "script:big", strings.Repeat("ab", 32), big)
+		s, err := Seal(Receiver{b.id, &sealKey.PublicKey}, a.spki, a.sign, "script:big", strings.Repeat("ab", 32), big)
 		if err != nil {
 			t.Fatal(n, err)
 		}
@@ -195,7 +195,7 @@ func TestSealRefuses(t *testing.T) {
 		{"an RSA sealer", &sealKey.PublicKey, b.id, rsaSPKI, "p", "j", nil, a.sign, "ECDSA"},
 		{"the signer fails", &sealKey.PublicKey, b.id, a.spki, "p", "j", nil, func([]byte) ([]byte, error) { return nil, errors.New("TPM busy") }, "TPM busy"},
 	} {
-		if _, err := Seal(c.to, c.receiver, c.sealer, c.sign, c.purpose, c.job, c.secret); err == nil || !strings.Contains(err.Error(), c.wantSubstring) {
+		if _, err := Seal(Receiver{c.receiver, c.to}, c.sealer, c.sign, c.purpose, c.job, c.secret); err == nil || !strings.Contains(err.Error(), c.wantSubstring) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
@@ -213,7 +213,7 @@ func TestCheckKey(t *testing.T) {
 		return k
 	}
 	k := give(a, der, now.Add(-time.Hour))
-	if pub, err := CheckKey(a.id, a.spki, k, now); err != nil || !pub.Equal(&sealKey.PublicKey) {
+	if r, err := CheckKey(a.id, a.spki, k, now); err != nil || r.ID != a.id || !r.Key.Equal(&sealKey.PublicKey) {
 		t.Fatalf("the key: %v", err)
 	}
 	for _, d := range []time.Duration{agentproto.SealKeyMaxAge, -agentproto.SealKeyAhead} {

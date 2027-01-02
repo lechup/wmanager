@@ -40,11 +40,8 @@ func CreateRSA(provider, name, sddl string) (*RSAKey, error) {
 	return createRSA(provider, name, 0, sddl)
 }
 
-// ReplaceRSA makes a new RSA key of that name, replacing one that exists, with the provider's security for machine
-// keys: for the tests.
-func ReplaceRSA(provider, name string) (*RSAKey, error) {
-	return createRSA(provider, name, ncryptOverwriteKeyFlag, "")
-}
+// The key usages of NCrypt besides decryption: a sealing key has none of them.
+const ncryptAllowSigningFlag, ncryptAllowKeyAgreementFlag = 0x2, 0x4
 
 func createRSA(provider, name string, flags uintptr, sddl string) (*RSAKey, error) {
 	prov, err := openProvider(provider)
@@ -109,8 +106,8 @@ func OpenRSA(provider, name string) (*RSAKey, error) {
 }
 
 // loadRSA reads the key's public key: BCRYPT_RSAKEY_BLOB (magic, bit length, the exponent's and the modulus's sizes,
-// two primes' sizes, all little-endian; then the exponent and the modulus, big-endian). A key of another kind or
-// size is refused.
+// two primes' sizes, all little-endian; then the exponent and the modulus, big-endian). A key of another kind, size
+// or exponent is refused (ErrWrongKind).
 func loadRSA(prov, key uintptr, provider string) (*RSAKey, error) {
 	k := &RSAKey{prov: prov, key: key, Provider: provider}
 	blob, err := exportPublic(key, "RSAPUBLICBLOB")
@@ -121,17 +118,17 @@ func loadRSA(prov, key uintptr, provider string) (*RSAKey, error) {
 	if len(blob) < 24 || binary.LittleEndian.Uint32(blob) != bcryptRSAPublicMagic ||
 		binary.LittleEndian.Uint32(blob[4:]) != RSABits {
 		k.Close()
-		return nil, fmt.Errorf("tpmkey: not an RSA-%d public key blob (%d bytes)", RSABits, len(blob))
+		return nil, fmt.Errorf("%w: not an RSA-%d public key blob (%d bytes)", ErrWrongKind, RSABits, len(blob))
 	}
 	e, m := int(binary.LittleEndian.Uint32(blob[8:])), int(binary.LittleEndian.Uint32(blob[12:]))
 	if e < 1 || e > 8 || m != RSABits/8 || len(blob) != 24+e+m {
 		k.Close()
-		return nil, fmt.Errorf("tpmkey: an RSA public key blob of sizes %d, %d in %d bytes", e, m, len(blob))
+		return nil, fmt.Errorf("%w: an RSA public key blob of sizes %d, %d in %d bytes", ErrWrongKind, e, m, len(blob))
 	}
 	exp := new(big.Int).SetBytes(blob[24 : 24+e])
 	if !exp.IsInt64() || exp.Int64() != 65537 {
 		k.Close()
-		return nil, fmt.Errorf("tpmkey: an RSA key's exponent %v, not 65537", exp)
+		return nil, fmt.Errorf("%w: an RSA key's exponent %v, not 65537", ErrWrongKind, exp)
 	}
 	k.pub = &rsa.PublicKey{N: new(big.Int).SetBytes(blob[24+e:]), E: 65537}
 	return k, nil
@@ -171,10 +168,11 @@ func (k *RSAKey) Exportable() (bool, error) {
 	return policy != 0, err
 }
 
-// DecryptOnly says whether the key's usage is decryption alone (no signing, no key agreement).
+// DecryptOnly says whether the key's usage allows decryption and neither signing nor key agreement (other bits a
+// store may report, such as the TPM's, don't matter).
 func (k *RSAKey) DecryptOnly() (bool, error) {
 	usage, err := getDWORD(k.key, "Key Usage")
-	return usage == ncryptAllowDecryptFlag, err
+	return usage&ncryptAllowDecryptFlag != 0 && usage&(ncryptAllowSigningFlag|ncryptAllowKeyAgreementFlag) == 0, err
 }
 
 // Delete removes the key from the provider. The key can't be used after it.

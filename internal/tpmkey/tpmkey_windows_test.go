@@ -64,21 +64,15 @@ func TestRSAKeyLifecycle(t *testing.T) {
 	for _, provider := range []string{SoftwareProvider, PlatformProvider} {
 		t.Run(provider, func(t *testing.T) {
 			name := "wmanager-test-rsa-" + t.Name()[len(t.Name())-8:]
-			if old, err := OpenRSA(provider, name); err == nil {
-				old.Delete()
+			DeleteNamed(provider, name)
+			k, err := CreateRSA(provider, name, "O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)") // an administrator can't give SYSTEM the key
+			if errors.Is(err, ErrNoProvider) && provider == PlatformProvider {
+				t.Skipf("no TPM here: %v", err)
 			}
-			k, err := CreateRSA(provider, name, "O:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)")
 			if err != nil {
-				if provider == PlatformProvider {
-					t.Skipf("no TPM here: %v", err)
-				}
 				t.Fatal(err)
 			}
-			defer func() {
-				if k, err := OpenRSA(provider, name); err == nil {
-					k.Delete()
-				}
-			}()
+			defer DeleteNamed(provider, name)
 			if _, err := CreateRSA(provider, name, ""); !errors.Is(err, ErrExists) {
 				t.Fatalf("CreateRSA over an existing key: %v", err)
 			}
@@ -91,7 +85,11 @@ func TestRSAKeyLifecycle(t *testing.T) {
 			if exp, err := k.Exportable(); err != nil || exp {
 				t.Fatalf("exportable: %v %v", exp, err)
 			}
-			if sd, err := k.Security(); err != nil || !strings.Contains(sd.String(), "(A;;GA;;;SY)") {
+			sd, err := k.Security()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if owner, _, err := sd.Owner(); err != nil || owner.String() != "S-1-5-32-544" || !strings.Contains(sd.String(), ";;;SY)") {
 				t.Fatalf("its security: %v %v", sd, err)
 			}
 			secret := []byte("a secret of twenty b")
@@ -129,17 +127,23 @@ func TestRSAKeyLifecycle(t *testing.T) {
 			if _, err := OpenRSA(provider, name); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("after Delete: %v", err)
 			}
-			// The computer's ECDSA key isn't taken for one
+			// The computer's ECDSA key isn't taken for one: of another kind, deleted by its name alone
 			ec, err := Replace(provider, name)
 			if err != nil {
 				t.Fatal(err)
 			}
 			ec.Close()
-			if _, err := OpenRSA(provider, name); err == nil {
-				t.Fatal("an ECDSA key opened as a sealing key")
+			if _, err := OpenRSA(provider, name); !errors.Is(err, ErrWrongKind) {
+				t.Fatalf("an ECDSA key opened as a sealing key: %v", err)
 			}
-			if ec, err := Open(provider, name); err == nil {
-				ec.Delete()
+			if err := DeleteNamed(provider, name); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(provider, name); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("after DeleteNamed: %v", err)
+			}
+			if err := DeleteNamed(provider, name); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("DeleteNamed of none: %v", err)
 			}
 		})
 	}
