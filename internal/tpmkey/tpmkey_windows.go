@@ -268,7 +268,6 @@ func (k *Key) Exportable() (bool, error) {
 	return policy != 0, err
 }
 
-// getDWORD reads a key's property of four bytes.
 // getString reads a key's property that is a text (UTF-16, ended by a zero), of at most 64 characters.
 func getString(key uintptr, name string) (string, error) {
 	prop, _ := windows.UTF16PtrFromString(name)
@@ -282,6 +281,7 @@ func getString(key uintptr, name string) (string, error) {
 	return windows.UTF16ToString(buf[:min(int(n)/2, len(buf))]), nil
 }
 
+// getDWORD reads a key's property of four bytes.
 func getDWORD(key uintptr, name string) (uint32, error) {
 	prop, _ := windows.UTF16PtrFromString(name)
 	var v, n uint32

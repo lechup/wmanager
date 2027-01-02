@@ -462,15 +462,27 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
   ```
 
   The purpose is `script:` and the name (a lower-case letter, then up to 56 of `a-z`, `0-9`, `.`, `-`); the job is a
-  label both ends agree on (`[0-9A-Za-z-]{1,128}`). A script seals and opens for scripts' purposes alone: it can't open
-  what the agent seals for itself (a TOTP secret), nor seal for the agent's own purposes, so a group's script can't
-  plant on other computers what the agent would take as its own. Both check the state applied as the payload's view
+  label both ends agree on (`[0-9A-Za-z-]{1,128}`). Through these commands a script seals and opens for scripts'
+  purposes alone: it can't open what the agent seals for itself (a TOTP secret), nor seal for the agent's own
+  purposes, so it can't plant on other computers what the agent would take as its own. That holds for the commands,
+  not against a script meaning harm: a script runs as SYSTEM, the key's one user, and could use the key itself (as it
+  could the computer's key); what keeps a script from the agent's own secrets is the administrators' signature on
+  each script, as for all a script does as SYSTEM (a hacked server runs none of its own). Both check the state applied as the payload's view
   is checked (`wmanager-agent verify`): `seal` seals only to computers it lists, each once, whose sealing key the server
   passes on and checks (the rest unsealed, with why: exit code 3); `open` opens only what a computer it lists sealed
   to this one, for that name and job (exit code 1 otherwise). Neither makes the key: `open` opens the one the service
   made (`winagent.OpenSealKey`, "no sealing key yet" before it), and refuses one not wmanager's, left for the service
   to replace. How a blob goes from one computer to the other is the script's (a share, a file of a run); it is signed,
-  and opens only where it was sealed to.
+  and opens only where it was sealed to. What a script must take care of:
+  - **The output of `open`** goes to the script alone: capture it, never let it through to the run's output, which
+    goes to the server and its logs (the runner hides the job's own secrets only).
+  - **An older blob:** a blob carries no time, so whoever carries it (a share's writer, the server with a run's file)
+    can give an older one of the same name and job again. A job label of its own for each value (its version, its
+    date) keeps an old value from opening as the new one.
+  - **The bytes** are taken and given as they are. Windows PowerShell's own pipe to a program turns characters
+    outside ASCII to `?` and adds a line end: run it as the payload runs `wmanager-agent verify` (a process with
+    UTF-8 pipes, `Invoke-WmAgentVerify` in `lib/Common.ps1`), or seal a secret's base64.
+  - **Many computers:** a Windows command line holds about 32,000 characters, so about 490 ids; more in more runs.
 - **Sealing** (`seal.Seal`): a random AES-256 key seals the secret with AES-GCM (a random 12-byte nonce), the
   ciphertext bound to who sealed it, to whom, for what purpose and job; the AES key is wrapped by the receiver's
   sealing key (RSA-OAEP, SHA-256, no label); the sealing computer signs the whole over the SHA-256 of

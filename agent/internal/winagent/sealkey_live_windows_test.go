@@ -17,12 +17,13 @@ import (
 // The sealing key as the service makes it, in the TPM, with its own security (SYSTEM's alone), for a test machine's
 // trial (v1.5, part 45a-4): WMANAGER_TEST_SEAL_LIVE=make, as SYSTEM, makes it (none before), opens it again and
 // seals a secret to it; =again, as SYSTEM, after a restart, opens the same and opens the secret; =admin, as the
-// elevated administrator, is refused it, nothing deleted; =clean, as SYSTEM, deletes it. What it keeps between the
+// elevated administrator, is refused it, nothing deleted; =probe, as SYSTEM, logs what the TPM reads back of a key
+// made so under another name, and deletes it; =clean, as SYSTEM, deletes it. What it keeps between the
 // steps is in WMANAGER_TEST_SEAL_DIR.
 func TestSealKeyLive(t *testing.T) {
 	step, dir := os.Getenv("WMANAGER_TEST_SEAL_LIVE"), os.Getenv("WMANAGER_TEST_SEAL_DIR")
 	if step == "" || dir == "" {
-		t.Skip("WMANAGER_TEST_SEAL_LIVE=make|again|admin|clean and WMANAGER_TEST_SEAL_DIR: a test machine's trial")
+		t.Skip("WMANAGER_TEST_SEAL_LIVE=make|again|admin|probe|clean and WMANAGER_TEST_SEAL_DIR: a test machine's trial")
 	}
 	system, err := RunningAsSystem()
 	if err != nil {
