@@ -2139,7 +2139,7 @@
  "stats.owntitle": "Vaše statistiky používání",
  "stats.ownintro": "Vaše vlastní dny na počítačích firmy, jak je vidí administrátoři firmy. Každé otevření této stránky a každý export je záznam v auditním protokolu firmy.",
  "stats.notice": "Oznámení firmy",
- "stats.noticeon": "Oznámeno %[1]s. Od %[2]s se statistiky sbírají na počítačích, které toto oznámení zobrazují (ne na počítačích vyřazených skupin), na každém ne dříve než 14 dní poté, co ho zobrazil.",
+ "stats.noticeon": "Oznámeno %[1]s. Od %[2]s se statistiky sbírají na počítačích, které toto oznámení zobrazují (ne na počítačích vynechaných skupin), na každém ne dříve než 14 dní poté, co ho zobrazil.",
  "stats.noticeoff": "Firma teď nesbírá statistiky používání.",
  "stats.noticeother": "Oznámení v dalších jazycích firmy:",
  "invite.title": "Vaše statistiky používání",

@@ -542,7 +542,7 @@ func TestOwnNotice(t *testing.T) {
 	if _, body := jan.get(page); !strings.Contains(body, off) || strings.Contains(body, "Work statistics") || strings.Contains(body, "Announced on") {
 		t.Fatalf("off: %.6000s", body)
 	}
-	// A newest state this server can't read (a newer format): the page without the notice, its days still there
+	// A newest state this server can't read (a newer format): the page without the notice, still shown, its view logged
 	signed, err := json.Marshal(verify.Signed{Statement: []byte(`{"format":1,"type":"state","future":true}`)})
 	if err != nil {
 		t.Fatal(err)

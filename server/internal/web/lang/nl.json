@@ -2139,7 +2139,7 @@
  "stats.owntitle": "Uw gebruiksstatistieken",
  "stats.ownintro": "Uw eigen dagen op de computers van het bedrijf, zoals de beheerders van het bedrijf ze zien. Elke opening van deze pagina en elke export is een vermelding in het auditlogboek van het bedrijf.",
  "stats.notice": "De melding van het bedrijf",
- "stats.noticeon": "Aangekondigd op %[1]s. Vanaf %[2]s worden statistieken verzameld op de computers die deze melding tonen (niet op die van de uitgesloten groepen), op elke computer niet eerder dan 14 dagen nadat hij ze toonde.",
+ "stats.noticeon": "Aangekondigd op %[1]s. Vanaf %[2]s worden statistieken verzameld op de computers die deze melding tonen (niet op die van de uitgezonderde groepen), op elke computer niet eerder dan 14 dagen nadat hij ze toonde.",
  "stats.noticeoff": "Het bedrijf verzamelt nu geen gebruiksstatistieken.",
  "stats.noticeother": "De melding in de andere talen van het bedrijf:",
  "invite.title": "Uw gebruiksstatistieken",

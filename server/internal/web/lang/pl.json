@@ -2139,7 +2139,7 @@
  "stats.owntitle": "Twoje statystyki użycia",
  "stats.ownintro": "Twoje dni na komputerach firmy, tak jak widzą je administratorzy firmy. Każde otwarcie tej strony i każdy eksport to wpis w dzienniku audytu firmy.",
  "stats.notice": "Powiadomienie firmy",
- "stats.noticeon": "Ogłoszone %[1]s. Od %[2]s statystyki są zbierane na komputerach, które pokazują to powiadomienie (nie w grupach wyłączonych), na każdym nie wcześniej niż 14 dni po tym, jak je pokazał.",
+ "stats.noticeon": "Ogłoszone %[1]s. Od %[2]s statystyki są zbierane na komputerach, które pokazują to powiadomienie (nie na komputerach pominiętych grup), na każdym nie wcześniej niż 14 dni po tym, jak je pokazał.",
  "stats.noticeoff": "Firma nie zbiera teraz statystyk użycia.",
  "stats.noticeother": "Powiadomienie w innych językach firmy:",
  "invite.title": "Twoje statystyki użycia",
