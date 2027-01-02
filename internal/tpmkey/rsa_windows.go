@@ -111,6 +111,9 @@ func OpenRSA(provider, name string) (*RSAKey, error) {
 func loadRSA(prov, key uintptr, provider string) (*RSAKey, error) {
 	k := &RSAKey{prov: prov, key: key, Provider: provider}
 	blob, err := exportPublic(key, "RSAPUBLICBLOB")
+	if errors.Is(err, errBadType) { // the store's word that the key isn't RSA
+		err = fmt.Errorf("%w: %v", ErrWrongKind, err)
+	}
 	if err != nil {
 		k.Close()
 		return nil, err

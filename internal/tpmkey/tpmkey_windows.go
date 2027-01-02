@@ -59,6 +59,8 @@ var (
 	// ErrWrongKind is a key of the name that isn't of the kind asked (an ECDSA key opened as a sealing key, an RSA key
 	// of another size or exponent).
 	ErrWrongKind = errors.New("tpmkey: a key of another kind")
+	// errBadType is NTE_BAD_TYPE of any call; only a public key's export tells ErrWrongKind by it (loadRSA).
+	errBadType = errors.New("tpmkey: of a bad type")
 )
 
 // Key is a machine key in an NCrypt provider. Only SYSTEM and administrators can use a machine key.
@@ -80,7 +82,7 @@ func status(op string, r uintptr) error {
 	case nteNotSupported:
 		return fmt.Errorf("tpmkey: %s: %w", op, ErrNotSupported)
 	case nteBadType:
-		return fmt.Errorf("tpmkey: %s: %w", op, ErrWrongKind)
+		return fmt.Errorf("tpmkey: %s: %w", op, errBadType)
 	case ntePermissionDenied:
 		return fmt.Errorf("tpmkey: %s: permission denied (needs SYSTEM or an administrator)", op)
 	}
@@ -251,8 +253,13 @@ func security(key uintptr) (*windows.SECURITY_DESCRIPTOR, error) {
 	if err := status("the key's security", r); err != nil {
 		return nil, err
 	}
-	// Through its text, into memory Go keeps: buf is only valid here
-	return windows.SecurityDescriptorFromString((*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&buf[0])).String())
+	// Through its text, checked as Windows reads it: a descriptor that doesn't convert gives "", which would read back
+	// as one with no owner and no access list, an error taken for a key not wmanager's
+	text := (*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&buf[0])).String()
+	if text == "" {
+		return nil, errors.New("tpmkey: the key's security descriptor doesn't convert to its text")
+	}
+	return windows.SecurityDescriptorFromString(text)
 }
 
 // Exportable says whether the key's export policy lets its private key out (one made here never does).

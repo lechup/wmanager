@@ -78,7 +78,9 @@ func SealKey() (k *tpmkey.RSAKey, made bool, err error) {
 			return k, true, nil
 		}
 		k.Close()
-		err = fmt.Errorf("%s%v", why, rerr)
+		if err = rerr; err == nil {
+			err = errors.New(why)
+		}
 	}
 	tpmkey.DeleteNamed(store, SealKeyName)
 	return nil, false, fmt.Errorf("the sealing key made doesn't read as asked: %v", err)
