@@ -43,6 +43,9 @@ func CreateRSA(provider, name, sddl string) (*RSAKey, error) {
 // The key usages of NCrypt besides decryption: a sealing key has none of them.
 const ncryptAllowSigningFlag, ncryptAllowKeyAgreementFlag = 0x2, 0x4
 
+// ncryptPCPEncryptionKey is NCRYPT_PCP_ENCRYPTION_KEY, of the TPM's provider's PCP_KEY_USAGE_POLICY.
+const ncryptPCPEncryptionKey = 0x2
+
 func createRSA(provider, name string, flags uintptr, sddl string) (*RSAKey, error) {
 	prov, err := openProvider(provider)
 	if err != nil {
@@ -71,6 +74,13 @@ func createRSA(provider, name string, flags uintptr, sddl string) (*RSAKey, erro
 	}
 	if err := setDWORD(key, "Key Usage", ncryptAllowDecryptFlag); err != nil {
 		return fail(err)
+	}
+	// The TPM's provider takes its own usage, else makes a key that signs and decrypts (trial 72: "Key Usage" read
+	// back 0x3): an encryption key, the TPM's object for decryption alone
+	if provider == PlatformProvider {
+		if err := setDWORD(key, "PCP_KEY_USAGE_POLICY", ncryptPCPEncryptionKey); err != nil {
+			return fail(err)
+		}
 	}
 	if sddl != "" {
 		if err := setSecurity(key, sddl); err != nil {
@@ -110,6 +120,16 @@ func OpenRSA(provider, name string) (*RSAKey, error) {
 // or exponent is refused (ErrWrongKind).
 func loadRSA(prov, key uintptr, provider string) (*RSAKey, error) {
 	k := &RSAKey{prov: prov, key: key, Provider: provider}
+	// Its kind first, as the key store names it: the TPM's refuses an ECDSA key's export as RSA as not supported
+	// (trial 72), the software one's as of a bad type
+	group, err := getString(key, "Algorithm Group")
+	if err == nil && group != "RSA" {
+		err = fmt.Errorf("%w: a key of the group %.40q", ErrWrongKind, group)
+	}
+	if err != nil {
+		k.Close()
+		return nil, err
+	}
 	blob, err := exportPublic(key, "RSAPUBLICBLOB")
 	if errors.Is(err, errBadType) { // the store's word that the key isn't RSA
 		err = fmt.Errorf("%w: %v", ErrWrongKind, err)
@@ -170,6 +190,9 @@ func (k *RSAKey) Exportable() (bool, error) {
 	policy, err := getDWORD(k.key, "Export Policy")
 	return policy != 0, err
 }
+
+// Usage is the key's usage as the store reads it (NCRYPT_ALLOW_*).
+func (k *RSAKey) Usage() (uint32, error) { return getDWORD(k.key, "Key Usage") }
 
 // DecryptOnly says whether the key's usage allows decryption and neither signing nor key agreement (other bits a
 // store may report, such as the TPM's, don't matter).

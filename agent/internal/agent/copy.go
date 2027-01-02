@@ -380,49 +380,60 @@ type CopyMaintenance struct {
 // It returns the computer's view of it. It needs no key: anything that reads the agent's folder may ask.
 func Verify(dir, managed string) (*Copy, error) { return VerifySecrets(dir, managed, false, nil) }
 
-// VerifySecrets is Verify, with the secrets' values kept for the state applied when withSecrets is set (unsealed by
-// unprotect).
-func VerifySecrets(dir, managed string, withSecrets bool, unprotect func([]byte) ([]byte, error)) (*Copy, error) {
+// verifiedState is the state of the copy in managed, checked as the payload's view of it is (VerifySecrets): under
+// the agent's chain, naming this server, the state applied; with the computer's identity and the statement's hash.
+func verifiedState(dir, managed string) (*Identity, *verify.State, string, error) {
 	id, err := ReadIdentity(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	var held Held
 	if err := read(dir, HeldFile, &held); err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	if len(held.Lists) == 0 {
-		return nil, fmt.Errorf("%w: no admin list held", ErrCopy)
+		return nil, nil, "", fmt.Errorf("%w: no admin list held", ErrCopy)
 	}
 	chain, err := verify.VerifyChain(verify.Fingerprint(held.Lists[0].Hash()), held.Lists)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrCopy, err)
+		return nil, nil, "", fmt.Errorf("%w: %w", ErrCopy, err)
 	}
 	if chain.CompanyID() != id.Company {
-		return nil, fmt.Errorf("%w: another company's chain", ErrCopy)
+		return nil, nil, "", fmt.Errorf("%w: another company's chain", ErrCopy)
 	}
 	raw, err := os.ReadFile(filepath.Join(managed, StateFile))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrCopy, err)
+		return nil, nil, "", fmt.Errorf("%w: %w", ErrCopy, err)
 	}
 	var s verify.Signed
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrCopy, StateFile, err)
+		return nil, nil, "", fmt.Errorf("%w: %s: %w", ErrCopy, StateFile, err)
 	}
 	st, err := chain.CheckState(s)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrCopy, err)
+		return nil, nil, "", fmt.Errorf("%w: %w", ErrCopy, err)
 	}
 	if st.Server != id.Server {
-		return nil, fmt.Errorf("%w: the state names the server %q, not this one", ErrCopy, st.Server)
+		return nil, nil, "", fmt.Errorf("%w: the state names the server %q, not this one", ErrCopy, st.Server)
 	}
 	var ap Applied
 	if err := read(dir, AppliedFile, &ap); err != nil {
-		return nil, fmt.Errorf("%w: no state applied: %w", ErrCopy, err)
+		return nil, nil, "", fmt.Errorf("%w: no state applied: %w", ErrCopy, err)
 	}
 	if ap.Hash != statementHash(s) {
-		return nil, fmt.Errorf("%w: it isn't the state applied (an older copy put back?)", ErrCopy)
+		return nil, nil, "", fmt.Errorf("%w: it isn't the state applied (an older copy put back?)", ErrCopy)
 	}
+	return id, st, ap.Hash, nil
+}
+
+// VerifySecrets is Verify, with the secrets' values kept for the state applied when withSecrets is set (unsealed by
+// unprotect).
+func VerifySecrets(dir, managed string, withSecrets bool, unprotect func([]byte) ([]byte, error)) (*Copy, error) {
+	id, st, hash, err := verifiedState(dir, managed)
+	if err != nil {
+		return nil, err
+	}
+	ap := Applied{Hash: hash}
 	v := st.ViewOf(id.Computer)
 	c := &Copy{Hash: ap.Hash, Admins: st.Admins, Serial: st.Serial, Computer: id.Computer, Server: st.Server, Listed: v.Listed,
 		Groups: v.Groups, Files: st.FilesOf(v), Version: v.Version, Settings: st.Settings}

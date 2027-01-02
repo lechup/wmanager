@@ -407,12 +407,16 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
 (45a-4), which nothing before them uses.
 
 - **The key:** an RSA-2048 machine key named `wmanager-agent-seal` in the computer's TPM (`internal/tpmkey`,
-  `winagent.SealKey`), for decryption alone (OAEP with SHA-256), never exportable, owned by SYSTEM and usable by
-  SYSTEM alone, as [trial 20](trials.md#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4) made it (the elevated
-  administrator refused). A key of the name that isn't so (usable for more than decryption, exportable, another
+  `winagent.SealKey`), for decryption alone (OAEP with SHA-256; the TPM's provider's own usage,
+  `PCP_KEY_USAGE_POLICY`, set to an encryption key, without which it makes one that signs too: [trial
+  72](trials.md#trial-72-the-sealing-key-in-the-tpm-as-system-v15-45a-4)), never exportable, owned by SYSTEM and
+  usable by SYSTEM alone, as [trial 20](trials.md#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4) made it (the
+  elevated administrator refused). A key of the name that isn't so (usable for more than decryption, exportable, another
   owner, anyone else let use it, an access list entry of another kind, not RSA-2048 with 65537) is deleted, whatever
   its kind, and a new one made; a new key can't open what was sealed to the one before, so the agent gives it again.
-  A key that can't be opened or whose properties can't be read is kept and the error given, never deleted for it;
+  A key's kind is read as the key store names it (`Algorithm Group`: the TPM's provider refuses an ECDSA key's
+  export as RSA as not supported). A key that can't be opened or whose properties can't be read is kept and the error
+  given, never deleted for it;
   a key made is opened again and checked as the next start will check it, and deleted and refused if it reads
   otherwise (`ErrSealKeyMadeWrong`): tried again only 20 hours later or at the agent's next start, not made anew each
   10 minutes. A computer without a TPM isn't enrolled at all
@@ -449,6 +453,40 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
   takes only those it asked for whose key checks against the id (`receivers`): one that doesn't, or a computer the
   answer names twice, is missing, and logged. A computer offline longer than 7 days has no key passed on, and gets
   its secrets sealed when it is back.
+- **For scripts** (45a-4; decided 2027-01-02): a script run as SYSTEM seals a secret and opens one:
+
+  ```
+  wmanager-agent seal <name> <job> <computer id>...   the secret on stdin (64 KiB at most)
+    → {"sealed": [<a sealed blob for each computer>], "unsealed": [{"computer": ..., "why": ...}]}
+  wmanager-agent open <name> <job>                    a sealed blob on stdin → the secret on stdout
+  ```
+
+  The purpose is `script:` and the name (a lower-case letter, then up to 56 of `a-z`, `0-9`, `.`, `-`); the job is a
+  label both ends agree on (`[0-9A-Za-z-]{1,128}`). Through these commands a script seals and opens for scripts'
+  purposes alone: it can't open what the agent seals for itself (a TOTP secret), nor seal for the agent's own
+  purposes, so it can't plant on other computers what the agent would take as its own. That holds for the commands,
+  not against a script meaning harm: a script runs as SYSTEM, the key's one user, and could use the key itself (as it
+  could the computer's key); what keeps a script from the agent's own secrets is the administrators' signature on
+  each script, as for all a script does as SYSTEM (a hacked server runs none of its own). Both check the state
+  applied as the payload's view is checked (`wmanager-agent verify`): `seal` seals only to computers it lists, each
+  once, whose sealing key the server passes on and checks (the rest unsealed, with why: exit code 3); `open` opens
+  only what a computer it lists sealed to this one, for that name and job (exit code 1 otherwise). Neither makes the
+  key: `open` opens the one the service made (`winagent.OpenSealKey`, "no sealing key yet" before it), and refuses one
+  not wmanager's, left for the service to replace. How a blob goes from one computer to the other is the script's (a
+  share, a file of a run); it is signed, and opens only where it was sealed to. What a script must take care of:
+  - **The output of `open`** goes to the script alone: capture it, never let it through to the run's output, which
+    goes to the server and its logs (the runner hides the job's own secrets only).
+  - **An older blob:** a blob carries no time, so whoever carries it (a share's writer, the server with a run's file)
+    can give an older one of the same name and job again. A job label of its own for each value (its version, its
+    date) keeps an old value from opening as the new one.
+  - **The bytes** are taken and given as they are. Windows PowerShell's own pipe to a program turns characters
+    outside ASCII to `?` and adds a line end, and a process's `StandardInput` writes in the console's input code
+    page (.NET Framework has no encoding of its own for it), a byte order mark first where that is UTF-8's. So a
+    script sets `[Console]::InputEncoding = New-Object Text.UTF8Encoding $false` before it starts the process, then
+    writes the secret to `StandardInput` and closes it (or seals its base64); and reads what `open` gives with
+    `StandardOutputEncoding` set to UTF-8, as `Invoke-WmAgentVerify` (`lib/Common.ps1`) reads `wmanager-agent
+    verify`'s.
+  - **Many computers:** a Windows command line holds about 32,000 characters, so about 490 ids; more in more runs.
 - **Sealing** (`seal.Seal`): a random AES-256 key seals the secret with AES-GCM (a random 12-byte nonce), the
   ciphertext bound to who sealed it, to whom, for what purpose and job; the AES key is wrapped by the receiver's
   sealing key (RSA-OAEP, SHA-256, no label); the sealing computer signs the whole over the SHA-256 of
@@ -2119,6 +2157,7 @@ wmanager-agent status        what the computer is enrolled as, and the service's
 wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, and say which it holds (v1.2)
 wmanager-agent bios-password [new | taken <id> | held | problem <problem>]  the computer's own BIOS password, for the library's items (v1.4)
 wmanager-agent bios-update mark [now] | fetch | status | clear  the job bios-update's mark, its BIOS fetched and checked (v1.4)
+wmanager-agent seal <name> <job> <id>... | open <name> <job>  a script's secret sealed to computers of the state, or opened (v1.5)
 wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and networks, what is in C:\ProgramData\wmanager
 wmanager-agent activity      the helper the service starts in an employee's session while the statistics are gathered (v1.5)
 wmanager-agent activity-notice  the statistics' notice the service shows in an employee's session where the sign-in can't (v1.5)

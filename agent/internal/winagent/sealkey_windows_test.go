@@ -58,6 +58,40 @@ func TestSealKey(t *testing.T) {
 		t.Fatalf("decrypted: %v", err)
 	}
 	again.Close()
+	// The commands open the key the service made, the same; never make one, nor delete one not wmanager's
+	if k, err := OpenSealKey(); err != nil || !k.Public().Equal(pub) {
+		t.Fatalf("opened for the commands: %v", err)
+	} else {
+		k.Close()
+	}
+	if err := tpmkey.DeleteNamed(store, SealKeyName); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenSealKey(); !errors.Is(err, ErrNoSealKey) {
+		t.Fatalf("none: %v", err)
+	}
+	if _, err := tpmkey.OpenRSA(store, SealKeyName); !errors.Is(err, tpmkey.ErrNotFound) {
+		t.Fatalf("made by the commands' open: %v", err)
+	}
+	users, err := tpmkey.CreateRSA(store, SealKeyName, "O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;BU)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	users.Close()
+	if _, err := OpenSealKey(); err == nil || !strings.Contains(err.Error(), "S-1-5-32-545") {
+		t.Fatalf("one the users may use, for the commands: %v", err)
+	}
+	if k, err := tpmkey.OpenRSA(store, SealKeyName); err != nil {
+		t.Fatalf("deleted by the commands' open: %v", err)
+	} else {
+		k.Close()
+	}
+	if k, made, _, err := SealKey(); err != nil || !made {
+		t.Fatalf("the service's, in its place: %v %v", made, err)
+	} else {
+		pub = k.Public()
+		k.Close()
+	}
 	// A key of the name others may use: replaced
 	if err := tpmkey.DeleteNamed(store, SealKeyName); err != nil {
 		t.Fatal(err)

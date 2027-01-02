@@ -23,6 +23,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -56,6 +57,9 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "activity-notice" { // the statistics' notice, as the employee (part 44e-3b)
 		os.Exit(winagent.NoticeWindow(os.Stdin, os.Stdout))
+	}
+	if len(os.Args) >= 2 && (os.Args[1] == "seal" || os.Args[1] == "open") { // a script's, as SYSTEM (v1.5, part 45a-4)
+		os.Exit(sealCmd(os.Args[1], os.Args[2:], os.Stdin, os.Stdout))
 	}
 	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "the server's address (else asked)")
@@ -152,6 +156,47 @@ func run(c *console.Console, cmd, arg, server string, withSecrets, yes bool) int
 	}
 	c.Say("usage")
 	return 2
+}
+
+// sealCmd runs `seal` or `open` for a script run as SYSTEM (v1.5, part 45a-4; docs/agent.md "The sealing keys"):
+// agent.SealCommand, once the words are checked (exit code 2), it runs as SYSTEM and the agent and its copy are
+// loaded. Its errors are for the script's log: in English, on stderr.
+func sealCmd(cmd string, args []string, in io.Reader, out io.Writer) int {
+	fail := func(code int, err error) int {
+		fmt.Fprintf(os.Stderr, "wmanager-agent %s: %v\n", cmd, err)
+		return code
+	}
+	if err := agent.SealUsage(cmd, args); err != nil {
+		return fail(2, err)
+	}
+	if system, err := winagent.RunningAsSystem(); err != nil || !system {
+		return fail(1, errors.New("runs as SYSTEM only (a script's)"))
+	}
+	dir, err := winagent.Folder()
+	if err != nil {
+		return fail(1, err)
+	}
+	managed, err := winagent.ManagedFolder()
+	if err == nil {
+		err = winagent.CheckCopy(managed)
+	}
+	if err != nil {
+		return fail(1, err)
+	}
+	a, err := winagent.LoadAgent(dir)
+	if err != nil {
+		return fail(1, err)
+	}
+	a.Log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return a.SealCommand(ctx, managed, cmd, args, in, out, os.Stderr, func() (func([]byte) ([]byte, error), func(), error) {
+		k, err := winagent.OpenSealKey()
+		if err != nil {
+			return nil, nil, err
+		}
+		return k.Decrypt, k.Close, nil
+	})
 }
 
 // verifyCmd checks the verified copy for the payload, which runs it as SYSTEM before it acts on the copy, and prints

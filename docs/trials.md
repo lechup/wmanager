@@ -2053,3 +2053,31 @@ company's own.
 **Not tried:** the window in a Remote Desktop session, with two employees signed in at once, at a high DPI; Windows
 signing in by itself after an update's restart (ARSO: does the legal notice hold it, is its sign-in counted?); the
 whole in the service with a signed state, left to the stage-8 test before 2.0.
+
+## Trial 72: the sealing key in the TPM, as SYSTEM (v1.5, 45a-4)
+
+On the test machine `pro` (Windows 11 Pro, Polish, swtpm), 2027-01-02, `TestSealKeyLive` of `agent/internal/winagent`
+run as `SYSTEM` by a task, and as the elevated administrator over SSH:
+
+- **Found and fixed: the TPM's usage.** A key made with "Key Usage" set to decryption alone (as trial 20's) read back
+  `0x3` (decryption and signing) from the TPM's provider: it takes its own usage, `PCP_KEY_USAGE_POLICY`, and
+  without it makes a key that does both. So the agent refused the key it made (`ErrSealKeyMadeWrong`), as it should.
+  With `PCP_KEY_USAGE_POLICY` set to an encryption key (`NCRYPT_PCP_ENCRYPTION_KEY`) before it is finalized, the key
+  reads back `0x1`, made and opened again.
+- **Found and fixed: another kind of key.** The TPM's provider refuses an ECDSA key's export as RSA as not supported,
+  where the software one says it is of a bad type: an ECDSA key of the name would have been kept and the error given
+  at each start. The kind is now read first, as the key store names it (`Algorithm Group`).
+- **Made as SYSTEM:** an RSA-2048 key in the TPM, its security `O:SYD:PAI(A;;FA;;;SY)`, not exportable, for
+  decryption alone; the same opened again by `SealKey` and by the commands' `OpenSealKey`, decrypting what was sealed
+  to it.
+- **The elevated administrator:** refused the key (`NTE_PERM`), both by the commands' way and by the service's, which
+  keeps it, deleting nothing.
+- **After a restart, as SYSTEM:** the same key, not made again, opening what was sealed to it before.
+- **The tests of the keys** (`TestKeyLifecycle`, `TestRSAKeyLifecycle`, `TestSealKey`, `TestKey`, as the
+  administrator) in the TPM: all passing once the two were fixed (on CI, with no TPM, they run in the software store
+  only).
+
+**What it decides:** nothing new: the sealing key as designed holds in the TPM, SYSTEM's alone.
+
+**Not tried:** `wmanager-agent seal` and `open` from a group's script of a signed state, between two computers:
+left to the stage-8 test before 2.0 (the agent's tests run them with a server and states).
