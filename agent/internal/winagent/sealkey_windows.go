@@ -27,9 +27,9 @@ var sealSecurity = struct {
 // wmanager made (not RSA-2048 with 65537, usable for more than decryption, exportable, another owner, anyone else let
 // use it), which is deleted first. A key whose properties can't be read is kept, and the error given: a key deleted
 // can't open what was sealed to it. made says it was made now: what was sealed to an earlier one can't be opened, and
-// the key is given again. Where there is no TPM, ErrNoTPM (the tests' softwareKeys alone use Windows' software key
-// store then).
-func SealKey() (k *tpmkey.RSAKey, made bool, err error) {
+// the key is given again; replaced, why the one of its name before wasn't taken ("": there was none). Where there is
+// no TPM, ErrNoTPM (the tests' softwareKeys alone use Windows' software key store then).
+func SealKey() (k *tpmkey.RSAKey, made bool, replaced string, err error) {
 	store := tpmkey.PlatformProvider
 	k, err = tpmkey.OpenRSA(store, SealKeyName)
 	if errors.Is(err, tpmkey.ErrNoProvider) && softwareKeys {
@@ -39,51 +39,51 @@ func SealKey() (k *tpmkey.RSAKey, made bool, err error) {
 	why := ""
 	switch {
 	case errors.Is(err, tpmkey.ErrNoProvider):
-		return nil, false, fmt.Errorf("%w: %v", ErrNoTPM, err)
+		return nil, false, "", fmt.Errorf("%w: %v", ErrNoTPM, err)
 	case errors.Is(err, tpmkey.ErrNotFound):
 	case errors.Is(err, tpmkey.ErrWrongKind):
 		why = err.Error()
 	case err != nil:
-		return nil, false, fmt.Errorf("the sealing key can't be opened (kept): %w", err)
+		return nil, false, "", fmt.Errorf("the sealing key can't be opened (kept): %w", err)
 	default:
 		var rerr error
 		if why, rerr = notOurs(k); rerr != nil {
 			k.Close()
-			return nil, false, fmt.Errorf("the sealing key's properties can't be read (kept): %w", rerr)
+			return nil, false, "", fmt.Errorf("the sealing key's properties can't be read (kept): %w", rerr)
 		}
 		if why == "" {
-			return k, false, nil
+			return k, false, "", nil
 		}
 		k.Close()
 	}
 	if why != "" {
 		if err := tpmkey.DeleteNamed(store, SealKeyName); err != nil && !errors.Is(err, tpmkey.ErrNotFound) {
-			return nil, false, fmt.Errorf("a sealing key wmanager didn't make (%s), and it can't be deleted: %w", why, err)
+			return nil, false, "", fmt.Errorf("a sealing key wmanager didn't make (%s), and it can't be deleted: %w", why, err)
 		}
 	}
 	k, err = tpmkey.CreateRSA(store, SealKeyName, sealSecurity.sddl)
 	if errors.Is(err, tpmkey.ErrNoProvider) {
-		return nil, false, fmt.Errorf("%w: %v", ErrNoTPM, err)
+		return nil, false, "", fmt.Errorf("%w: %v", ErrNoTPM, err)
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("the TPM couldn't make the sealing key: %w", err)
+		return nil, false, "", fmt.Errorf("the TPM couldn't make the sealing key: %w", err)
 	}
 	k.Close()
 	// Opened again as the next start opens it, and checked so: a key whose properties read otherwise than asked would
 	// be made again at each start, what was sealed to it lost each time
 	k, err = tpmkey.OpenRSA(store, SealKeyName)
 	if err == nil {
-		why, rerr := notOurs(k)
-		if rerr == nil && why == "" {
-			return k, true, nil
+		wrong, rerr := notOurs(k)
+		if rerr == nil && wrong == "" {
+			return k, true, why, nil
 		}
 		k.Close()
 		if err = rerr; err == nil {
-			err = errors.New(why)
+			err = errors.New(wrong)
 		}
 	}
 	tpmkey.DeleteNamed(store, SealKeyName)
-	return nil, false, fmt.Errorf("the sealing key made doesn't read as asked: %v", err)
+	return nil, false, "", fmt.Errorf("the sealing key made doesn't read as asked: %v", err)
 }
 
 // notOurs says why an RSA-2048 key isn't a sealing key wmanager made ("" when it is), or that its properties can't be

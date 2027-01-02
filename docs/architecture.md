@@ -139,7 +139,7 @@ sequenceDiagram
   G->>P: writes the verified state, runs jobs and actions
   P-->>G: output, logs
   G->>S: the runs' output, logs, inventory, security events
-  G->>S: WireGuard keys and BitLocker's recovery keys, a mark's steps, the work's result
+  G->>S: WireGuard keys, the sealing key and BitLocker's recovery keys, a mark's steps, the work's result
 ```
 
 What the server answers is unchecked until the agent checks it ([Signed statements](#signed-statements)); what the
@@ -194,7 +194,7 @@ server's address), so the server, the agent and `wmanager-sign` read a statement
 | `server/internal/web` | the panel: Go templates, ten languages (`lang/`), static files, every page's handler |
 | `server/internal/agentapi`, `signapi`, `apiv1` | the three APIs: of the agents (`/api/agent/v1/`), of `wmanager-sign` (`/api/sign/v1/`), of the companies' tokens (`/api/v1/`) |
 | `server/internal/accounts`, `auth`, `sso`, `apitokens` | accounts, companies and memberships; the sign-in (password and second factor, sessions, limits); SSO with OIDC and SAML; API tokens |
-| `server/internal/chains`, `statements`, `computers` | the admin chains and signing keys; the drafts, signed states, jobs, stops, marks, files and secrets' values; enrollment tokens and the computers' keys |
+| `server/internal/chains`, `statements`, `computers` | the admin chains and signing keys; the drafts, signed states, jobs, stops, marks, files and secrets' values; enrollment tokens and the computers' keys, and their sealing keys (v1.5) |
 | `server/internal/inventory`, `events`, `networks`, `work`, `oui`, `activity` | the computers' reports (inventory, security events, the statistics' days of v1.5, kept 90 days, read for the panel's pages with their audit entries, the units' and sites' sums of days of at least 5 people kept past them with no names); the networks they are in, their devices and watched devices (their SNMP secrets and reads), their links' measurements and public addresses; the networks' work; what reached the server each minute and the outages judged by it (`reach`); the makers of MAC address prefixes |
 | `server/internal/alerts`, `mail`, `notices`, `notify` | the alerts and their e-mail; notices to administrators; waking the agents' polls |
 | `server/internal/audit`, `lokihead`, `feed`, `receivers`, `loki` | the audit log and its heads off the database; the company's events and their receivers; the computers' logs passed to Loki |
@@ -493,7 +493,10 @@ It **can't**, on an enrolled computer:
   only passes them on, and `wmanager-sign wireguard` prints for the VPN server only those whose signature checks with
   the key of a computer of the signed state (its id is that key's hash) and is no older than 7 days, with its address
   from the group's copy as signed ([WireGuard keys](sign.md#wireguard-keys); what it still can, below). The panel
-  shows them too, as the server says them.
+  shows them too, as the server says them;
+- have a secret sealed to a key of its own in a computer's place (v1.5): each computer signs its sealing key with its
+  own key and the time, and a computer seals only to a key whose signature checks with the key of the computer of
+  its verified state it seals to, no older than 7 days ([The sealing keys](agent.md#the-sealing-keys)).
 
 What remains:
 
@@ -792,6 +795,7 @@ panel. What a computer acts on from it, an action's run, stays within the limits
 | BitLocker's recovery keys, for the administrators only | v1.2 | [27 BitLocker with key escrow](v1.2.md#27-bitlocker-with-key-escrow) |
 | the steps a lost computer took (its mark itself is a signed statement) | v1.2 | [30 A lost computer](v1.2.md#30-a-lost-computer) |
 | the public keys of the computers' WireGuard tunnels, signed by the computers | v1.1 | [WireGuard keys](agent.md#wireguard-keys) |
+| the public parts of the computers' sealing keys, signed by the computers | v1.5 | [The sealing keys](agent.md#the-sealing-keys) |
 | security events from Windows' event logs | v1.2 | [Security events](agent.md#security-events) |
 | the monthly compliance report (PDF and CSV) | v1.2 | [Compliance report](server.md#compliance-report) |
 | SSO connections, and accounts signing in through them | v1.3 | [SSO](signin.md#sso) |

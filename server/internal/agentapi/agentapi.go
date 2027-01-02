@@ -138,6 +138,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"inventory", a.upload(place{"inventory reports", &a.reports, MaxReports,
 		"the server is taking many computers' inventories: ask again later"}, a.inventory))
 	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
+	mux.HandleFunc("POST "+Prefix+"seal-key", a.signed(a.sealKey))
+	mux.HandleFunc("POST "+Prefix+"seal-keys", a.signed(a.sealKeys))
 	mux.HandleFunc("POST "+Prefix+"bitlocker-keys", a.signed(a.bitlockerKeys))
 	mux.HandleFunc("POST "+Prefix+"bios-password", a.signed(a.biosPassword))
 	mux.HandleFunc("POST "+Prefix+"bios-update", a.signed(a.biosUpdate))
@@ -170,6 +172,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"wireguard" { // the keys of a computer's tunnels, signed
 			limit = MaxWireGuardBody
+		}
+		if pattern == "POST "+Prefix+"seal-keys" { // the ids of agentproto.MaxSealKeys computers
+			limit = MaxSealKeysBody
 		}
 		if pattern == "POST "+Prefix+"bitlocker-keys" { // the recovery passwords of a computer's drives
 			limit = MaxBitLockerBody

@@ -158,6 +158,18 @@ const (
 	SealKeyAhead  = 5 * time.Minute
 )
 
+// SignedSealKey is a computer's sealing key as the server passes it on (v1.5, part 45a-3): the computer's id and its
+// public key (PKIX DER, whose SHA-256 the id is), and the sealing key as it gave it. All of it is the server's word:
+// whoever seals checks it (seal.CheckKey) against the id the state it verified names.
+type SignedSealKey struct {
+	Computer    string `json:"computer"`
+	ComputerKey []byte `json:"computer_key"`
+	SealKey
+}
+
+// MaxSealKeys is the most computers whose sealing keys an agent asks for at once.
+const MaxSealKeys = 256
+
 // Authorization is the header of a signed request.
 func Authorization(id, at string, sig []byte) string {
 	return "WM-Agent id=" + id + ", time=" + at + ", sig=" + base64.StdEncoding.EncodeToString(sig)

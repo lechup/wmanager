@@ -10,6 +10,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
@@ -434,6 +435,44 @@ func (c *Client) SendWireGuardKeys(ctx context.Context, keys []agentproto.WireGu
 		return err
 	}
 	return c.post(ctx, "wireguard", b)
+}
+
+// SignSealKey signs the computer's sealing key (its public key, PKIX DER) with the computer's key at the time (v1.5,
+// part 45a-3; agentproto.SealKeyDigest).
+func (c *Client) SignSealKey(key []byte, at time.Time) (agentproto.SealKey, error) {
+	id, err := c.ID()
+	if err != nil {
+		return agentproto.SealKey{}, err
+	}
+	k := agentproto.SealKey{Key: base64.StdEncoding.EncodeToString(key), SignedAt: at.UTC().Format(agentproto.WireGuardTimeFormat)}
+	d := agentproto.SealKeyDigest(id, k.Key, k.SignedAt)
+	if k.Signature, err = c.Key.SignDigest(d[:]); err != nil {
+		return agentproto.SealKey{}, fmt.Errorf("signing the sealing key: %w", err)
+	}
+	return k, nil
+}
+
+// SendSealKey gives the server the computer's sealing key, signed, in place of the one given before.
+func (c *Client) SendSealKey(ctx context.Context, k agentproto.SealKey) error {
+	b, err := json.Marshal(k)
+	if err != nil {
+		return err
+	}
+	return c.post(ctx, "seal-key", b)
+}
+
+// SealKeys are the sealing keys the server has of those computers of the company, unchecked: the server's word,
+// which seal.CheckKey checks against the ids the verified state names.
+func (c *Client) SealKeys(ctx context.Context, computers []string) ([]agentproto.SignedSealKey, error) {
+	var out struct {
+		Keys []agentproto.SignedSealKey `json:"keys"`
+	}
+	if err := c.call(ctx, http.MethodPost, "seal-keys", struct {
+		Computers []string `json:"computers"`
+	}{computers}, true, &out); err != nil {
+		return nil, err
+	}
+	return out.Keys, nil
 }
 
 // SendBitLockerKeys gives the server the recovery passwords of the computer's fixed drives (v1.2, requirement 27), all

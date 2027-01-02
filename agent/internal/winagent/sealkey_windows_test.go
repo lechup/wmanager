@@ -37,20 +37,20 @@ func TestSealKey(t *testing.T) {
 	}
 	clean()
 	defer clean()
-	k, made, err := SealKey()
+	k, made, replaced, err := SealKey()
 	if errors.Is(err, ErrNoTPM) {
 		t.Logf("no TPM (%v): refused; the rest in software", err)
 		softwareKeys = true
-		k, made, err = SealKey()
+		k, made, replaced, err = SealKey()
 	}
-	if err != nil || !made {
-		t.Fatalf("made: %v %v", made, err)
+	if err != nil || !made || replaced != "" {
+		t.Fatalf("made: %v %q %v", made, replaced, err)
 	}
 	store, pub := k.Provider, k.Public()
 	k.Close()
-	again, made, err := SealKey()
-	if err != nil || made || !again.Public().Equal(pub) {
-		t.Fatalf("opened again: %v %v", made, err)
+	again, made, replaced, err := SealKey()
+	if err != nil || made || replaced != "" || !again.Public().Equal(pub) {
+		t.Fatalf("opened again: %v %q %v", made, replaced, err)
 	}
 	secret := []byte("an AES-256 key, say.")
 	ct, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, again.Public(), secret, nil)
@@ -71,9 +71,9 @@ func TestSealKey(t *testing.T) {
 	}
 	openPub := open.Public()
 	open.Close()
-	k, made, err = SealKey()
-	if err != nil || !made || k.Public().Equal(openPub) {
-		t.Fatalf("one the users may use, replaced: %v %v", made, err)
+	k, made, replaced, err = SealKey()
+	if err != nil || !made || !strings.Contains(replaced, "S-1-5-32-545") || k.Public().Equal(openPub) {
+		t.Fatalf("one the users may use, replaced: %v %q %v", made, replaced, err)
 	}
 	k.Delete()
 	// An ECDSA key of the name: of another kind, replaced
@@ -82,9 +82,9 @@ func TestSealKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	ec.Close()
-	k, made, err = SealKey()
-	if err != nil || !made {
-		t.Fatalf("an ECDSA key of the name, replaced: %v %v", made, err)
+	k, made, replaced, err = SealKey()
+	if err != nil || !made || !strings.Contains(replaced, "another kind") {
+		t.Fatalf("an ECDSA key of the name, replaced: %v %q %v", made, replaced, err)
 	}
 	k.Close()
 	if _, err := tpmkey.Open(store, SealKeyName); err == nil {
@@ -93,7 +93,7 @@ func TestSealKey(t *testing.T) {
 	// With another owner wanted (SYSTEM, as the service's): the tests' key isn't taken, and the one made in its place,
 	// read back otherwise than wanted, is refused rather than made again at each start
 	sealSecurity.owner = "S-1-5-18"
-	if k, made, err := SealKey(); err == nil || !strings.Contains(err.Error(), "doesn't read as asked") {
+	if k, made, _, err := SealKey(); err == nil || !strings.Contains(err.Error(), "doesn't read as asked") {
 		if k != nil {
 			k.Close()
 		}
