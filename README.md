@@ -77,7 +77,8 @@ run anything. How the parts fit together and trust one another, with a map of th
    changes first ([docs/state.md](docs/state.md)).
 4. **The computers.** The company's page makes an installer (the release's signed agent, tagged with the server, a
    token and the company's chain). A person at the computer runs it as an administrator, types the company's
-   fingerprint, and the computer is enrolled, its key in the TPM; then it is provisioned in the same console, with
+   fingerprint, and the computer is enrolled, its key in the TPM (one without a TPM isn't: Windows 11 needs it too);
+   then it is provisioned in the same console, with
    the payload of the version the state names ([docs/agent.md](docs/agent.md#enrolling)). An administrator adds it to
    its groups by its id in the next state.
 

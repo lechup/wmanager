@@ -231,7 +231,11 @@ func enrollCmd(c *console.Console, dir, server string) int {
 		c.Say("err.generic", err.Error())
 		return 1
 	}
-	key, _, err := winagent.KeyForEnrollment(dir)
+	key, tpmErr, err := winagent.KeyForEnrollment(dir)
+	if errors.Is(err, winagent.ErrNoTPM) {
+		c.Say("err.notpm", show.Clip(tpmErr.Error(), 200))
+		return 1
+	}
 	if err != nil {
 		c.Say("err.generic", err.Error())
 		return 1

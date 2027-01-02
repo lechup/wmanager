@@ -22,6 +22,7 @@
  "err.enroll": "El registro ha fallado: %s",
  "err.enrolled": "Este equipo ya está registrado.",
  "err.fingerprint": "La huella no coincide con los administradores de esta empresa. Compruébela y escríbala de nuevo: si sigue sin coincidir, puede que este servidor no sea el de la empresa. No se ha registrado nada.",
+ "err.notpm": "Este equipo no tiene un TPM que pueda crear su clave (%s): wmanager lo necesita, como Windows 11, y no se instala aquí.",
  "err.generic": "Error: %s",
  "err.name": "El nombre de un equipo tiene de 1 a 100 caracteres, sin caracteres de control.",
  "err.othercompany": "La clave de este equipo está registrada en otra empresa de este servidor.",

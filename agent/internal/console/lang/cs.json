@@ -22,6 +22,7 @@
  "err.enroll": "Registrace se nezdařila: %s",
  "err.enrolled": "Tento počítač je už zaregistrován.",
  "err.fingerprint": "Otisk neodpovídá správcům této firmy. Zkontrolujte ho a zadejte znovu: pokud stále neodpovídá, tento server možná není serverem firmy. Nic nebylo zaregistrováno.",
+ "err.notpm": "Tento počítač nemá TPM, který dokáže vytvořit jeho klíč (%s): wmanager ho potřebuje, stejně jako Windows 11, a nebude zde nainstalován.",
  "err.generic": "Chyba: %s",
  "err.name": "Název počítače má 1 až 100 znaků, bez řídicích znaků.",
  "err.othercompany": "Klíč tohoto počítače je na tomto serveru zaregistrován v jiné firmě.",

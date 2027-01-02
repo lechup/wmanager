@@ -22,6 +22,7 @@
  "err.enroll": "La registrazione non è riuscita: %s",
  "err.enrolled": "Questo computer è già registrato.",
  "err.fingerprint": "L'impronta non corrisponde agli amministratori di questa azienda. Controllala e digitala di nuovo: se ancora non corrisponde, questo server potrebbe non essere quello dell'azienda. Non è stato registrato nulla.",
+ "err.notpm": "Questo computer non ha un TPM in grado di creare la sua chiave (%s): wmanager ne ha bisogno, come Windows 11, e non viene installato qui.",
  "err.generic": "Errore: %s",
  "err.name": "Il nome di un computer ha da 1 a 100 caratteri, senza caratteri di controllo.",
  "err.othercompany": "La chiave di questo computer è registrata in un'altra azienda su questo server.",

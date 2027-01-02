@@ -22,6 +22,7 @@
  "err.enroll": "De registratie is mislukt: %s",
  "err.enrolled": "Deze computer is al geregistreerd.",
  "err.fingerprint": "De vingerafdruk past niet bij de beheerders van dit bedrijf. Controleer hem en typ hem opnieuw: past hij nog steeds niet, dan is deze server misschien niet die van het bedrijf. Er is niets geregistreerd.",
+ "err.notpm": "Deze computer heeft geen TPM die zijn sleutel kan maken (%s): wmanager heeft er een nodig, net als Windows 11, en wordt hier niet geïnstalleerd.",
  "err.generic": "Fout: %s",
  "err.name": "De naam van een computer heeft 1 tot 100 tekens, zonder stuurteken.",
  "err.othercompany": "De sleutel van deze computer is op deze server bij een ander bedrijf geregistreerd.",

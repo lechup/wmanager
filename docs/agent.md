@@ -2094,14 +2094,15 @@ too: it may hold a backup. The computer then never asks the server again; enroll
   is, and at the end the computer's fingerprint (the first 128 bits of its id). What comes from the server or a list
   is shown with every character that isn't printable ASCII as its code (`<U+0141>`), as `wmanager-sign` shows it, so
   nothing can be hidden or drawn over.
-- **The key** is a machine key named `wmanager-agent`, made in the TPM (Microsoft's Platform Crypto Provider) or, on
-  a computer with no TPM, or one that can't make an ECDSA P-256 key, in Windows' software key store, which the
-  conversation says; any other failure of the TPM ends the enrollment rather than use software. Where the store
-  lets it, the key's security is set before it is finalized: owned by the administrators, usable by SYSTEM and
+- **The key** is a machine key named `wmanager-agent`, made in the TPM (Microsoft's Platform Crypto Provider). A
+  computer with no TPM, or one that can't make an ECDSA P-256 key, isn't enrolled: the conversation says so and
+  wmanager isn't installed there (decided 2027-01-02: Windows 11 needs a TPM, and the sealing keys of v1.5's second
+  factor are the TPM's). Windows' software key store is for the tests alone (CI's runner has none). Any other failure
+  of the TPM ends the enrollment too. Where the store lets it, the key's security is set before it is finalized: owned by the administrators, usable by SYSTEM and
   them only. Before the server is asked, `key.json` in the agent's folder names the key (its store and id): an
   enrollment run again (its answer lost) takes that key again, so the server takes the same computer, and any other
-  key of the name is deleted first. A standard user can make a machine key of any name in the software store, with
-  a private key they hold; the folder, theirs to read only, never names it. The identity names the store, and the
+  key of the name is deleted first, in the software store too. A standard user can make a machine key of any name
+  in the software store, with a private key they hold; the folder, theirs to read only, never names it. The identity names the store, and the
   service checks the key is the one the computer enrolled with.
 - **The folder** is made under ProgramData with each folder on the way, each made with its security at once, so no
   user can put anything in it first: `wmanager` and `state` as wmanager's scripts make them (the users may read),

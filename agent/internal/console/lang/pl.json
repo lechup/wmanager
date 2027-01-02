@@ -22,6 +22,7 @@
  "err.enroll": "Rejestracja nie powiodła się: %s",
  "err.enrolled": "Ten komputer jest już zarejestrowany.",
  "err.fingerprint": "Odcisk nie pasuje do administratorów tej firmy. Sprawdź go i wpisz ponownie: jeśli nadal nie pasuje, ten serwer może nie być serwerem firmy. Nic nie zostało zarejestrowane.",
+ "err.notpm": "Ten komputer nie ma TPM, który może zrobić jego klucz (%s): wmanager go wymaga, tak jak Windows 11, i nie jest tu instalowany.",
  "err.generic": "Błąd: %s",
  "err.name": "Nazwa komputera ma od 1 do 100 znaków, bez znaków sterujących.",
  "err.othercompany": "Klucz tego komputera jest zarejestrowany w innej firmie na tym serwerze.",

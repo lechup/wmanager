@@ -22,6 +22,7 @@
  "err.enroll": "L'inscription a échoué : %s",
  "err.enrolled": "Cet ordinateur est déjà inscrit.",
  "err.fingerprint": "L'empreinte ne correspond pas aux administrateurs de cette entreprise. Vérifiez-la et saisissez-la à nouveau : si elle ne correspond toujours pas, ce serveur n'est peut-être pas celui de l'entreprise. Rien n'a été inscrit.",
+ "err.notpm": "Cet ordinateur n'a pas de TPM capable de créer sa clé (%s) : wmanager en a besoin, comme Windows 11, et n'est pas installé ici.",
  "err.generic": "Erreur : %s",
  "err.name": "Le nom d'un ordinateur a de 1 à 100 caractères, sans caractère de contrôle.",
  "err.othercompany": "La clé de cet ordinateur est inscrite dans une autre entreprise sur ce serveur.",

@@ -23,6 +23,14 @@ const keySDDL = "O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)"
 // again (its answer lost) takes that key again, and no other.
 const KeyFile = "key.json"
 
+// ErrNoTPM is a computer with no TPM, or one whose TPM can't make the computer's key: wmanager isn't installed there
+// (decided 2027-01-02: Windows 11 needs a TPM; the sealing keys of v1.5's second factor are the TPM's).
+var ErrNoTPM = errors.New("the computer has no TPM that can make its key")
+
+// softwareKeys lets an enrollment where there is no TPM make its key in Windows' software key store: for the tests
+// alone (CI's runner has no TPM), never set otherwise.
+var softwareKeys = false
+
 // ErrForeignKey is a key of the agent's name that the agent's folder doesn't name: a leftover, or one a standard
 // user made (they can make a machine key of any name in the software store, with a private key they hold:
 // enrolling with it would let them pass for the computer). It is deleted; this is a key that can't be.
@@ -44,8 +52,9 @@ func OpenKey(store string) (*tpmkey.Key, error) {
 
 // KeyForEnrollment is the key to enroll the computer with, its folder dir made and checked already: the key an
 // earlier enrollment made, as the folder names it (its answer lost: the server takes the same key again); else a
-// new one made in the TPM, or, where there is no TPM or it can't make an ECDSA P-256 key, in Windows' software
-// key store. Any other key of the name is deleted first. tpmErr says why the TPM wasn't used, when it wasn't.
+// new one made in the TPM. Where there is no TPM, or it can't make an ECDSA P-256 key, ErrNoTPM: no enrollment
+// (the tests' softwareKeys alone make it in Windows' software key store then). Any other key of the name is deleted
+// first, in either store. tpmErr says why the TPM wasn't used, when it wasn't.
 func KeyForEnrollment(dir string) (k *tpmkey.Key, tpmErr error, err error) {
 	var rec keyRecord
 	if b, err := os.ReadFile(filepath.Join(dir, KeyFile)); err == nil {
@@ -62,7 +71,8 @@ func KeyForEnrollment(dir string) (k *tpmkey.Key, tpmErr error, err error) {
 		case err != nil:
 			return nil, tpmErr, fmt.Errorf("%w, and it can't be opened: %v", ErrForeignKey, err)
 		}
-		if id, err := keyID(k); err == nil && rec.Store == store && rec.Computer == id {
+		if id, err := keyID(k); err == nil && rec.Store == store && rec.Computer == id &&
+			(store == tpmkey.PlatformProvider || softwareKeys) {
 			return k, tpmErr, nil
 		}
 		if err := k.Delete(); err != nil {
@@ -73,6 +83,8 @@ func KeyForEnrollment(dir string) (k *tpmkey.Key, tpmErr error, err error) {
 	switch {
 	case err == nil:
 		tpmErr = nil
+	case (errors.Is(err, tpmkey.ErrNoProvider) || errors.Is(err, tpmkey.ErrNotSupported)) && !softwareKeys:
+		return nil, err, fmt.Errorf("%w: %v", ErrNoTPM, err)
 	case errors.Is(err, tpmkey.ErrNoProvider), errors.Is(err, tpmkey.ErrNotSupported):
 		tpmErr = err
 		if k, err = tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL); err != nil {

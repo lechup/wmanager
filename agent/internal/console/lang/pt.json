@@ -22,6 +22,7 @@
  "err.enroll": "O registo falhou: %s",
  "err.enrolled": "Este computador já está registado.",
  "err.fingerprint": "A impressão digital não corresponde aos administradores desta empresa. Verifique-a e escreva-a de novo: se continuar sem corresponder, este servidor pode não ser o da empresa. Nada foi registado.",
+ "err.notpm": "Este computador não tem um TPM que possa criar a sua chave (%s): o wmanager precisa de um, como o Windows 11, e não é instalado aqui.",
  "err.generic": "Erro: %s",
  "err.name": "O nome de um computador tem de 1 a 100 caracteres, sem caracteres de controlo.",
  "err.othercompany": "A chave deste computador está registada noutra empresa neste servidor.",

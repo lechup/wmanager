@@ -22,6 +22,7 @@
  "err.enroll": "Die Registrierung ist fehlgeschlagen: %s",
  "err.enrolled": "Dieser Computer ist bereits registriert.",
  "err.fingerprint": "Der Fingerabdruck passt nicht zu den Administratoren dieser Firma. Prüfen Sie ihn und geben Sie ihn erneut ein: Passt er weiterhin nicht, ist dieser Server möglicherweise nicht der der Firma. Es wurde nichts registriert.",
+ "err.notpm": "Dieser Computer hat kein TPM, das seinen Schlüssel erzeugen kann (%s): wmanager braucht eines, wie Windows 11, und wird hier nicht installiert.",
  "err.generic": "Fehler: %s",
  "err.name": "Der Name eines Computers hat 1 bis 100 Zeichen, ohne Steuerzeichen.",
  "err.othercompany": "Der Schlüssel dieses Computers ist auf diesem Server in einer anderen Firma registriert.",

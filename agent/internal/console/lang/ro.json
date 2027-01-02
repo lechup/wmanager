@@ -22,6 +22,7 @@
  "err.enroll": "Înregistrarea a eșuat: %s",
  "err.enrolled": "Acest calculator este deja înregistrat.",
  "err.fingerprint": "Amprenta nu se potrivește cu administratorii acestei firme. Verificați-o și tastați-o din nou: dacă tot nu se potrivește, este posibil ca acest server să nu fie al firmei. Nu s-a înregistrat nimic.",
+ "err.notpm": "Acest calculator nu are un TPM care să-i poată crea cheia (%s): wmanager are nevoie de unul, ca Windows 11, și nu este instalat aici.",
  "err.generic": "Eroare: %s",
  "err.name": "Numele unui calculator are între 1 și 100 de caractere, fără caractere de control.",
  "err.othercompany": "Cheia acestui calculator este înregistrată în altă firmă pe acest server.",
