@@ -7,8 +7,8 @@
 
 ## The computer's key
 
-The agent makes an ECDSA P-256 key on the computer, in the TPM when there is one (`internal/tpmkey`, NCrypt's
-Platform Crypto Provider; the software provider otherwise). It never leaves it. The computer's **id** is the SHA-256
+The agent makes an ECDSA P-256 key on the computer, in its TPM (`internal/tpmkey`, NCrypt's Platform Crypto
+Provider); a computer without one isn't enrolled ([Enrolling](#enrolling)). It never leaves it. The computer's **id** is the SHA-256
 of the key's public key in its PKIX form (SubjectPublicKeyInfo, DER), in lower-case hex; the installer shows its
 fingerprint (its first 128 bits in 8 groups of 4, as keys' fingerprints are shown), which an administrator types when
 the computer is added to a signed state.
@@ -2097,7 +2097,7 @@ too: it may hold a backup. The computer then never asks the server again; enroll
 - **The key** is a machine key named `wmanager-agent`, made in the TPM (Microsoft's Platform Crypto Provider). A
   computer with no TPM, or one that can't make an ECDSA P-256 key, isn't enrolled: the conversation says so and
   wmanager isn't installed there (decided 2027-01-02: Windows 11 needs a TPM, and the sealing keys of v1.5's second
-  factor are the TPM's). Windows' software key store is for the tests alone (CI's runner has none). Any other failure
+  factor are the TPM's). Windows' software key store is for the tests alone (CI's runner has no TPM). Any other failure
   of the TPM ends the enrollment too. Where the store lets it, the key's security is set before it is finalized: owned by the administrators, usable by SYSTEM and
   them only. Before the server is asked, `key.json` in the agent's folder names the key (its store and id): an
   enrollment run again (its answer lost) takes that key again, so the server takes the same computer, and any other

@@ -241,15 +241,12 @@ func enrollCmd(c *console.Console, dir, server string) int {
 		return 1
 	}
 	defer key.Close()
-	note, arg := "key.software", ""
-	if key.Provider == tpmkey.PlatformProvider {
-		note, arg = "key.tpm", show.Visible(key.PlatformType())
-		if arg == "" {
-			arg = "TPM"
-		}
+	kind := show.Visible(key.PlatformType())
+	if kind == "" {
+		kind = "TPM"
 	}
 	name, _ := os.Hostname()
-	_, err = enroll.Run(context.Background(), enroll.Setup{Console: c, Dir: dir, Key: key, KeyNote: note, KeyArg: arg,
+	_, err = enroll.Run(context.Background(), enroll.Setup{Console: c, Dir: dir, Key: key, KeyTPM: kind,
 		KeyStore: key.Provider, Server: server, Name: name, Tag: tag})
 	if err != nil {
 		return 1

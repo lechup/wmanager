@@ -33,11 +33,12 @@ type Setup struct {
 	Console *console.Console
 	Dir     string        // the agent's folder
 	Key     client.Signer // the computer's key
-	// KeyNote is what is said of the key before enrolling: "key.tpm" (with KeyArg, the TPM's kind) or "key.software".
-	KeyNote, KeyArg string
-	KeyStore        string // where the key is, kept in the identity
-	Server          string // given (a flag), else asked
-	Token           string // given, else asked
+	// KeyTPM is the TPM's kind, said of the key before enrolling (key.tpm): the key is the TPM's, a computer without
+	// one not enrolled (decided 2027-01-02)
+	KeyTPM   string
+	KeyStore string // where the key is, kept in the identity
+	Server   string // given (a flag), else asked
+	Token    string // given, else asked
 	// Tag is the installer's tag, when it has one: the server, the token and the company's chain come from it,
 	// and only the fingerprint and the computer's name are asked.
 	Tag  *agentproto.Tag
@@ -90,11 +91,7 @@ func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.KeyNote == "key.tpm" { // the only note that names something: the TPM's kind
-		c.Say(s.KeyNote, s.KeyArg)
-	} else {
-		c.Say(s.KeyNote)
-	}
+	c.Say("key.tpm", s.KeyTPM)
 	id, err := agent.Enroll(ctx, s.Dir, cl, offer, chain, token, name, s.KeyStore)
 	switch {
 	case err == nil:

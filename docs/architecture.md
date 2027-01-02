@@ -242,7 +242,7 @@ One server holds many companies, and each is kept apart:
 | A person's remote work key (v2, planned) | a FIDO2 security key or Windows Hello on the device the person works from (a touch and a PIN or biometrics, never a synced passkey), used by the viewer of remote support under the relying party id `wmanager-remote.invalid`. A key is a signing key or a remote work key, never both | the opening of each remote work session on the computers given to that person | the agent, against the key the signed state gives the person |
 | A viewer's key (v2, planned) | made by the viewer on the device a person works from, in its TPM where there is one | with a TOTP code, the opening of each remote work session, so a code counts only from that viewer | the agent, against the viewer the signed state gives the person |
 | The release key | with the maintainer, off the server | each release's `SHA256SUMS` (every file, including the Linux `wmanager-sign`), and the Windows exe files (Authenticode) | Windows, the agent (the payload and its own updates), `wmanager-sign` (its own updates, and a version before it signs it) |
-| A computer's key | made on the computer at enrollment, in the TPM when there is one; the computer's id is the SHA-256 of its public key | the computer's sign-in to the server, its WireGuard tunnels' public keys (v1.1), and (v2) the key it makes for a remote session; each with a fixed prefix of its own, so a signature made for one use can't pass for the other | the server; for a remote session, the viewer, against the computer's id in its verified state |
+| A computer's key | made on the computer at enrollment, in its TPM (a computer without one isn't enrolled); the computer's id is the SHA-256 of its public key | the computer's sign-in to the server, its WireGuard tunnels' public keys (v1.1), and (v2) the key it makes for a remote session; each with a fixed prefix of its own, so a signature made for one use can't pass for the other | the server; for a remote session, the viewer, against the computer's id in its verified state |
 | The server's TLS certificate | Caddy (Let's Encrypt) | the connection | the agent and the browser |
 
 The release certificate that the agent accepts is named in the company's signed state. So if the release key has to
@@ -553,7 +553,7 @@ What remains:
 3. **A person at the computer runs it** (it asks for administrator rights). In the computer's language it shows the
    company and the server. Then it asks the person to type the fingerprint written down when the company was made,
    and checks the chain against it. Then it asks for the computer name.
-4. **It enrolls the computer.** The computer makes its own key (in the TPM when there is one), and its id is the
+4. **It enrolls the computer.** The computer makes its own key in its TPM (without one it isn't enrolled), and its id is the
    SHA-256 of the public key. It sends the public key with the token. From then on it signs in with that key, and
    the token is no longer needed. The installer holds a token, so treat it as a secret until it expires. The
    computer is in no group of its own until an administrator adds it, by its id and name, in a signed state.

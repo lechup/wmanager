@@ -42,7 +42,8 @@ type keyRecord struct {
 }
 
 // OpenKey opens the computer's key in the key store its identity names; agent.Load checks it is the key the
-// computer enrolled with.
+// computer enrolled with. The software store is still taken: an identity made before a TPM was needed, or by the
+// tests, keeps its key there.
 func OpenKey(store string) (*tpmkey.Key, error) {
 	if store != tpmkey.PlatformProvider && store != tpmkey.SoftwareProvider {
 		return nil, fmt.Errorf("the computer's key store %q is not one wmanager-agent uses", store)
@@ -60,6 +61,7 @@ func KeyForEnrollment(dir string) (k *tpmkey.Key, tpmErr error, err error) {
 	if b, err := os.ReadFile(filepath.Join(dir, KeyFile)); err == nil {
 		json.Unmarshal(b, &rec) // a record that doesn't read names no key
 	}
+	var named *tpmkey.Key // the key the folder names, once every other of the name is deleted
 	for _, store := range []string{tpmkey.PlatformProvider, tpmkey.SoftwareProvider} {
 		k, err := tpmkey.Open(store, KeyName)
 		switch {
@@ -69,15 +71,25 @@ func KeyForEnrollment(dir string) (k *tpmkey.Key, tpmErr error, err error) {
 			tpmErr = err // no TPM
 			continue
 		case err != nil:
+			if named != nil {
+				named.Close()
+			}
 			return nil, tpmErr, fmt.Errorf("%w, and it can't be opened: %v", ErrForeignKey, err)
 		}
 		if id, err := keyID(k); err == nil && rec.Store == store && rec.Computer == id &&
 			(store == tpmkey.PlatformProvider || softwareKeys) {
-			return k, tpmErr, nil
+			named = k
+			continue
 		}
 		if err := k.Delete(); err != nil {
+			if named != nil {
+				named.Close()
+			}
 			return nil, tpmErr, fmt.Errorf("%w, and it can't be deleted: %v", ErrForeignKey, err)
 		}
+	}
+	if named != nil {
+		return named, tpmErr, nil
 	}
 	k, err = tpmkey.CreateSecured(tpmkey.PlatformProvider, KeyName, keySDDL)
 	switch {

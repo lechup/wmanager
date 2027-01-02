@@ -228,14 +228,50 @@ func TestKey(t *testing.T) {
 		t.Fatalf("a key the folder doesn't name, replaced: %v", err)
 	}
 	fresh.Close()
-	// A key in software the folder names, left over where a TPM is, or where the leave is gone: not taken
-	if store == tpmkey.SoftwareProvider {
-		softwareKeys = false
-		if k, _, err := KeyForEnrollment(dir); !errors.Is(err, ErrNoTPM) || k != nil {
-			t.Fatalf("a software key taken without the leave: %v", err)
+	// A key in software the folder names (made before a TPM was needed), without the leave: deleted, not taken; a key
+	// in the TPM made in its place where there is one, else none
+	soft, err := tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL)
+	if err != nil && !errors.Is(err, tpmkey.ErrExists) {
+		t.Fatal(err)
+	}
+	if err == nil {
+		id, err := keyID(soft)
+		soft.Close()
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := OpenKey(store); !errors.Is(err, tpmkey.ErrNotFound) {
-			t.Fatalf("the software key left: %v", err)
+		if err := writeKeyRecord(dir, keyRecord{Store: tpmkey.SoftwareProvider, Computer: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	softwareKeys = false
+	k, _, err = KeyForEnrollment(dir)
+	switch {
+	case store == tpmkey.SoftwareProvider && (!errors.Is(err, ErrNoTPM) || k != nil):
+		t.Fatalf("no TPM, a software key taken without the leave: %v", err)
+	case store == tpmkey.PlatformProvider && (err != nil || k.Provider != tpmkey.PlatformProvider):
+		t.Fatalf("a TPM: not a key in it: %v", err)
+	}
+	if k != nil {
+		k.Close()
+	}
+	if _, err := OpenKey(tpmkey.SoftwareProvider); !errors.Is(err, tpmkey.ErrNotFound) {
+		t.Fatalf("the software key left: %v", err)
+	}
+	// A key in software of the name besides the one in the TPM the folder names: deleted too
+	if store == tpmkey.PlatformProvider {
+		again, err := tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.Close()
+		if k, _, err := KeyForEnrollment(dir); err != nil || k.Provider != tpmkey.PlatformProvider {
+			t.Fatalf("the TPM's key the folder names: %v", err)
+		} else {
+			k.Close()
+		}
+		if _, err := OpenKey(tpmkey.SoftwareProvider); !errors.Is(err, tpmkey.ErrNotFound) {
+			t.Fatalf("a software key beside the TPM's left: %v", err)
 		}
 	}
 	if err := DeleteKey(); err != nil {
