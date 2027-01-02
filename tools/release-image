@@ -1,7 +1,18 @@
 # The image every release is built in (tools/build-release.sh): CI's build and the maintainer's give the same bytes
 # only with the same Go and C toolchain. Pinned by its digest; a new Go version replaces the line, in a pull request.
 golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
-# The Debian snapshot (snapshot.debian.org) libfido2-dev and its dependencies are installed from, in the image's own
-# suite: a time after the image above was built (its apt-get), moved with it, by hand (docs/releases.md). This image
-# was built 2026-12-19 04:15 UTC; the snapshot is the last before 2026-12-20 00:00 UTC.
+# The Debian snapshot (snapshot.debian.org) libfido2-dev, g++-mingw-w64-x86-64-win32 and their dependencies are
+# installed from, in the image's own suite: a time after the image above was built (its apt-get), moved with it, by
+# hand (docs/releases.md). This image was built 2026-12-19 04:15 UTC; the snapshot is the last before 2026-12-20
+# 00:00 UTC.
 debian-snapshot=20261220T000000Z
+# The image the second factor's provider, wmanager-cp.dll, is built in (tools/build-cp.sh): Debian's own, whose
+# mingw-w64 (12, from the snapshot above) has Windows' Credential Provider headers, which bookworm's (10) lacks. Pinned
+# by its digest; this one was built 2026-12-18, before the snapshot.
+cp-image=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+# The SHA-256 of the snapshot's signed InRelease of each of its suites, fetched over HTTP (the image has no CA
+# certificates): Debian's signature proves a Release Debian's, these that it is the snapshot's, not an older one.
+# Moved with the snapshot (docs/releases.md).
+cp-inrelease=bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870 trixie
+cp-inrelease=604d627ebbef69dc4aef3f4b7dcf9c6e1dac8771fc7d89988a4ed4276dc51809 trixie-updates
+cp-inrelease=849d9db7cc55094d693c970955388339b96b83ee0b933b41d4b5db2078e4d027 trixie-security

@@ -6,3 +6,7 @@ provision.config.psd1.bak-*
 provision.config.psd1.new
 # Local release builds (tools/build-release.sh <tag> dist)
 /dist/
+
+# wmanager-cp.dll, built by tools/build-cp.sh (agent/internal/cpdll/src/build.sh), embedded in a release's agent
+# (never committed)
+/agent/internal/cpdll/wmanager-cp.dll

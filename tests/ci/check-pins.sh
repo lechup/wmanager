@@ -95,26 +95,33 @@ grep -qxF "FROM $release AS build" server/Dockerfile && ok "tools/release-image 
 # The release's C packages (libfido2-dev) from the Debian snapshot tools/release-image names, never from the live
 # mirrors, which move between CI's build and the maintainer's: every apt-get of build-release.sh after the image's
 # own sources are removed and the snapshot's written, its update failing when any index fails
+cpimage=$(sed -n 's/^cp-image=//p' tools/release-image)
+[[ $cpimage =~ ^debian:[a-z]+@sha256:[0-9a-f]{64}$ ]] && ok "tools/release-image names the provider's image by its digest" ||
+    fail "tools/release-image names no provider's image by its digest (cp-image=debian:<suite>@sha256:...)"
+[[ $(grep -cE '^cp-inrelease=[0-9a-f]{64} [a-z-]+$' tools/release-image) == 3 ]] &&
+    ok "tools/release-image names the snapshot's three InRelease hashes for the provider" ||
+    fail "tools/release-image names no three InRelease hashes (cp-inrelease=<sha256> <suite>)"
 snapshot=$(sed -n 's/^debian-snapshot=//p' tools/release-image)
 [[ $snapshot =~ ^[0-9]{8}T[0-9]{6}Z$ ]] && ok "tools/release-image names a Debian snapshot ($snapshot)" ||
     fail "tools/release-image names no Debian snapshot (debian-snapshot=YYYYMMDDTHHMMSSZ)"
-if out=$(python3 -I - tools/build-release.sh <<'PY3'
+if out=$(python3 -I - tools/build-release.sh tools/build-cp.sh <<'PY3'
 import re
 import sys
-removed = written = None
 bad = []
-for i, line in enumerate(open(sys.argv[1], encoding='utf-8'), 1):
-    if removed is None and 'rm -f /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list' in line:
-        removed = i
-    if written is None and 'snapshot.debian.org/archive' in line and i > (removed or 1 << 30):
-        written = i
-    if re.search(r'\bapt(-get)?\b.*\b(install|update|upgrade)\b', line) and written is None:
-        bad.append(f'tools/build-release.sh:{i}: {line.strip()}')
-    # apt-get update exits 0 when only some indexes fail: a snapshot reached in part must stop the build too
-    if re.search(r'\bapt(-get)?\b.*\bupdate\b', line) and 'APT::Update::Error-Mode=any' not in line:
-        bad.append(f'tools/build-release.sh:{i}: an update without -o APT::Update::Error-Mode=any: {line.strip()}')
-if removed is None or written is None:
-    bad.append('tools/build-release.sh: no snapshot.debian.org sources written over the image\'s own')
+for path in sys.argv[1:]:   # the release's and its provider's (v1.5, 45b)
+    removed = written = None
+    for i, line in enumerate(open(path, encoding='utf-8'), 1):
+        if removed is None and 'rm -f /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list' in line:
+            removed = i
+        if written is None and 'snapshot.debian.org/archive' in line and i > (removed or 1 << 30):
+            written = i
+        if re.search(r'\bapt(-get)?\b.*\b(install|update|upgrade)\b', line) and written is None:
+            bad.append(f'{path}:{i}: {line.strip()}')
+        # apt-get update exits 0 when only some indexes fail: a snapshot reached in part must stop the build too
+        if re.search(r'\bapt(-get)?\b.*\bupdate\b', line) and 'APT::Update::Error-Mode=any' not in line:
+            bad.append(f'{path}:{i}: an update without -o APT::Update::Error-Mode=any: {line.strip()}')
+    if removed is None or written is None:
+        bad.append(f'{path}: no snapshot.debian.org sources written over the image\'s own')
 if bad:
     print('\n'.join(bad))
     sys.exit(1)
