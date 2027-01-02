@@ -2078,7 +2078,10 @@ registers the provider or serves its pipe yet. What 45b-1 built:
   an instance there all the time it serves (the next made before one is served), 16 asks at once, 10 seconds each.
   The provider opens it for identification only and takes no answer from a pipe whose owner isn't SYSTEM: no agent,
   no sign-in. A program of a signed-in account holding the name while the agent doesn't serve it would leave no one
-  signing in (trial 73): the agent ends it, unless it is SYSTEM's, and takes the name.
+  signing in (trial 73): the agent ends it and takes the name, when its process runs as the account owning the pipe
+  (the process id a pipe gives is its server's word), not SYSTEM's and not the agent itself; otherwise it logs it
+  and doesn't serve (an administrator's program, its pipe owned by the administrators, is left: an administrator
+  can stop the agent anyway).
 - **Who asks** is read from the pipe's other side's token, after its line: SYSTEM (LogonUI, UAC's `consent.exe`) or
   the account a program's prompt runs as.
 - **The request,** one line of UTF-8, at most 2048 bytes: `1`, the scenario (`logon`, `unlock`, `change-password`,

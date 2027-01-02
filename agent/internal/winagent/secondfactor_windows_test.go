@@ -45,7 +45,8 @@ func askPipe(t *testing.T, line string) (string, error) {
 		var n uint32
 		err := windows.ReadFile(h, buf, &n, nil)
 		got = append(got, buf[:n]...)
-		if errors.Is(err, windows.ERROR_BROKEN_PIPE) || err == nil && n == 0 {
+		// The agent closes its end after the answer: broken, or not connected once it has disconnected
+		if errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) || err == nil && n == 0 {
 			return string(got), nil
 		}
 		if err != nil {

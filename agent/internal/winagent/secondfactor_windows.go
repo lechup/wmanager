@@ -130,7 +130,9 @@ func ServeSecondFactor(ctx context.Context, check func(secondfactor.Asker, []byt
 }
 
 // endPipeHolder ends the program that holds the pipe's name, found by connecting to it (nothing written), unless it
-// runs as SYSTEM: what it was, for the log.
+// runs as SYSTEM or is this one: what it was, for the log. The process id the pipe gives is its server's word (a
+// pipe's attribute, which its server can set), so a process is ended only when its account is the pipe's owner: a
+// signed-in account's program can have only its own account's ended.
 func endPipeHolder(name *uint16) (string, error) {
 	c, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING,
 		windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
@@ -139,9 +141,22 @@ func endPipeHolder(name *uint16) (string, error) {
 	}
 	var pid uint32
 	err = windows.GetNamedPipeServerProcessId(c, &pid)
+	var owner *windows.SID
+	if err == nil {
+		var sd *windows.SECURITY_DESCRIPTOR
+		if sd, err = windows.GetSecurityInfo(c, windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION); err == nil {
+			owner, _, err = sd.Owner()
+		}
+		if err == nil && owner == nil {
+			err = errors.New("no owner")
+		}
+	}
 	windows.CloseHandle(c)
 	if err != nil {
 		return "", fmt.Errorf("the holder not read: %w", err)
+	}
+	if pid == windows.GetCurrentProcessId() {
+		return fmt.Sprint(pid), errors.New("the holder is this program: not ended")
 	}
 	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {
@@ -161,6 +176,9 @@ func endPipeHolder(name *uint16) (string, error) {
 	who += " " + u.User.Sid.String()
 	if u.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
 		return who, errors.New("the holder is SYSTEM's: not ended")
+	}
+	if !u.User.Sid.Equals(owner) {
+		return who, fmt.Errorf("the process isn't of the pipe's owner %s: not ended", owner)
 	}
 	return who, windows.TerminateProcess(p, 1)
 }
