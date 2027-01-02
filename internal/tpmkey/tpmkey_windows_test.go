@@ -1,9 +1,13 @@
 package tpmkey
 
 import (
+	"bytes"
 	"crypto/ecdsa"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +52,94 @@ func TestKeyLifecycle(t *testing.T) {
 			}
 			if _, err := again.SignDigest(digest[:8]); err == nil {
 				t.Fatal("a short digest signed")
+			}
+		})
+	}
+}
+
+// A sealing key (RSA-2048, decryption alone): made with the security given, its public key read, what is encrypted to
+// it by crypto/rsa (OAEP, SHA-256) decrypted, the same key opened again, then deleted; in the software provider on
+// any Windows, in the TPM where there is one.
+func TestRSAKeyLifecycle(t *testing.T) {
+	for _, provider := range []string{SoftwareProvider, PlatformProvider} {
+		t.Run(provider, func(t *testing.T) {
+			name := "wmanager-test-rsa-" + t.Name()[len(t.Name())-8:]
+			if old, err := OpenRSA(provider, name); err == nil {
+				old.Delete()
+			}
+			k, err := CreateRSA(provider, name, "O:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)")
+			if err != nil {
+				if provider == PlatformProvider {
+					t.Skipf("no TPM here: %v", err)
+				}
+				t.Fatal(err)
+			}
+			defer func() {
+				if k, err := OpenRSA(provider, name); err == nil {
+					k.Delete()
+				}
+			}()
+			if _, err := CreateRSA(provider, name, ""); !errors.Is(err, ErrExists) {
+				t.Fatalf("CreateRSA over an existing key: %v", err)
+			}
+			if k.Public().N.BitLen() != RSABits || k.Public().E != 65537 {
+				t.Fatalf("the public key: %d bits, e %d", k.Public().N.BitLen(), k.Public().E)
+			}
+			if only, err := k.DecryptOnly(); err != nil || !only {
+				t.Fatalf("its usage: %v %v", only, err)
+			}
+			if exp, err := k.Exportable(); err != nil || exp {
+				t.Fatalf("exportable: %v %v", exp, err)
+			}
+			if sd, err := k.Security(); err != nil || !strings.Contains(sd.String(), "(A;;GA;;;SY)") {
+				t.Fatalf("its security: %v %v", sd, err)
+			}
+			secret := []byte("a secret of twenty b")
+			ct, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, k.Public(), secret, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := k.Decrypt(ct); err != nil || !bytes.Equal(got, secret) {
+				t.Fatalf("decrypted: %q %v", got, err)
+			}
+			if _, err := k.Decrypt(ct[:100]); err == nil {
+				t.Fatal("a short ciphertext decrypted")
+			}
+			bad := bytes.Clone(ct)
+			bad[10] ^= 1
+			if _, err := k.Decrypt(bad); err == nil {
+				t.Fatal("a changed ciphertext decrypted")
+			}
+			labelled, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, k.Public(), secret, []byte("label"))
+			if _, err := k.Decrypt(labelled); err == nil {
+				t.Fatal("one with a label decrypted")
+			}
+			pub := k.Public()
+			k.Close()
+			again, err := OpenRSA(provider, name)
+			if err != nil || !again.Public().Equal(pub) {
+				t.Fatalf("opened again: %v", err)
+			}
+			if got, err := again.Decrypt(ct); err != nil || !bytes.Equal(got, secret) {
+				t.Fatalf("decrypted after opening again: %v", err)
+			}
+			if err := again.Delete(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := OpenRSA(provider, name); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("after Delete: %v", err)
+			}
+			// The computer's ECDSA key isn't taken for one
+			ec, err := Replace(provider, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ec.Close()
+			if _, err := OpenRSA(provider, name); err == nil {
+				t.Fatal("an ECDSA key opened as a sealing key")
+			}
+			if ec, err := Open(provider, name); err == nil {
+				ec.Delete()
 			}
 		})
 	}

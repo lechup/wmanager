@@ -186,10 +186,13 @@ func load(prov, key uintptr, provider string) (*Key, error) {
 	return k, nil
 }
 
-func (k *Key) export() ([]byte, error) {
-	typ, _ := windows.UTF16PtrFromString("ECCPUBLICBLOB")
+func (k *Key) export() ([]byte, error) { return exportPublic(k.key, "ECCPUBLICBLOB") }
+
+// exportPublic exports a key's public key as the blob type names it.
+func exportPublic(key uintptr, blobType string) ([]byte, error) {
+	typ, _ := windows.UTF16PtrFromString(blobType)
 	var n uint32
-	r, _, _ := procNCryptExportKey.Call(k.key, 0, uintptr(unsafe.Pointer(typ)), 0, 0, 0, uintptr(unsafe.Pointer(&n)), 0)
+	r, _, _ := procNCryptExportKey.Call(key, 0, uintptr(unsafe.Pointer(typ)), 0, 0, 0, uintptr(unsafe.Pointer(&n)), 0)
 	if err := status("export public key", r); err != nil {
 		return nil, err
 	}
@@ -197,7 +200,7 @@ func (k *Key) export() ([]byte, error) {
 		return nil, fmt.Errorf("tpmkey: public key blob of %d bytes", n)
 	}
 	buf := make([]byte, n)
-	r, _, _ = procNCryptExportKey.Call(k.key, 0, uintptr(unsafe.Pointer(typ)), 0, uintptr(unsafe.Pointer(&buf[0])),
+	r, _, _ = procNCryptExportKey.Call(key, 0, uintptr(unsafe.Pointer(typ)), 0, uintptr(unsafe.Pointer(&buf[0])),
 		uintptr(n), uintptr(unsafe.Pointer(&n)), 0)
 	if err := status("export public key", r); err != nil {
 		return nil, err
@@ -223,10 +226,12 @@ func setSecurity(key uintptr, sddl string) error {
 func (k *Key) SetSecurity(sddl string) error { return setSecurity(k.key, sddl) }
 
 // Security is the key's owner and access list.
-func (k *Key) Security() (*windows.SECURITY_DESCRIPTOR, error) {
+func (k *Key) Security() (*windows.SECURITY_DESCRIPTOR, error) { return security(k.key) }
+
+func security(key uintptr) (*windows.SECURITY_DESCRIPTOR, error) {
 	prop, _ := windows.UTF16PtrFromString("Security Descr")
 	var n uint32
-	r, _, _ := procNCryptGetProperty.Call(k.key, uintptr(unsafe.Pointer(prop)), 0, 0, uintptr(unsafe.Pointer(&n)),
+	r, _, _ := procNCryptGetProperty.Call(key, uintptr(unsafe.Pointer(prop)), 0, 0, uintptr(unsafe.Pointer(&n)),
 		uintptr(securityInfo))
 	if err := status("the key's security", r); err != nil {
 		return nil, err
@@ -235,7 +240,7 @@ func (k *Key) Security() (*windows.SECURITY_DESCRIPTOR, error) {
 		return nil, fmt.Errorf("tpmkey: a security descriptor of %d bytes", n)
 	}
 	buf := make([]byte, n)
-	r, _, _ = procNCryptGetProperty.Call(k.key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&buf[0])),
+	r, _, _ = procNCryptGetProperty.Call(key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&buf[0])),
 		uintptr(n), uintptr(unsafe.Pointer(&n)), uintptr(securityInfo))
 	if err := status("the key's security", r); err != nil {
 		return nil, err
@@ -246,14 +251,28 @@ func (k *Key) Security() (*windows.SECURITY_DESCRIPTOR, error) {
 
 // Exportable says whether the key's export policy lets its private key out (one made here never does).
 func (k *Key) Exportable() (bool, error) {
-	prop, _ := windows.UTF16PtrFromString("Export Policy")
-	var policy, n uint32
-	r, _, _ := procNCryptGetProperty.Call(k.key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&policy)), 4,
+	policy, err := getDWORD(k.key, "Export Policy")
+	return policy != 0, err
+}
+
+// getDWORD reads a key's property of four bytes.
+func getDWORD(key uintptr, name string) (uint32, error) {
+	prop, _ := windows.UTF16PtrFromString(name)
+	var v, n uint32
+	r, _, _ := procNCryptGetProperty.Call(key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&v)), 4,
 		uintptr(unsafe.Pointer(&n)), 0)
-	if err := status("the key's export policy", r); err != nil {
-		return false, err
+	if err := status("the key's "+name, r); err != nil {
+		return 0, err
 	}
-	return policy != 0, nil
+	return v, nil
+}
+
+// setDWORD sets a key's property of four bytes, before it is finalized.
+func setDWORD(key uintptr, name string, v uint32) error {
+	prop, _ := windows.UTF16PtrFromString(name)
+	r, _, _ := procNCryptSetProperty.Call(key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&v)), 4,
+		ncryptSilentFlag)
+	return status("set the key's "+name, r)
 }
 
 // Public is the key's public key.

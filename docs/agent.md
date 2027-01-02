@@ -398,6 +398,66 @@ against the signed state, and takes none signed more than 7 days ago: a key the 
 be passed off as its key for 7 days at most ([WireGuard keys](sign.md#wireguard-keys)). The private keys never leave
 the computers.
 
+### The sealing keys
+
+v1.5, part 45a (part A of [Identity](identity.md#the-order-a-pull-request-or-more-each)): the way a secret reaches one
+computer alone, the server passing it on unread. The second factor's TOTP secrets are sealed so to each computer an
+employee's account is on (part 45c), and the domain's secrets of 2.1 after them. Built in steps: the key, the format
+and its checks (45a-2); the key given to the server and passed on (45a-3); the `seal` and `open` commands for scripts
+(45a-4).
+
+- **The key:** an RSA-2048 machine key named `wmanager-agent-seal` in the computer's TPM (`internal/tpmkey`,
+  `winagent.SealKey`), for decryption alone (OAEP with SHA-256), never exportable, owned by SYSTEM and usable by
+  SYSTEM alone, as [trial 20](trials.md#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4) made it (the elevated
+  administrator refused). A key of the name that isn't so (another usage, exportable, another owner, anyone else in
+  its access list, not RSA-2048 with 65537) is deleted and a new one made; a new key can't open what was sealed to
+  the one before, so the agent gives it again. A computer without a TPM isn't enrolled at all
+  ([Enrolling](#enrolling)).
+- **Given signed:** the computer's own key signs the sealing key's public key (PKIX DER in standard base64) at a
+  time (UTC, to the second), over the SHA-256 of
+
+  ```
+  "wmanager-agent sealing key v1\x00" + computer id + "\x00" + key + "\x00" + signed_at
+  ```
+
+  (`agentproto.SealKeyDigest`). Whoever seals checks it with the computer's public key, whose SHA-256 is the
+  computer's id as the state it verified names it, and takes none signed more than 7 days ago or more than 5 minutes
+  ahead of its own time, nor any key but RSA-2048 with the exponent 65537 (`seal.CheckKey`): a hacked server can't
+  pass off a key of its own, as with [WireGuard keys](#wireguard-keys).
+- **Sealing** (`seal.Seal`): a random AES-256 key seals the secret with AES-GCM (a random 12-byte nonce), the
+  ciphertext bound to who sealed it, to whom, for what purpose and job; the AES key is wrapped by the receiver's
+  sealing key (RSA-OAEP, SHA-256, no label); the sealing computer signs the whole over the SHA-256 of
+
+  ```
+  "wmanager-agent sealed v1\x00" + sealer + "\x00" + receiver + "\x00" + purpose + "\x00" + job + "\x00" + hex(blob)
+  ```
+
+  (`agentproto.SealedDigest`), `blob` the SHA-256 of the wrapped key, the nonce and the ciphertext, each after its
+  length (4 bytes, big-endian). The blob carries the sealer's public key. A purpose is a lower-case word
+  (`[a-z][a-z0-9:.-]{0,63}`); the job is the hash of the job it was sealed for, or an id standing for it (the
+  enrolment's, for the second factor); a secret is 64 KiB at most.
+- **Opening** (`seal.Open`), on the receiver alone: the blob must be sealed to this computer, for the purpose and the
+  job the opener expects, by a computer of the state it verified, its public key the one of its id and its
+  signature checking; only then does the TPM unwrap the AES key, and AES-GCM opens the secret only under the same
+  header. Another computer of the state can't pass off one's blob as its own: its signature would check, the
+  ciphertext's header wouldn't.
+
+```mermaid
+sequenceDiagram
+  participant A as The sealing computer
+  participant S as wmanager-server
+  participant B as The receiver
+  B->>B: its sealing key in its TPM, SYSTEM's alone
+  B->>S: the key's public part, signed by its own key (SealKeyDigest)
+  S->>A: passed on, with B's public key
+  A->>A: B's id in its verified state, the signature checked (seal.CheckKey)
+  A->>A: AES-256-GCM, its key wrapped by RSA-OAEP, signed by A's key (SealedDigest)
+  A->>S: the sealed blob
+  S->>B: passed on, unread
+  B->>B: for it, purpose and job as expected, A a computer of its state, A's signature checked
+  B->>B: the TPM unwraps the AES key, AES-GCM opens the secret
+```
+
 ### BitLocker's recovery keys
 
 ```

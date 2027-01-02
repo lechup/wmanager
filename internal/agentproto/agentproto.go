@@ -26,6 +26,8 @@ const (
 	EnrollPrefix    = "wmanager-agent enroll v1\x00"
 	RequestPrefix   = "wmanager-agent request v1\x00"
 	WireGuardPrefix = "wmanager-agent wireguard key v1\x00"
+	SealKeyPrefix   = "wmanager-agent sealing key v1\x00"
+	SealedPrefix    = "wmanager-agent sealed v1\x00"
 )
 
 // CompanyClosed is the server's error (403) for a request of a computer whose company is closed (v1.3, requirement
@@ -123,6 +125,38 @@ type WireGuardKey struct {
 	SignedAt  string `json:"signed_at"`
 	Signature []byte `json:"signature"`
 }
+
+// SealKeyDigest is what a computer's key signs for its sealing key (v1.5, part 45a; docs/agent.md, "The sealing
+// keys"): this computer's (its id) sealing key is this one (its public key, PKIX DER in standard base64), at this
+// time (WireGuardTimeFormat). The server only passes it on; whoever seals a secret to it checks it with the
+// computer's key, whose id the state it verified names (package seal).
+func SealKeyDigest(computer, key, signedAt string) [32]byte {
+	return sha256.Sum256([]byte(SealKeyPrefix + computer + "\x00" + key + "\x00" + signedAt))
+}
+
+// SealedDigest is what the sealing computer's key signs for a sealed secret: this computer (sealer) sealed it to that
+// one (receiver), for this purpose and this job (its hash, or what stands for it), and this is the whole blob (its
+// SHA-256, package seal's).
+func SealedDigest(sealer, receiver, purpose, job string, blob [32]byte) [32]byte {
+	return sha256.Sum256([]byte(SealedPrefix + sealer + "\x00" + receiver + "\x00" + purpose + "\x00" + job + "\x00" +
+		hex.EncodeToString(blob[:])))
+}
+
+// SealKey is a computer's sealing key as it gives it, signed (SealKeyDigest): its public key, PKIX DER in standard
+// base64, and when it was signed (WireGuardTimeFormat).
+type SealKey struct {
+	Key       string `json:"key"`
+	SignedAt  string `json:"signed_at"`
+	Signature []byte `json:"signature"`
+}
+
+// The times of a sealing key's signature, as a WireGuard key's: the agent signs it again at least this often; whoever
+// seals takes none signed longer ago than SealKeyMaxAge, nor more than SealKeyAhead after its own time.
+const (
+	SealKeyResign = 20 * time.Hour
+	SealKeyMaxAge = 7 * 24 * time.Hour
+	SealKeyAhead  = 5 * time.Minute
+)
 
 // Authorization is the header of a signed request.
 func Authorization(id, at string, sig []byte) string {
