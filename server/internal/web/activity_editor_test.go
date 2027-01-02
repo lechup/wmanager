@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -507,7 +508,7 @@ func TestOwnNotice(t *testing.T) {
 		{Lang: "de", Title: "Arbeitsstatistik", Text: "Die Computer zählen."}}}
 	x.sign(d, x.day(0), "")
 	code, body := jan.get(page)
-	for _, want := range []string{"Announced on " + x.day(0) + ". Gathered from " + x.day(14) + ",",
+	for _, want := range []string{"Announced on " + x.day(0) + ". From " + x.day(14) + ", statistics are gathered on the computers that show this notice",
 		`<h3 lang="en">Work statistics</h3>`, "The computers count.\nAsk &lt;b&gt;HR&lt;/b&gt;.",
 		"The notice in the company&#39;s other languages:", `<details lang="pl"><summary>Polski: Statystyki pracy</summary>`,
 		`<details lang="de"><summary>Deutsch: Arbeitsstatistik</summary>`} {
@@ -519,7 +520,7 @@ func TestOwnNotice(t *testing.T) {
 		t.Fatal("on: the off line, or the text unescaped")
 	}
 	// In Polish: the Polish notice first, the English folded
-	if _, body := jan.get(page + "?lang=pl"); !strings.Contains(body, "Ogłoszone "+x.day(0)+".") || !strings.Contains(body, `<h3 lang="pl">Statystyki pracy</h3>`) ||
+	if _, body := jan.get(page + "?lang=pl"); !strings.Contains(body, "Ogłoszone "+x.day(0)+". Od "+x.day(14)+" statystyki") || !strings.Contains(body, `<h3 lang="pl">Statystyki pracy</h3>`) ||
 		!strings.Contains(body, `<details lang="en"><summary>English: Work statistics</summary>`) || strings.Contains(body, `<h3 lang="en">`) {
 		t.Fatalf("in Polish: %.6000s", body)
 	}
@@ -540,5 +541,27 @@ func TestOwnNotice(t *testing.T) {
 	x.sign(d, "", "")
 	if _, body := jan.get(page); !strings.Contains(body, off) || strings.Contains(body, "Work statistics") || strings.Contains(body, "Announced on") {
 		t.Fatalf("off: %.6000s", body)
+	}
+	// A newest state this server can't read (a newer format): the page without the notice, its days still there
+	signed, err := json.Marshal(verify.Signed{Statement: []byte(`{"format":1,"type":"state","future":true}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.exec(`INSERT INTO statements (company_id, hash, type, admins, serial, signed, signed_by) VALUES ($1, $2, 'state', 1, $3, $4, 'Owner')`,
+		x.acme, make([]byte, 32), x.serial+1, signed)
+	views := func() (n int) {
+		t.Helper()
+		if err := x.e.panel.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE company_id = $1
+			                                          AND convert_from(entry, 'UTF8') LIKE '%"activity.view"%'`, x.acme).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := views()
+	if code, body := jan.get(page); code != http.StatusOK || strings.Contains(body, `id="notice"`) || !strings.Contains(body, "Jan Kowalski") ||
+		views() != before+1 {
+		t.Fatalf("an unreadable state: %d %d %.4000s", code, views()-before, body)
 	}
 }

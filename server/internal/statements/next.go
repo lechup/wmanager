@@ -178,7 +178,6 @@ func nextStateOf(ctx context.Context, tx pgx.Tx, companyID string, def Defaults,
 	return n, nil
 }
 
-// stateOf is a signed state as stored, read as this server reads states now.
 // NewestActivity is the statistics' member of a company's newest state, as its computers have it (nil: none, or no
 // state; ErrUnreadable, one this server can't read): the notice the employee's own page shows (v1.5, part 44e-4). Its
 // caller checked who asks (records.BoundEmployee).
@@ -202,6 +201,7 @@ func NewestActivity(ctx context.Context, s *store.Store, companyID string) (*ver
 	return st.Activity, nil
 }
 
+// stateOf is a signed state as stored, read as this server reads states now.
 func stateOf(raw []byte) (*verify.State, error) {
 	var signed verify.Signed
 	if err := json.Unmarshal(raw, &signed); err != nil {

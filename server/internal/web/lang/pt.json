@@ -2139,7 +2139,7 @@
  "stats.owntitle": "As suas estatísticas de utilização",
  "stats.ownintro": "Os seus próprios dias nos computadores da empresa, tal como os administradores da empresa os veem. Cada abertura desta página e cada exportação é uma entrada no registo de auditoria da empresa.",
  "stats.notice": "O aviso da empresa",
- "stats.noticeon": "Anunciado em %[1]s. Recolhido a partir de %[2]s, e em cada computador não antes de 14 dias depois de ter mostrado este aviso.",
+ "stats.noticeon": "Anunciado em %[1]s. A partir de %[2]s, as estatísticas são recolhidas nos computadores que mostram este aviso (não nos dos grupos excluídos), em cada um não antes de 14 dias depois de o ter mostrado.",
  "stats.noticeoff": "A empresa não recolhe estatísticas de utilização agora.",
  "stats.noticeother": "O aviso nas outras línguas da empresa:",
  "invite.title": "As suas estatísticas de utilização",

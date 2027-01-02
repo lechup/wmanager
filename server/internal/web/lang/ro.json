@@ -2139,7 +2139,7 @@
  "stats.owntitle": "Statisticile tale de utilizare",
  "stats.ownintro": "Propriile tale zile pe calculatoarele companiei, așa cum le văd administratorii companiei. Fiecare deschidere a acestei pagini și fiecare export este o înregistrare în jurnalul de audit al companiei.",
  "stats.notice": "Notificarea companiei",
- "stats.noticeon": "Anunțată pe %[1]s. Colectată de la %[2]s, iar pe fiecare calculator nu mai devreme de 14 zile după ce a afișat această notificare.",
+ "stats.noticeon": "Anunțată pe %[1]s. De la %[2]s, statisticile sunt colectate pe calculatoarele care afișează această notificare (nu pe cele din grupurile excluse), pe fiecare nu mai devreme de 14 zile după ce a afișat-o.",
  "stats.noticeoff": "Compania nu colectează acum statistici de utilizare.",
  "stats.noticeother": "Notificarea în celelalte limbi ale companiei:",
  "invite.title": "Statisticile tale de utilizare",

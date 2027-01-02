@@ -761,7 +761,8 @@ from an employee's form, and from a computer's page:
   days](agent.md#the-notice-and-the-computers-14-days)), and the notice, in the language the panel is in first (the
   company's first when it hasn't that one) and its other languages folded below; off, or no state with the member, a
   line that the company doesn't gather now. Shown whatever the groups left out, whose computers show none: the
-  company's notice, the days telling which computers gathered. A newest state this server can't read shows none
+  company's notice, its line saying it is gathered only on the computers that show it (not those of the groups left
+  out), the days telling which did. Read before the view's entry; a newest state this server can't read shows none
   (logged). Never the draft, which no computer has. An administrator's view of the person shows none: the state's
   page has it.
 - **A computer's page** (`/c/{company}/computer/{computer}/statistics`, decided 2026-12-31): each person's time and

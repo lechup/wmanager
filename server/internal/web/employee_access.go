@@ -203,6 +203,16 @@ func (s *Server) ownStatisticsPage(w http.ResponseWriter, r *http.Request, ses a
 	if !ok {
 		return
 	}
+	// The company's notice, as its computers have it (v1.5, part 44e-4), read before the view's entry (a page that
+	// fails after it would log a view not given): a state this server can't read shows none
+	if a, err := statements.NewestActivity(r.Context(), s.Store, p.Company.ID); errors.Is(err, statements.ErrUnreadable) {
+		s.Log.Warn("the statistics' notice not shown: the newest state unreadable here", "company", p.Company.ID, "error", err)
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	} else {
+		p.Notice = ownNotice(a, s.language(w, r))
+	}
 	v, err := activity.ViewOwn(r.Context(), s.Store, ses.AccountID, p.Company.ID, p.Employee, p.Period)
 	if errors.Is(err, activity.ErrNoDays) {
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
@@ -214,15 +224,6 @@ func (s *Server) ownStatisticsPage(w http.ResponseWriter, r *http.Request, ses a
 	}
 	p.Name, p.EmployeeID, p.Days, p.Totals = v.Name, v.EmployeeID, v.Days, v.Totals
 	p.Hours = hourBars(p.Totals.HoursMs)
-	// The company's notice, as its computers have it (v1.5, part 44e-4): a state this server can't read shows none
-	if a, err := statements.NewestActivity(r.Context(), s.Store, p.Company.ID); errors.Is(err, statements.ErrUnreadable) {
-		s.Log.Warn("the statistics' notice not shown: the newest state unreadable here", "company", p.Company.ID, "error", err)
-	} else if err != nil {
-		s.internal(w, r, err)
-		return
-	} else {
-		p.Notice = ownNotice(a, s.language(w, r))
-	}
 	s.render(w, r, http.StatusOK, "statistics_person", &ses, Page{Data: p})
 }
 

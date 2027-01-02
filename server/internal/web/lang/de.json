@@ -2139,7 +2139,7 @@
  "stats.owntitle": "Ihre Nutzungsstatistik",
  "stats.ownintro": "Ihre eigenen Tage an den Computern des Unternehmens, wie die Administratoren des Unternehmens sie sehen. Jedes Öffnen dieser Seite und jeder Export ist ein Eintrag im Audit-Log des Unternehmens.",
  "stats.notice": "Der Hinweis des Unternehmens",
- "stats.noticeon": "Angekündigt am %[1]s. Erfasst ab %[2]s, und auf jedem Computer nicht früher als 14 Tage, nachdem er diesen Hinweis gezeigt hat.",
+ "stats.noticeon": "Angekündigt am %[1]s. Ab %[2]s wird die Statistik auf den Computern erfasst, die diesen Hinweis zeigen (nicht auf denen der ausgenommenen Gruppen), auf jedem nicht früher als 14 Tage, nachdem er ihn gezeigt hat.",
  "stats.noticeoff": "Das Unternehmen erfasst derzeit keine Nutzungsstatistik.",
  "stats.noticeother": "Der Hinweis in den anderen Sprachen des Unternehmens:",
  "invite.title": "Ihre Nutzungsstatistik",

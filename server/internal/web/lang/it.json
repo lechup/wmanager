@@ -2139,7 +2139,7 @@
  "stats.owntitle": "Le tue statistiche d'uso",
  "stats.ownintro": "I tuoi giorni sui computer dell'azienda, come li vedono gli amministratori dell'azienda. Ogni apertura di questa pagina e ogni esportazione è una voce nel registro di audit dell'azienda.",
  "stats.notice": "L'avviso dell'azienda",
- "stats.noticeon": "Annunciato il %[1]s. Raccolto dal %[2]s, e su ogni computer non prima di 14 giorni dopo che ha mostrato questo avviso.",
+ "stats.noticeon": "Annunciato il %[1]s. Dal %[2]s, le statistiche sono raccolte sui computer che mostrano questo avviso (non su quelli dei gruppi esclusi), su ciascuno non prima di 14 giorni dopo che lo ha mostrato.",
  "stats.noticeoff": "L'azienda ora non raccoglie statistiche d'uso.",
  "stats.noticeother": "L'avviso nelle altre lingue dell'azienda:",
  "invite.title": "Le tue statistiche d'uso",
