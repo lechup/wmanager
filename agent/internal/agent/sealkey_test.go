@@ -347,14 +347,27 @@ func TestSealReceivers(t *testing.T) {
 	// Asked for what isn't a list of ids: refused
 	many := make([]string, agentproto.MaxSealKeys+1)
 	for i := range many {
-		many[i] = strings.Repeat("0", 60) + string("0123456789abcdef"[i%16]) + string("0123456789abcdef"[i/16%16]) + "00"
+		many[i] = fmt.Sprintf("%064x", i+1) // each another
 	}
-	for _, ask := range [][]string{{"not an id"}, {strings.ToUpper(b.Identity.Computer)}, many} {
+	for _, ask := range [][]string{{"not an id"}, {strings.ToUpper(b.Identity.Computer)}} {
 		srv.Advance(time.Second)
 		if _, _, err := a.receivers(ctx, ask); client.Status(err) != http.StatusBadRequest {
 			t.Errorf("asked %.60v: %v", ask, err)
 		}
 	}
+	srv.Advance(time.Second)
+	if _, err := a.Client.SealKeys(ctx, many); client.Status(err) != http.StatusBadRequest {
+		t.Errorf("more than the most at once, asked of the server: %v", err)
+	}
+	// More than the most: asked in parts
+	asks := &counting{next: srv.Client.Transport, end: "/seal-keys"}
+	a.Client.HTTP.Transport = asks
+	if got, missing, err := a.receivers(ctx, append(many, b.Identity.Computer)); err != nil || asks.count() != 2 ||
+		len(got) != 1 || len(missing) != len(many) {
+		t.Errorf("more than the most at once, in parts: %d asks, %d got, %d missing: %v", asks.count(), len(got), len(missing), err)
+	}
+	a.Client.HTTP.Transport = srv.Client.Transport
+	srv.Advance(time.Second)
 	if _, _, err := a.receivers(ctx, many[:agentproto.MaxSealKeys]); err != nil {
 		t.Errorf("the most at once: %v", err)
 	}

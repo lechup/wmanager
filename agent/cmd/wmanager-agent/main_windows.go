@@ -23,6 +23,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -39,6 +40,7 @@ import (
 	"github.com/lechup/wmanager/agent/internal/enroll"
 	"github.com/lechup/wmanager/agent/internal/winagent"
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/seal"
 	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/internal/tpmkey"
 	"github.com/lechup/wmanager/verify"
@@ -56,6 +58,9 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "activity-notice" { // the statistics' notice, as the employee (part 44e-3b)
 		os.Exit(winagent.NoticeWindow(os.Stdin, os.Stdout))
+	}
+	if len(os.Args) >= 2 && (os.Args[1] == "seal" || os.Args[1] == "open") { // a script's, as SYSTEM (v1.5, part 45a-4)
+		os.Exit(sealCmd(os.Args[1], os.Args[2:], os.Stdin, os.Stdout))
 	}
 	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "the server's address (else asked)")
@@ -152,6 +157,103 @@ func run(c *console.Console, cmd, arg, server string, withSecrets, yes bool) int
 	}
 	c.Say("usage")
 	return 2
+}
+
+// maxSealedIn is the largest sealed blob `open` reads: a secret of seal.MaxSecret in base64, with the rest.
+const maxSealedIn = 256 << 10
+
+// sealCmd seals a secret (stdin) for the scripts' secrets of a name and a job to computers of the state, or opens one
+// sealed to this computer (v1.5, part 45a-4; docs/agent.md "The sealing keys"), for a script run as SYSTEM. Its
+// errors are for the script's log: in English, on stderr. Exit codes: 0 done, 1 refused or failed, 2 usage, 3 sealed
+// to some of the computers only (those left out on stderr, and in the output's unsealed).
+func sealCmd(cmd string, args []string, in io.Reader, out io.Writer) int {
+	fail := func(code int, err error) int {
+		fmt.Fprintf(os.Stderr, "wmanager-agent %s: %v\n", cmd, err)
+		return code
+	}
+	switch {
+	case cmd == "seal" && len(args) < 3:
+		return fail(2, errors.New("seal <name> <job> <computer id>...: the secret on stdin"))
+	case cmd == "open" && len(args) != 2:
+		return fail(2, errors.New("open <name> <job>: the sealed secret on stdin"))
+	}
+	if _, err := agent.ScriptPurpose(args[0]); err != nil {
+		return fail(2, err)
+	}
+	if system, err := winagent.RunningAsSystem(); err != nil || !system {
+		return fail(1, errors.New("runs as SYSTEM only (a script's)"))
+	}
+	dir, err := winagent.Folder()
+	if err != nil {
+		return fail(1, err)
+	}
+	managed, err := winagent.ManagedFolder()
+	if err == nil {
+		err = winagent.CheckCopy(managed)
+	}
+	if err != nil {
+		return fail(1, err)
+	}
+	a, err := winagent.LoadAgent(dir)
+	if err != nil {
+		return fail(1, err)
+	}
+	a.Log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	limit := int64(seal.MaxSecret)
+	if cmd == "open" {
+		limit = maxSealedIn
+	}
+	b, err := io.ReadAll(io.LimitReader(in, limit+1))
+	if err != nil {
+		return fail(1, err)
+	}
+	if int64(len(b)) > limit {
+		return fail(1, fmt.Errorf("more than %d bytes on stdin", limit))
+	}
+	if cmd == "open" {
+		var s seal.Sealed
+		if err := json.Unmarshal(b, &s, json.RejectUnknownMembers(true)); err != nil {
+			return fail(1, fmt.Errorf("not a sealed secret: %w", err))
+		}
+		k, err := winagent.OpenSealKey()
+		if err != nil {
+			return fail(1, err)
+		}
+		defer k.Close()
+		secret, err := a.OpenForScripts(managed, args[0], args[1], s, k.Decrypt)
+		if err != nil {
+			return fail(1, err)
+		}
+		out.Write(secret)
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	sealed, unsealed, err := a.SealForScripts(ctx, managed, args[0], args[1], args[2:], b)
+	if err != nil {
+		return fail(1, err)
+	}
+	if sealed == nil {
+		sealed = []seal.Sealed{}
+	}
+	if unsealed == nil {
+		unsealed = []agent.Unsealed{}
+	}
+	j, err := json.Marshal(struct {
+		Sealed   []seal.Sealed    `json:"sealed"`
+		Unsealed []agent.Unsealed `json:"unsealed"`
+	}{sealed, unsealed}, json.Deterministic(true))
+	if err != nil {
+		return fail(1, err)
+	}
+	out.Write(append(j, '\n'))
+	for _, u := range unsealed {
+		fmt.Fprintf(os.Stderr, "wmanager-agent seal: not sealed to %s: %s\n", u.Computer, u.Why)
+	}
+	if len(unsealed) > 0 {
+		return 3
+	}
+	return 0
 }
 
 // verifyCmd checks the verified copy for the payload, which runs it as SYSTEM before it acts on the copy, and prints

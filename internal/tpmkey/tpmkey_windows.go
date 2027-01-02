@@ -84,7 +84,7 @@ func status(op string, r uintptr) error {
 	case nteBadType:
 		return fmt.Errorf("tpmkey: %s: %w", op, errBadType)
 	case ntePermissionDenied:
-		return fmt.Errorf("tpmkey: %s: permission denied (needs SYSTEM or an administrator)", op)
+		return fmt.Errorf("tpmkey: %s: permission denied by the key's access list (the computer's key: SYSTEM and the administrators; the sealing key: SYSTEM alone)", op)
 	}
 	return fmt.Errorf("tpmkey: %s: status %#x", op, uint32(r))
 }
@@ -269,6 +269,19 @@ func (k *Key) Exportable() (bool, error) {
 }
 
 // getDWORD reads a key's property of four bytes.
+// getString reads a key's property that is a text (UTF-16, ended by a zero), of at most 64 characters.
+func getString(key uintptr, name string) (string, error) {
+	prop, _ := windows.UTF16PtrFromString(name)
+	var buf [65]uint16
+	var n uint32
+	r, _, _ := procNCryptGetProperty.Call(key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)*2), uintptr(unsafe.Pointer(&n)), 0)
+	if err := status("the key's "+name, r); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(buf[:min(int(n)/2, len(buf))]), nil
+}
+
 func getDWORD(key uintptr, name string) (uint32, error) {
 	prop, _ := windows.UTF16PtrFromString(name)
 	var v, n uint32

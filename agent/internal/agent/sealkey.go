@@ -88,15 +88,17 @@ func (a *Agent) shipSealKey(ctx context.Context) {
 }
 
 // receivers are the computers of those ids to seal to (v1.5, part 45a-3), by id: their sealing keys as the server
-// passes them on, each checked against its id (seal.CheckKey). The ids are the caller's, as the state it verified
+// passes them on (asked agentproto.MaxSealKeys at a time; none asked for none), each checked against its id
+// (seal.CheckKey). The ids are the caller's, as the state it verified
 // names them; those of which the server has no key that checks are missing.
 func (a *Agent) receivers(ctx context.Context, ids []string) (map[string]seal.Receiver, []string, error) {
-	if len(ids) == 0 {
-		return map[string]seal.Receiver{}, nil, nil
-	}
-	keys, err := a.Client.SealKeys(ctx, ids)
-	if err != nil {
-		return nil, nil, err
+	var keys []agentproto.SignedSealKey
+	for i := 0; i < len(ids); i += agentproto.MaxSealKeys { // asked at most MaxSealKeys at once
+		part, err := a.Client.SealKeys(ctx, ids[i:min(i+agentproto.MaxSealKeys, len(ids))])
+		if err != nil {
+			return nil, nil, err
+		}
+		keys = append(keys, part...)
 	}
 	now := a.now()
 	got, twice := map[string]seal.Receiver{}, map[string]bool{}

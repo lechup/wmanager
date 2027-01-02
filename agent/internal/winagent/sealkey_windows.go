@@ -90,6 +90,36 @@ func SealKey() (k *tpmkey.RSAKey, made bool, replaced string, err error) {
 // read so again.
 var ErrSealKeyMadeWrong = errors.New("the sealing key made doesn't read as asked")
 
+// ErrNoSealKey is a computer whose sealing key the service hasn't made (yet).
+var ErrNoSealKey = errors.New("the computer has no sealing key yet: the service makes it")
+
+// OpenSealKey opens the computer's sealing key as the service made it, for the commands seal and open (v1.5, part
+// 45a-4): never made nor deleted here, as the service alone does, and gives the server the one it made. One that
+// isn't wmanager's is refused, left for the service to replace.
+func OpenSealKey() (*tpmkey.RSAKey, error) {
+	k, err := tpmkey.OpenRSA(tpmkey.PlatformProvider, SealKeyName)
+	if errors.Is(err, tpmkey.ErrNoProvider) && softwareKeys {
+		k, err = tpmkey.OpenRSA(tpmkey.SoftwareProvider, SealKeyName)
+	}
+	switch {
+	case errors.Is(err, tpmkey.ErrNoProvider):
+		return nil, fmt.Errorf("%w: %v", ErrNoTPM, err)
+	case errors.Is(err, tpmkey.ErrNotFound):
+		return nil, ErrNoSealKey
+	case err != nil:
+		return nil, fmt.Errorf("the sealing key can't be opened: %w", err)
+	}
+	why, err := notOurs(k)
+	if err == nil && why != "" {
+		err = fmt.Errorf("a sealing key wmanager didn't make (%s): the service replaces it", why)
+	}
+	if err != nil {
+		k.Close()
+		return nil, err
+	}
+	return k, nil
+}
+
 // notOurs says why an RSA-2048 key isn't a sealing key wmanager made ("" when it is), or that its properties can't be
 // read (err: nothing said of it).
 func notOurs(k *tpmkey.RSAKey) (string, error) {
@@ -98,7 +128,8 @@ func notOurs(k *tpmkey.RSAKey) (string, error) {
 		return "", err
 	}
 	if !only {
-		return "its usage isn't decryption alone", nil
+		usage, _ := k.Usage()
+		return fmt.Sprintf("its usage isn't decryption alone (%#x)", usage), nil
 	}
 	exp, err := k.Exportable()
 	if err != nil {
