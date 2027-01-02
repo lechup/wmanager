@@ -54,7 +54,7 @@ func (a *API) sealKeys(w http.ResponseWriter, r *http.Request, c computers.Compu
 		fail(w, http.StatusBadRequest, "not the JSON this call takes")
 		return
 	}
-	keys, err := computers.SealKeys(r.Context(), a.Store, c.Company, in.Computers)
+	keys, err := computers.SealKeys(r.Context(), a.Store, c.Company, in.Computers, a.Auth.Now())
 	if c.Lost != "" && err == nil { // a lost computer seals to none (v1.2, requirement 30)
 		keys = []agentproto.SignedSealKey{}
 	}

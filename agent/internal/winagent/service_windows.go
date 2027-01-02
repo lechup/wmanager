@@ -395,6 +395,9 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	// The computer's sealing key in its TPM, its public part given the server signed (v1.5, part 45a-3)
 	a.SealKey = func() ([]byte, bool, string, error) {
 		k, made, replaced, err := SealKey()
+		if errors.Is(err, ErrSealKeyMadeWrong) { // not made again each 10 minutes
+			err = fmt.Errorf("%w: %v", agent.ErrSealKeyLasting, err)
+		}
 		if err != nil {
 			return nil, false, "", err
 		}

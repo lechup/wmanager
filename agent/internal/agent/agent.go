@@ -312,10 +312,10 @@ type Agent struct {
 	wireguard, wireguardGiven  map[string]string
 	wireguardRead, wireguardAt time.Time
 	// sealGiven is the sealing key given the server signed, at sealAt (nil: none since the agent started); sealTry
-	// when it is tried again after a failure (zero: at once), sealErr the failure logged last
-	sealGiven       []byte
-	sealAt, sealTry time.Time
-	sealErr         string
+	// when it is tried again after a failure, set at sealFrom (zero: at once), sealErr the failure logged last
+	sealGiven                 []byte
+	sealAt, sealTry, sealFrom time.Time
+	sealErr                   string
 
 	shipAt   time.Time  // when the outbox was last given the server
 	reported time.Time  // the time of the inventory last given the server (its file's)

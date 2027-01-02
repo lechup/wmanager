@@ -93,7 +93,7 @@ func TestSealKey(t *testing.T) {
 	// With another owner wanted (SYSTEM, as the service's): the tests' key isn't taken, and the one made in its place,
 	// read back otherwise than wanted, is refused rather than made again at each start
 	sealSecurity.owner = "S-1-5-18"
-	if k, made, _, err := SealKey(); err == nil || !strings.Contains(err.Error(), "doesn't read as asked") {
+	if k, made, _, err := SealKey(); !errors.Is(err, ErrSealKeyMadeWrong) {
 		if k != nil {
 			k.Close()
 		}

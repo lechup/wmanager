@@ -531,6 +531,11 @@ What remains:
   isn't printed. It can also hide a newer state from `wmanager-sign`, which then takes the computers, groups and
   addresses of the older one it checked: each section it prints names that state's serial and when it was signed.
   Compare them with what you signed last, and add a key on the VPN server soon after you take it.
+- **A computer's sealing key of before, or a lost computer's** (v1.5). As with a WireGuard key, a hacked server can
+  pass on a computer's sealing key of before, signed within the last 7 days, in place of a new one: what is sealed to
+  it then can't be opened, and nothing leaks. Leaving out a computer marked lost is the server's doing alone: a
+  hacked server can pass on a lost computer's key, and what is sealed to it is opened there by SYSTEM on that
+  computer, in its own TPM, for whoever runs as SYSTEM on it (its disk is BitLocker's, opened by the TPM at its start).
 
 ## Enrolling a computer
 

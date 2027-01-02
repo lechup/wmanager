@@ -881,7 +881,7 @@ func (s *Server) GiveWireGuardKeys(id string, key *ecdsa.PrivateKey, at time.Tim
 // them (v1.5, part 45a-3), as a computer of the company gets them.
 func (s *Server) SealKeys(company string, ids ...string) []agentproto.SignedSealKey {
 	s.t.Helper()
-	keys, err := computers.SealKeys(context.Background(), s.Store, company, ids)
+	keys, err := computers.SealKeys(context.Background(), s.Store, company, ids, s.Now())
 	if err != nil {
 		s.t.Fatal(err)
 	}

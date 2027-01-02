@@ -26,13 +26,13 @@ import (
 var wgKeys = []string{"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", "TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0=",
 	"gN65BkIKy1eCE9pP1wdc8ROUtkHLF2PfAqYdyYBz6EA=", "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw="}
 
-// counting counts the requests to a path's end, and fails them while fail is set, or refuses them (400) while
-// refuse is.
+// counting counts the requests to a path's end, and fails them while fail is set, or refuses them (400, or code)
+// while refuse is.
 type counting struct {
 	next         http.RoundTripper
 	end          string
 	mu           sync.Mutex
-	n            int
+	n, code      int
 	fail, refuse bool
 }
 
@@ -40,14 +40,17 @@ func (c *counting) RoundTrip(r *http.Request) (*http.Response, error) {
 	if strings.HasSuffix(r.URL.Path, c.end) {
 		c.mu.Lock()
 		c.n++
-		fail, refuse := c.fail, c.refuse
+		fail, refuse, code := c.fail, c.refuse, c.code
 		c.mu.Unlock()
+		if code == 0 {
+			code = http.StatusBadRequest
+		}
 		if fail {
 			return nil, errors.New("connection reset (the test's)")
 		}
 		if refuse {
 			b := `{"error":"refused (the test's)"}`
-			return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}},
+			return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}},
 				Body: io.NopCloser(strings.NewReader(b)), ContentLength: int64(len(b)), Request: r}, nil
 		}
 	}

@@ -83,8 +83,12 @@ func SealKey() (k *tpmkey.RSAKey, made bool, replaced string, err error) {
 		}
 	}
 	tpmkey.DeleteNamed(store, SealKeyName)
-	return nil, false, "", fmt.Errorf("the sealing key made doesn't read as asked: %v", err)
+	return nil, false, "", fmt.Errorf("%w: %v", ErrSealKeyMadeWrong, err)
 }
+
+// ErrSealKeyMadeWrong is a sealing key the TPM made that reads otherwise than asked, deleted: made again, it would
+// read so again.
+var ErrSealKeyMadeWrong = errors.New("the sealing key made doesn't read as asked")
 
 // notOurs says why an RSA-2048 key isn't a sealing key wmanager made ("" when it is), or that its properties can't be
 // read (err: nothing said of it).

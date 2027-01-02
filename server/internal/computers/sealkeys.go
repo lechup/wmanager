@@ -51,9 +51,10 @@ func TakeSealKey(ctx context.Context, s *store.Store, c Computer, k agentproto.S
 }
 
 // SealKeys are the sealing keys the company's computers of those ids gave, each with the computer's public key, for
-// one of its computers about to seal to them; a computer of another company, one marked lost (v1.2, requirement 30)
-// or one that gave none isn't among them.
-func SealKeys(ctx context.Context, s *store.Store, companyID string, ids []string) ([]agentproto.SignedSealKey, error) {
+// one of its computers about to seal to them; a computer of another company, one marked lost (v1.2, requirement 30),
+// one that gave none or none signed within agentproto.SealKeyMaxAge (offline that long: whoever seals takes no such
+// key) isn't among them.
+func SealKeys(ctx context.Context, s *store.Store, companyID string, ids []string, now time.Time) ([]agentproto.SignedSealKey, error) {
 	if len(ids) == 0 || len(ids) > agentproto.MaxSealKeys {
 		return nil, fmt.Errorf("%w: %d of them", ErrSealKeysAsked, len(ids))
 	}
@@ -67,7 +68,8 @@ func SealKeys(ctx context.Context, s *store.Store, companyID string, ids []strin
 		rows, err := tx.Query(ctx, `
 			SELECT k.computer_id, c.public_key, k.public_key, k.signed_at, k.signature
 			FROM seal_keys k JOIN computers c ON c.id = k.computer_id AND c.company_id = k.company_id
-			WHERE k.company_id = $1 AND k.computer_id = ANY($2) AND c.lost IS NULL ORDER BY k.computer_id`, companyID, ids)
+			WHERE k.company_id = $1 AND k.computer_id = ANY($2) AND c.lost IS NULL AND k.signed_at >= $3
+			ORDER BY k.computer_id`, companyID, ids, now.Add(-agentproto.SealKeyMaxAge))
 		if err != nil {
 			return err
 		}

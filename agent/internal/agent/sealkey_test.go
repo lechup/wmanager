@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -133,30 +134,63 @@ func TestSealKeyGiven(t *testing.T) {
 		t.Fatalf("a key made anew: %+v, %s", k, logs.String())
 	}
 
-	// Refused by the server: not given again within 20 hours
+	// A key the TPM can't make as asked: tried again only after 20 hours, not each 10 minutes
 	srv.Advance(20 * time.Hour)
-	posts.refuse = true
-	n := posts.count()
+	tpm.err = fmt.Errorf("%w: another owner (the test's)", ErrSealKeyLasting)
+	opened := tpm.opened
 	a.shipSealKey(ctx)
-	srv.Advance(11 * time.Minute)
+	srv.Advance(19 * time.Hour)
 	a.shipSealKey(ctx)
-	if posts.count() != n+1 || !strings.Contains(logs.String(), "a sealing key the server won't take") {
-		t.Fatalf("refused: %d posts after %d, %s", posts.count(), n, logs.String())
+	if tpm.opened != opened+1 {
+		t.Fatalf("a key the TPM can't make, made again: opened %d after %d", tpm.opened, opened)
 	}
-	posts.refuse = false
+	srv.Advance(time.Hour + time.Second)
+	tpm.err = nil
+	a.shipSealKey(ctx)
+	if k := kept(); k.SignedAt != now() || tpm.opened != opened+2 {
+		t.Fatalf("tried again after 20 hours: %+v, opened %d", k, tpm.opened)
+	}
+
+	// A clock moved back past the wait: tried again at once (none given since the start, as after a restart)
+	srv.Advance(20 * time.Hour)
+	a.sealGiven = nil
+	tpm.err = errors.New("the TPM is busy (the test's)")
+	a.shipSealKey(ctx)
+	tpm.err = nil
+	srv.Advance(-time.Hour)
+	a.shipSealKey(ctx)
+	if k := kept(); k.SignedAt != now() {
+		t.Fatalf("a clock moved back: %+v", k)
+	}
+	srv.Advance(time.Hour)
+
+	// Refused by the server, or a server without the call: not given again within 20 hours
+	for _, code := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusRequestEntityTooLarge} {
+		srv.Advance(20 * time.Hour)
+		posts.refuse, posts.code = true, code
+		n := posts.count()
+		a.shipSealKey(ctx)
+		srv.Advance(11 * time.Minute)
+		a.shipSealKey(ctx)
+		if posts.count() != n+1 || !strings.Contains(logs.String(), "a sealing key the server won't take") {
+			t.Fatalf("refused (%d): %d posts after %d, %s", code, posts.count(), n, logs.String())
+		}
+	}
+	posts.refuse, posts.code = false, 0
+	n := posts.count()
 
 	// The server not reached: tried again in a minute
 	srv.Advance(20 * time.Hour)
 	posts.fail = true
 	a.shipSealKey(ctx)
 	a.shipSealKey(ctx)
-	if posts.count() != n+2 {
-		t.Fatalf("the server not reached, tried again at once: %d posts", posts.count())
+	if posts.count() != n+1 {
+		t.Fatalf("the server not reached, tried again at once: %d posts after %d", posts.count(), n)
 	}
 	srv.Advance(time.Minute + time.Second)
 	posts.fail = false
 	a.shipSealKey(ctx)
-	if k := kept(); k.SignedAt != now() || posts.count() != n+3 {
+	if k := kept(); k.SignedAt != now() || posts.count() != n+2 {
 		t.Fatalf("given once the server is reached: %+v, %d posts", k, posts.count())
 	}
 
@@ -293,12 +327,29 @@ func TestSealReceivers(t *testing.T) {
 	check(idOf(b), nil, idOf(b))
 	a.Client.HTTP.Transport = srv.Client.Transport
 
+	// A bad key of b's before its good one in the answer: neither taken
+	badFirst := &answering{next: srv.Client.Transport, end: "/seal-keys", body: func() []byte {
+		bad := good
+		bad.SealKey = forged
+		j, _ := json.Marshal(struct {
+			Keys []agentproto.SignedSealKey `json:"keys"`
+		}{[]agentproto.SignedSealKey{bad, good}})
+		return j
+	}}
+	a.Client.HTTP.Transport = badFirst
+	check(idOf(b), nil, idOf(b))
+	a.Client.HTTP.Transport = srv.Client.Transport
+
+	// None asked: nothing asked of the server
+	if got, missing, err := a.receivers(ctx, nil); err != nil || len(got) != 0 || missing != nil {
+		t.Fatalf("none asked: %v %v %v", got, missing, err)
+	}
 	// Asked for what isn't a list of ids: refused
 	many := make([]string, agentproto.MaxSealKeys+1)
 	for i := range many {
 		many[i] = strings.Repeat("0", 60) + string("0123456789abcdef"[i%16]) + string("0123456789abcdef"[i/16%16]) + "00"
 	}
-	for _, ask := range [][]string{nil, {"not an id"}, {strings.ToUpper(b.Identity.Computer)}, many} {
+	for _, ask := range [][]string{{"not an id"}, {strings.ToUpper(b.Identity.Computer)}, many} {
 		srv.Advance(time.Second)
 		if _, _, err := a.receivers(ctx, ask); client.Status(err) != http.StatusBadRequest {
 			t.Errorf("asked %.60v: %v", ask, err)
@@ -307,6 +358,19 @@ func TestSealReceivers(t *testing.T) {
 	if _, _, err := a.receivers(ctx, many[:agentproto.MaxSealKeys]); err != nil {
 		t.Errorf("the most at once: %v", err)
 	}
+
+	// Signed longer ago than 7 days (b offline that long): not passed on; a, signed again, is
+	at, _ := agentproto.ParseWireGuardTime(good.SignedAt)
+	srv.Advance(at.Add(agentproto.SealKeyMaxAge - 2*time.Second).Sub(srv.Now()))
+	check(idOf(b), []*Agent{b}, nil) // a second later: 7 days less a second
+	srv.Advance(2 * time.Second)
+	a.Client.HTTP.Transport = srv.Client.Transport
+	if ks := srv.SealKeys(acme.id, idOf(a, b)...); len(ks) != 0 {
+		t.Fatalf("keys older than 7 days passed on: %d", len(ks))
+	}
+	a.sealGiven = nil
+	a.shipSealKey(ctx)
+	check(idOf(a, b), []*Agent{a}, idOf(b))
 }
 
 // answering answers the requests to a path's end with its body, as a hacked server would.
