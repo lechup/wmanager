@@ -1,7 +1,8 @@
 # The image every release is built in (tools/build-release.sh): CI's build and the maintainer's give the same bytes
 # only with the same Go and C toolchain. Pinned by its digest; a new Go version replaces the line, in a pull request.
 golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
-# The Debian snapshot (snapshot.debian.org) libfido2-dev and its dependencies are installed from, in the image's own
-# suite: a time after the image above was built (its apt-get), moved with it, by hand (docs/releases.md). This image
-# was built 2026-12-19 04:15 UTC; the snapshot is the last before 2026-12-20 00:00 UTC.
+# The Debian snapshot (snapshot.debian.org) libfido2-dev, g++-mingw-w64-x86-64-win32 and their dependencies are
+# installed from, in the image's own suite: a time after the image above was built (its apt-get), moved with it, by
+# hand (docs/releases.md). This image was built 2026-12-19 04:15 UTC; the snapshot is the last before 2026-12-20
+# 00:00 UTC.
 debian-snapshot=20261220T000000Z

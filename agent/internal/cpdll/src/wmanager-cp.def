@@ -1,0 +1,4 @@
+LIBRARY wmanager-cp
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

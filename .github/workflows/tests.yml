@@ -155,6 +155,16 @@ jobs:
       - name: Windows build
         run: GOOS=windows GOARCH=amd64 go build ./...
 
+      # The second factor's Credential Provider (v1.5, part 45b): wmanager-cp.dll built with mingw-w64 (warnings are
+      # errors), the agent with it embedded vetted and built; the release's own build, twice, is checked below
+      - name: The second factor's provider
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-win32
+          sh agent/internal/cpdll/src/build.sh
+          go test -tags cpdll ./agent/internal/cpdll
+          GOOS=windows go vet -tags cpdll ./agent/...
+          GOOS=windows GOARCH=amd64 go build -tags cpdll -o /dev/null ./agent/cmd/wmanager-agent
+
       - name: Known vulnerabilities
         run: |
           govulncheck ./...
@@ -192,12 +202,13 @@ jobs:
 
       # wmanager-sign's Windows WebAuthn: the structures' layout and that webauthn.dll is there (nothing is signed:
       # that needs a person at Windows Hello's dialog). The agent's folder, its key (WMANAGER_TEST_MACHINE: a machine
-      # key of the real name, made and deleted), its log, and its messages in Windows' language.
+      # key of the real name, made and deleted), its log, its messages in Windows' language, and the second factor's
+      # pipe (an administrator's test, the pipe's owner BA) with the accounts read as Windows reads them.
       - name: Tests
         env:
           WMANAGER_TEST_MACHINE: "1"
         run: |
-          go test ./internal/tpmkey/... ./sign/internal/fido/... ./agent/internal/console/...
+          go test ./internal/tpmkey/... ./sign/internal/fido/... ./agent/internal/console/... ./agent/internal/secondfactor/...
           go test -v ./agent/internal/winagent/...
 
   wizard-linux:

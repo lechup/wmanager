@@ -10,15 +10,17 @@
 #                              uses the server's files), plus VERSION; the folder inside is wmanager/
 #   wmanager-server-<tag>.zip  the self-hosting kit's: the same with server/ (examples/selfhosted builds the server's
 #                              image from it)
-#   wmanager-agent.exe         v1's agent, unsigned: tools/sign-release.sh signs it (Authenticode)
+#   wmanager-agent.exe         v1's agent, unsigned: tools/sign-release.sh signs it (Authenticode); it holds
+#                              wmanager-cp.dll, the second factor's Credential Provider (v1.5, part 45b), built
+#                              first with mingw-w64 (agent/internal/cpdll/src/build.sh), the agent with the tag cpdll
 #   wmanager-sign.exe          wmanager-sign for Windows (Windows' WebAuthn), unsigned
 #   wmanager-sign-linux-amd64  wmanager-sign for Linux (libfido2)
 #                              (both know their version, the tag: -X .../sign/internal/app.Version; `update` refuses
 #                              a release older than the newest installed)
 #   unsigned.sha256            the SHA-256 of them all, as sha256sum writes it
 # The programs are built in the image tools/release-image names (Go, and for wmanager-sign on Linux its C toolchain),
-# pinned by its digest, with libfido2's packages from the Debian snapshot it names: without them the maintainer's
-# build couldn't match CI's.
+# pinned by its digest, with libfido2's and mingw-w64's packages from the Debian snapshot it names: without them the
+# maintainer's build couldn't match CI's.
 # Needs git, zip, sha256sum and docker.
 set -euo pipefail
 
@@ -74,12 +76,17 @@ docker run --rm -v "$work/wmanager:/src:ro" -v "$work/bin:/out" -w /src -e HOME=
     printf "%s\n" "$deb/debian/$WM_SNAPSHOT $VERSION_CODENAME main" "$deb/debian/$WM_SNAPSHOT $VERSION_CODENAME-updates main" \
         "$deb/debian-security/$WM_SNAPSHOT $VERSION_CODENAME-security main" > /etc/apt/sources.list
     apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update -qq >/dev/null   # an index not fetched: an error
-    apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends libfido2-dev >/dev/null
-    echo "Building with $(go version), libfido2 $(dpkg-query -W -f "\${Version}" libfido2-dev)" \
-        "(Debian $VERSION_CODENAME at $WM_SNAPSHOT)."
+    apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends libfido2-dev g++-mingw-w64-x86-64-win32 >/dev/null
+    echo "Building with $(go version), libfido2 $(dpkg-query -W -f "\${Version}" libfido2-dev)," \
+        "mingw-w64 $(dpkg-query -W -f "\${Version}" g++-mingw-w64-x86-64-win32) (Debian $VERSION_CODENAME at $WM_SNAPSHOT)."
+    # The agent holds the provider of the second factor (v1.5, part 45b): the DLL built first, into a copy of the files
+    # (the tag files are read-only here), then embedded (-tags cpdll); its SHA-256 printed
+    cp -a /src /tmp/build && cd /tmp/build
+    sh agent/internal/cpdll/src/build.sh
+    echo "wmanager-cp.dll: $(sha256sum agent/internal/cpdll/wmanager-cp.dll | cut -c1-64)"
     flags=(-trimpath -buildvcs=false -ldflags "-s -w -buildid=")
     sign=(-trimpath -buildvcs=false -ldflags "-s -w -buildid= -X github.com/lechup/wmanager/sign/internal/app.Version=$WM_TAG")
-    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build "${flags[@]}" -o /out/wmanager-agent.exe ./agent/cmd/wmanager-agent
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build -tags cpdll "${flags[@]}" -o /out/wmanager-agent.exe ./agent/cmd/wmanager-agent
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build "${sign[@]}" -o /out/wmanager-sign.exe ./sign/cmd/wmanager-sign
     CGO_ENABLED=1 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -tags fido2 "${sign[@]}" -o /out/wmanager-sign-linux-amd64 ./sign/cmd/wmanager-sign
     chown -R '"$(id -u):$(id -g)"' /out'

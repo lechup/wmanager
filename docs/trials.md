@@ -2081,3 +2081,44 @@ run as `SYSTEM` by a task, and as the elevated administrator over SSH:
 
 **Not tried:** `wmanager-agent seal` and `open` from a group's script of a signed state, between two computers:
 left to the stage-8 test before 2.0 (the agent's tests run them with a server and states).
+
+## Trial 73: the provider and the agent's pipe, at the sign-in (v1.5, 45b-1)
+
+On the test machine `pro` (Windows 11 Pro, Polish), 2027-01-02: `wmanager-cp.dll` built from
+`agent/internal/cpdll/src` (mingw-w64 13, as a developer's build; the release's is Debian's) and registered by hand,
+its words in Polish in `HKLM\SOFTWARE\wmanager\SecondFactor`; the pipe served by `ServeSecondFactor` and
+`secondfactor.Checker` as SYSTEM (`TestSecondFactorLive` of `agent/internal/winagent`, a task), `emp1` covered with a
+TOTP secret in a folder of SYSTEM's and the administrators', `tester` not covered. The keys and clicks typed through
+QEMU, the codes made on the host.
+
+- **The build:** the same bytes from two folders; with `-Werror` no warning; the DLL imports only Windows' own DLLs;
+  ASLR, high-entropy addresses and NX on.
+- **Locking and unlocking `emp1`:** the tile with "Hasło" and "Kod" (the registry's word); a wrong code refused with
+  the agent's message "Kod jest nieprawidłowy." (`wrong-code`), no code "Wpisz kod z aplikacji uwierzytelniającej."
+  (`no-code`); the right code unlocked, asked by `S-1-5-18` (LogonUI) in the scenario `logon`, the account read from
+  the serialization; the same code at the next lock refused, "Ten kod został już użyty: poczekaj na następny."
+  (`used-before`).
+- **`tester`, not covered,** refused at the sign-in screen before Windows checked its password (a wrong one typed):
+  "To konto nie może się logować na tym komputerze." (`not-covered`).
+- **The agent not serving:** a right code refused, "Agent wmanagera nie odpowiada: nie można sprawdzić logowania."
+- **A program of `emp1`'s own** (a task in its session, .NET's pipe client at the identification level): the asker read
+  as `emp1` from its token; its own account with no code and a wrong one refused, `tester` passed unchecked; making an
+  instance of the pipe while the agent served refused ("access denied").
+- **Found and fixed: the name taken.** With the agent not serving, `emp1`'s program made the pipe itself and
+  answered "ok": the provider took no answer from it (its owner not SYSTEM) and refused the sign-in, as it should; but
+  the agent, starting then, couldn't make the pipe, so no one would sign in while that program ran. The agent now ends
+  the program holding the name, unless it is SYSTEM's, and takes the name: tried, it ended `emp1`'s process and served,
+  and `emp1` unlocked with the right code.
+- **Found and fixed: the code in clear.** The code field was a text field, the code shown as typed; now a password's
+  (`CPFT_PASSWORD_TEXT`), shown as dots.
+- **Fields and keys:** Tab from the password goes to its submit arrow, not to the code, so the trial clicked the code
+  field; Enter in the code field submits.
+
+**What it decides:** the provider of 45b-1 and the agent's pipe work at the sign-in and in a program's prompt, fail
+closed, and keep another program from answering or holding the name.
+
+**Not tried:** UAC's prompt (trial 58's provider showed `consent.exe` as SYSTEM), Remote Desktop, the "Other user"
+tile with a UPN, a computer of a domain, the automatic sign-in (trial 58: refused, tried again every 30 seconds): the
+provider registered by the agent itself and its words written by it (45b-4), the tries' limits (45b-2), the session
+guard (45b-3).
+

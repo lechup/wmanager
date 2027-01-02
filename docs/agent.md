@@ -2051,6 +2051,68 @@ flowchart TD
   A -- "429, 404, no answer" --> L["the round ends: at the next one again"]
 ```
 
+## The second factor at the sign-in
+
+v1.5, requirement 45 ([v1.5](v1.5.md#requirement-45-a-second-factor-at-windows-sign-in-without-the-internet)), built
+in parts from 45b. Nothing turns it on before 45c: the state's `second_factor` member is 45c's, so no computer
+registers the provider or serves its pipe yet. What 45b-1 built:
+
+- **The provider,** `wmanager-cp.dll` (`agent/internal/cpdll/src`, grown from trial 58's), wraps Windows' password
+  provider, adds a code field hidden as a password is to each of its tiles, and asks the agent, for the account the
+  password provider's serialization names (not the tile's), before it hands that serialization on. Its filter keeps
+  no other provider, in every scenario. It holds no secret, decides nothing and logs nothing. A password's change in
+  a session (`CPUS_CHANGE_PASSWORD`) isn't asked (the session was signed in with the factor). Its words (the field's
+  label, "the agent isn't answering", "the account can't be read", "can't be checked") come from
+  `HKLM\SOFTWARE\wmanager\SecondFactor` (`CodeLabel`, `NoAgent`, `NoAccount`, `BadRequest`), which the agent writes
+  in the computer's language when it registers the provider (45b-4), English without them; each refusal's message is
+  the agent's.
+- **Embedded in the agent** (decided 2027-01-02): built with mingw-w64 (`agent/internal/cpdll/src/build.sh`; in a
+  release, the Debian snapshot's `g++-mingw-w64-x86-64-win32`, [Releases](releases.md)), the agent built with the
+  tag `cpdll` holding it (`cpdll.DLL`), so one signed program carries both and the agent checks the DLL on disk
+  against its own copy (45b-4). A build without the tag (a developer's) holds none, and turns the second factor on
+  nowhere.
+- **The pipe,** `\\.\pipe\wmanager-2fa` (`winagent.ServeSecondFactor`): SYSTEM's (`O:SYD:P(A;;GA;;;SY)(A;;0x12019b;;;AU)`:
+  the signed-in accounts read and write it, as Windows' credential prompt runs the provider as the account, but make
+  no instance of it), its first instance the agent's (`FILE_FLAG_FIRST_PIPE_INSTANCE`), no client from the network,
+  an instance there all the time it serves (the next made before one is served), 16 asks at once, 10 seconds each.
+  The provider opens it for identification only and takes no answer from a pipe whose owner isn't SYSTEM: no agent,
+  no sign-in. A program of a signed-in account holding the name while the agent doesn't serve it would leave no one
+  signing in (trial 73): the agent ends it, unless it is SYSTEM's, and takes the name.
+- **Who asks** is read from the pipe's other side's token, after its line: SYSTEM (LogonUI, UAC's `consent.exe`) or
+  the account a program's prompt runs as.
+- **The request,** one line of UTF-8, at most 2048 bytes: `1`, the scenario (`logon`, `unlock`, `change-password`,
+  `credui`, `plap`), the user and the domain as the serialization names them, and the code, tab-separated, no control
+  character (`secondfactor.ParseRequest`). No password. The answer: `ok`, or `no`, why
+  (`bad-request`, `not-covered`, `other-account`, `no-code`, `wrong-code`, `used-before`, `failed`) and the person's
+  message in the computer's language (the console's words `2fa.*`).
+- **The account** is read as Windows reads the name here (`secondfactor.LocalName`, `winagent.ResolveAccount`): `.\name`,
+  the computer's own name before the backslash, or a bare name; off a domain, any host's name and a UPN's part before
+  the @ too (trial 64: Windows takes `OTHERHOST\emp1` as the local `emp1`); on a computer of a domain, a bare name,
+  another host's and a UPN are the domain's; a Microsoft account's or Entra ID's never this computer's. Then the
+  local user's SID.
+- **The decision** (`secondfactor.Checker`): an account not found or not covered is refused where SYSTEM asks (the
+  sign-in screen, UAC's prompt) and passed unchecked in a program's prompt; a covered account named in another
+  account's program is refused (`other-account`, counted nowhere); else its code: TOTP (RFC 6238, SHA-1, six digits,
+  30 seconds, a step each way), spaces and dashes left out, each step taken once, the account's last step kept in
+  `second-factor-steps.json` in the agent's folder, written before the `ok`. A factor or a record that can't be read
+  refuses (`failed`). Each ask is logged: who asked, the scenario, the account's SID, why; never a code. The tries'
+  limits, the clock's floor, the session guard and the DLL's guard come in 45b-2 to 45b-4.
+
+```mermaid
+sequenceDiagram
+    participant P as Person at the console
+    participant L as LogonUI with wmanager-cp.dll
+    participant A as wmanager-agent (SYSTEM)
+    P->>L: the password, then the code
+    L->>L: the password provider's serialization: its user and domain
+    L->>A: the pipe (identification only): 1, logon, emp1, OFFICE-01, the code
+    A->>A: who asks (SYSTEM), the account (emp1's SID), covered, the code of now, its step not taken
+    A->>A: the step kept on disk
+    A-->>L: ok (or no, why, the message)
+    L->>L: the pipe's owner is SYSTEM
+    L-->>P: the serialization handed on, or the message
+```
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the

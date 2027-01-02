@@ -11,7 +11,7 @@ would take. And a company's computers take a version only when one of its admini
 | --- | --- |
 | `wmanager-<tag>.zip` | the payload: the repository at the tag but `tests/`, `.github/`, `server/`; plus `VERSION` |
 | `wmanager-server-<tag>.zip` | the self-hosting kit's: the same with `server/`, which the kit builds the server from |
-| `wmanager-agent.exe` | v1's agent, signed with Authenticode |
+| `wmanager-agent.exe` | v1's agent, signed with Authenticode; it holds `wmanager-cp.dll`, the second factor's Credential Provider (v1.5, embedded: decided 2027-01-02) |
 | `wmanager-sign.exe` | `wmanager-sign` for Windows (Windows' WebAuthn), signed with Authenticode |
 | `wmanager-sign-linux-amd64` | `wmanager-sign` for Linux (libfido2) |
 | `release-certificate.cer` | the release certificate (DER), which a company's state names by its SHA-256 |
@@ -28,7 +28,9 @@ ZIP and the Linux program too, which Authenticode can't.
 
 `tools/build-release.sh <tag> <folder>` builds the files, unsigned, from the tag's own files (`git archive`). The
 programs are built in the image `tools/release-image` names, pinned by its digest (Go, and for `wmanager-sign` on
-Linux its C toolchain), with libfido2-dev and the packages apt pulls in with it installed from the Debian snapshot
+Linux its C toolchain), with libfido2-dev, mingw-w64's `g++-mingw-w64-x86-64-win32` (the second factor's provider,
+`agent/internal/cpdll/src/build.sh`, built first and embedded in the agent, built with the tag `cpdll`; its SHA-256
+printed) and the packages apt pulls in with them installed from the Debian snapshot
 the same file names (`debian-snapshot=`, snapshot.debian.org, in the image's own suite: bookworm for
 `golang:…-bookworm`), not from the live mirrors, which can move between CI's build and the maintainer's; no paths,
 build id or VCS stamp; `wmanager-sign` gets the tag as its version
