@@ -476,3 +476,69 @@ func TestActivityGroups(t *testing.T) {
 		t.Fatalf("a person's save: %d", code)
 	}
 }
+
+// The employee's own page shows the company's notice as its newest state has it (v1.5, part 44e-4): off or none, a
+// line; on, the days and the notice, the viewer's language first and the others folded, escaped; an administrator's
+// view of the person shows none.
+func TestOwnNotice(t *testing.T) {
+	x := newActivityEnv(t)
+	jan := x.e.person(x.owner, "jan@example.com", "", "")
+	var janID string
+	if err := x.e.panel.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(context.Background(), `INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'Jan Kowalski', 'jan@example.com', now())
+		                                              RETURNING replace(id::text, '-', '')`, x.acme).Scan(&janID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(context.Background(), `INSERT INTO employee_accounts (employee_id, company_id, account_id, bound_at)
+		                                         SELECT $1::uuid, $2, a.id, now() FROM accounts a WHERE a.email = 'jan@example.com'`, janID, x.acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := "/c/" + x.acme + "/statistics/me"
+	off := "The company doesn&#39;t gather statistics of use now."
+	if code, body := jan.get(page); code != http.StatusOK || !strings.Contains(body, `<section id="notice">`) || !strings.Contains(body, off) {
+		t.Fatalf("no state: %d %.4000s", code, body)
+	}
+	d := x.next().Draft
+	d.Activity = &verify.Activity{On: true, Start: x.day(14), Notice: []verify.ActivityNotice{
+		{Lang: "en", Title: "Work statistics", Text: "The computers count.\nAsk <b>HR</b>."},
+		{Lang: "pl", Title: "Statystyki pracy", Text: "Komputery liczą."},
+		{Lang: "de", Title: "Arbeitsstatistik", Text: "Die Computer zählen."}}}
+	x.sign(d, x.day(0), "")
+	code, body := jan.get(page)
+	for _, want := range []string{"Announced on " + x.day(0) + ". Gathered from " + x.day(14) + ",",
+		`<h3 lang="en">Work statistics</h3>`, "The computers count.\nAsk &lt;b&gt;HR&lt;/b&gt;.",
+		"The notice in the company&#39;s other languages:", `<details lang="pl"><summary>Polski: Statystyki pracy</summary>`,
+		`<details lang="de"><summary>Deutsch: Arbeitsstatistik</summary>`} {
+		if code != http.StatusOK || !strings.Contains(body, want) {
+			t.Fatalf("on: %d, no %q in %.6000s", code, want, body)
+		}
+	}
+	if strings.Contains(body, off) || strings.Contains(body, "<b>HR") {
+		t.Fatal("on: the off line, or the text unescaped")
+	}
+	// In Polish: the Polish notice first, the English folded
+	if _, body := jan.get(page + "?lang=pl"); !strings.Contains(body, "Ogłoszone "+x.day(0)+".") || !strings.Contains(body, `<h3 lang="pl">Statystyki pracy</h3>`) ||
+		!strings.Contains(body, `<details lang="en"><summary>English: Work statistics</summary>`) || strings.Contains(body, `<h3 lang="en">`) {
+		t.Fatalf("in Polish: %.6000s", body)
+	}
+	jan.get(page + "?lang=en")
+	// An administrator's view of the person: no notice
+	if code, body := x.owner.get("/c/" + x.acme + "/statistics/" + janID); code != http.StatusOK || strings.Contains(body, `id="notice"`) {
+		t.Fatalf("the administrator's view: %d", code)
+	}
+	// One language: nothing folded
+	d.Activity.Notice = d.Activity.Notice[:1]
+	x.sign(d, x.day(0), "")
+	if _, body := jan.get(page); !strings.Contains(body, `<h3 lang="en">Work statistics</h3>`) || strings.Contains(body, "other languages") ||
+		strings.Contains(body, "<details") {
+		t.Fatalf("one language: %.6000s", body)
+	}
+	// Off, the notice kept in the state: the line, no notice
+	d.Activity.On = false
+	x.sign(d, "", "")
+	if _, body := jan.get(page); !strings.Contains(body, off) || strings.Contains(body, "Work statistics") || strings.Contains(body, "Announced on") {
+		t.Fatalf("off: %.6000s", body)
+	}
+}

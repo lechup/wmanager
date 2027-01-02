@@ -12,6 +12,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/records"
+	"github.com/lechup/wmanager/server/internal/statements"
 )
 
 // The employee's own statistics (v1.5, part 44d; docs/server.md, "Statistics of the computers' use"; decided
@@ -213,6 +214,15 @@ func (s *Server) ownStatisticsPage(w http.ResponseWriter, r *http.Request, ses a
 	}
 	p.Name, p.EmployeeID, p.Days, p.Totals = v.Name, v.EmployeeID, v.Days, v.Totals
 	p.Hours = hourBars(p.Totals.HoursMs)
+	// The company's notice, as its computers have it (v1.5, part 44e-4): a state this server can't read shows none
+	if a, err := statements.NewestActivity(r.Context(), s.Store, p.Company.ID); errors.Is(err, statements.ErrUnreadable) {
+		s.Log.Warn("the statistics' notice not shown: the newest state unreadable here", "company", p.Company.ID, "error", err)
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	} else {
+		p.Notice = ownNotice(a, s.language(w, r))
+	}
 	s.render(w, r, http.StatusOK, "statistics_person", &ses, Page{Data: p})
 }
 
