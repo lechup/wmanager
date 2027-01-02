@@ -877,6 +877,29 @@ func (s *Server) GiveWireGuardKeys(id string, key *ecdsa.PrivateKey, at time.Tim
 	return inventory.TakeWireGuardKeys(ctx, s.Store, c, given, s.Now())
 }
 
+// SealKeys are the sealing keys the server passes on of the company's computers of those ids, as their agents gave
+// them (v1.5, part 45a-3), as a computer of the company gets them.
+func (s *Server) SealKeys(company string, ids ...string) []agentproto.SignedSealKey {
+	s.t.Helper()
+	keys, err := computers.SealKeys(context.Background(), s.Store, company, ids, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return keys
+}
+
+// SetSealKey puts a computer's sealing key in the server's database as it is, unchecked: a hacked server's.
+func (s *Server) SetSealKey(computer string, k agentproto.SealKey) {
+	s.t.Helper()
+	if _, err := s.superuser().Exec(context.Background(), `
+		INSERT INTO seal_keys (computer_id, company_id, public_key, signed_at, signature)
+		SELECT id, company_id, $2, $3, $4 FROM computers WHERE id = $1
+		ON CONFLICT (computer_id) DO UPDATE SET public_key = excluded.public_key, signed_at = excluded.signed_at,
+		    signature = excluded.signature`, computer, k.Key, k.SignedAt, k.Signature); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // GiveBitLockerKeys keeps a computer's recovery passwords as its agent gives them (v1.2, requirement 27), with the
 // drives whose keys it couldn't read, and answers the ids the server then holds of it.
 func (s *Server) GiveBitLockerKeys(id string, keys []agentproto.BitLockerKey, unread ...string) ([]string, error) {

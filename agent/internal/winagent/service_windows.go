@@ -2,6 +2,7 @@ package winagent
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -391,6 +392,19 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	// (v1.5, part 44e-3)
 	a.Legal, a.SignIns = LegalNotice{}, EmployeeSignIns
 	a.OnGathering = func() { CueSources(); CueSessions() }
+	// The computer's sealing key in its TPM, its public part given the server signed (v1.5, part 45a-3)
+	a.SealKey = func() ([]byte, bool, string, error) {
+		k, made, replaced, err := SealKey()
+		if errors.Is(err, ErrSealKeyMadeWrong) { // not made again each 10 minutes
+			err = fmt.Errorf("%w: %v", agent.ErrSealKeyLasting, err)
+		}
+		if err != nil {
+			return nil, false, "", err
+		}
+		defer k.Close()
+		der, err := x509.MarshalPKIXPublicKey(k.Public())
+		return der, made, replaced, err
+	}
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
 	if a.SelfHash, err = SelfHash(); err != nil {

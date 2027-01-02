@@ -404,7 +404,7 @@ v1.5, part 45a (part A of [Identity](identity.md#the-order-a-pull-request-or-mor
 computer alone, the server passing it on unread. The second factor's TOTP secrets are sealed so to each computer an
 employee's account is on (part 45c), and the domain's secrets of 2.1 after them. Built in steps: the key, the format
 and its checks (45a-2); the key given to the server and passed on (45a-3); the `seal` and `open` commands for scripts
-(45a-4).
+(45a-4), which nothing before them uses.
 
 - **The key:** an RSA-2048 machine key named `wmanager-agent-seal` in the computer's TPM (`internal/tpmkey`,
   `winagent.SealKey`), for decryption alone (OAEP with SHA-256), never exportable, owned by SYSTEM and usable by
@@ -413,8 +413,9 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
   owner, anyone else let use it, an access list entry of another kind, not RSA-2048 with 65537) is deleted, whatever
   its kind, and a new one made; a new key can't open what was sealed to the one before, so the agent gives it again.
   A key that can't be opened or whose properties can't be read is kept and the error given, never deleted for it;
-  a key made is opened again and checked as the next start will check it, and refused if it reads otherwise, so it
-  isn't made again at each start. A computer without a TPM isn't enrolled at all
+  a key made is opened again and checked as the next start will check it, and deleted and refused if it reads
+  otherwise (`ErrSealKeyMadeWrong`): tried again only 20 hours later or at the agent's next start, not made anew each
+  10 minutes. A computer without a TPM isn't enrolled at all
   ([Enrolling](#enrolling)).
 - **Given signed:** the computer's own key signs the sealing key's public key (PKIX DER in standard base64) at a
   time (UTC, to the second), over the SHA-256 of
@@ -427,6 +428,27 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
   computer's id as the state it verified names it, and takes none signed more than 7 days ago or more than 5 minutes
   ahead of its own time, nor any key but RSA-2048 with the exponent 65537 (`seal.CheckKey`): a hacked server can't
   pass off a key of its own, as with [WireGuard keys](#wireguard-keys).
+- **Given to the server and passed on** (45a-3):
+
+  ```
+  POST /api/agent/v1/seal-key    {"key": "<base64>", "signed_at": "2027-01-02T10:00:00Z", "signature": "<base64>"}
+  POST /api/agent/v1/seal-keys   {"computers": ["<id>", ...]}
+                                 → {"keys": [{"computer": "<id>", "computer_key": "<base64>", "key": ..., "signed_at": ..., "signature": ...}]}
+  ```
+
+  The agent opens the key (or makes it) and gives it, signed then, once after it starts and again whenever it gave
+  it 20 hours ago (`agentproto.SealKeyResign`), opened anew each time, so a key made anew meanwhile goes (within 20
+  hours). A key it can't have is logged once (an error: nothing can be sealed to the computer) and tried again every
+  10 minutes; a key made is logged, one made in place of a key not wmanager's as a warning with why. The server
+  checks it as whoever seals will (`seal.CheckKey`, against the computer's key it enrolled with) and keeps the one
+  given last (`seal_keys`, migration 00086), or none (400; the agent doesn't give it again within 20 hours, nor after
+  404, a server without the call, or 413; a server not reached, or another answer, is tried again in a minute). A
+  computer about to seal asks for the keys of the computers the state it verified names, at most 256 at once
+  (`agentproto.MaxSealKeys`): the server answers those of its company that gave one signed within the last 7 days,
+  with each computer's public key; none of a computer marked lost, and none to a computer marked lost. The agent
+  takes only those it asked for whose key checks against the id (`receivers`): one that doesn't, or a computer the
+  answer names twice, is missing, and logged. A computer offline longer than 7 days has no key passed on, and gets
+  its secrets sealed when it is back.
 - **Sealing** (`seal.Seal`): a random AES-256 key seals the secret with AES-GCM (a random 12-byte nonce), the
   ciphertext bound to who sealed it, to whom, for what purpose and job; the AES key is wrapped by the receiver's
   sealing key (RSA-OAEP, SHA-256, no label); the sealing computer signs the whole over the SHA-256 of
@@ -451,7 +473,8 @@ sequenceDiagram
   participant S as wmanager-server
   participant B as The receiver
   B->>B: its sealing key in its TPM, SYSTEM's alone
-  B->>S: the key's public part, signed by its own key (SealKeyDigest)
+  B->>S: the key's public part, signed by its own key (SealKeyDigest), POST seal-key
+  A->>S: the keys of the computers its state names, POST seal-keys
   S->>A: passed on, with B's public key
   A->>A: B's id in its verified state, the signature checked (seal.CheckKey)
   A->>A: AES-256-GCM, its key wrapped by RSA-OAEP, signed by A's key (SealedDigest)

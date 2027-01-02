@@ -238,6 +238,10 @@ type Agent struct {
 	Legal       LegalNotice
 	SignIns     func() ([]time.Time, error)
 	OnGathering func()
+	// SealKey opens the computer's sealing key in its TPM, or makes it (v1.5, part 45a; winagent.SealKey), and gives
+	// its public part (PKIX DER); made says it was made now, replaced why the key of its name before wasn't taken
+	// ("": there was none). nil: none given the server
+	SealKey func() (key []byte, made bool, replaced string, err error)
 	// biosFlash keeps the agent's own update from replacing its program while a BIOS update installs, and an install
 	// from starting once it has; biosInstalling says one runs (the service's stop waits for it)
 	biosFlash      sync.Mutex
@@ -307,6 +311,11 @@ type Agent struct {
 	// yet), at wireguardAt
 	wireguard, wireguardGiven  map[string]string
 	wireguardRead, wireguardAt time.Time
+	// sealGiven is the sealing key given the server signed, at sealAt (nil: none since the agent started); sealTry
+	// when it is tried again after a failure, set at sealFrom (zero: at once), sealErr the failure logged last
+	sealGiven                 []byte
+	sealAt, sealTry, sealFrom time.Time
+	sealErr                   string
 
 	shipAt   time.Time  // when the outbox was last given the server
 	reported time.Time  // the time of the inventory last given the server (its file's)
@@ -706,6 +715,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
 		a.shipActivity(ctx)
+		a.shipSealKey(ctx)
 		a.prepareRelease(ctx)
 		if a.updateSelf(ctx, stopJobs) {
 			return ErrUpdated // the platform starts the new program; no install starts before (the lock kept)

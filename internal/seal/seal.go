@@ -89,7 +89,7 @@ func CheckKey(computer string, computerKey []byte, k agentproto.SealKey, now tim
 	at, ok := agentproto.ParseWireGuardTime(k.SignedAt)
 	switch {
 	case !ok:
-		return Receiver{}, fmt.Errorf("seal: a sealing key's time %q", k.SignedAt)
+		return Receiver{}, fmt.Errorf("seal: a sealing key's time %.40q", k.SignedAt)
 	case at.After(now.Add(agentproto.SealKeyAhead)):
 		return Receiver{}, fmt.Errorf("seal: a sealing key signed ahead, at %s", k.SignedAt)
 	case now.Sub(at) > agentproto.SealKeyMaxAge:
@@ -168,9 +168,9 @@ func Seal(to Receiver, sealerKey []byte, sign func(digest []byte) ([]byte, error
 	case !idRe.MatchString(receiver):
 		return Sealed{}, errors.New("seal: the receiver isn't a computer's id")
 	case !purposeRe.MatchString(purpose):
-		return Sealed{}, fmt.Errorf("seal: a purpose %q", purpose)
+		return Sealed{}, fmt.Errorf("seal: a purpose %.70q", purpose)
 	case !jobRe.MatchString(job):
-		return Sealed{}, fmt.Errorf("seal: a job %q", job)
+		return Sealed{}, fmt.Errorf("seal: a job %.140q", job)
 	case len(secret) > MaxSecret:
 		return Sealed{}, fmt.Errorf("seal: a secret of %d bytes, more than %d", len(secret), MaxSecret)
 	}
