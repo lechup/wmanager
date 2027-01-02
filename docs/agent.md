@@ -2110,7 +2110,8 @@ registers the provider or serves its pipe yet. What 45b-1 built:
   refuses (`failed`). Each ask is logged: who asked, the scenario, the account's SID, why; never a code. Every ask of
   SYSTEM's is logged, at most 20 a minute of another asker's (any program of a signed-in account can ask at will,
   and the log is kept to a size), the first past them telling so; an ask that ends before its line is logged at the
-  debug level only. The tries' limits, the clock's floor, the session guard and the DLL's guard come in 45b-2 to
+  debug level only, and asks not answered (too long a line, an anonymous connection) are warned of at most 20 a minute
+  over both pipes. The tries' limits, the clock's floor, the session guard and the DLL's guard come in 45b-2 to
   45b-4.
 
 ```mermaid

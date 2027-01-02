@@ -99,6 +99,7 @@ func ServeSecondFactor(ctx context.Context, check func(secondfactor.Asker, []byt
 			system = append(system, p.system)
 		}
 	}
+	warned := &warnBound{}
 	var wg sync.WaitGroup
 	for i, h := range instances {
 		wg.Add(1)
@@ -130,7 +131,16 @@ func ServeSecondFactor(ctx context.Context, check func(secondfactor.Asker, []byt
 					// so not a warning each time
 					log.Debug("second factor: an ask ended before its line", "err", err)
 				case err != nil:
-					log.Warn("second factor: an ask not answered", "err", err)
+					// At most secondFactorWarns a minute over both pipes: a program of a signed-in account can
+					// make these at will too (too long a line, an anonymous connection)
+					switch warn, past := warned.take(time.Now()); {
+					case warn:
+						log.Warn("second factor: an ask not answered", "err", err)
+					case past:
+						log.Warn("second factor: more asks not answered this minute, not warned of", "err", err)
+					default:
+						log.Debug("second factor: an ask not answered", "err", err)
+					}
 					time.Sleep(50 * time.Millisecond) // no loop at full speed on an error that stays
 				}
 			}
@@ -140,6 +150,27 @@ func ServeSecondFactor(ctx context.Context, check func(secondfactor.Asker, []byt
 	windows.SetEvent(stop)
 	wg.Wait()
 	return nil
+}
+
+// secondFactorWarns is how many asks not answered are warned of a minute, the first past them telling so.
+const secondFactorWarns = 20
+
+// warnBound counts the warnings of a minute.
+type warnBound struct {
+	mu     sync.Mutex
+	minute int64
+	n      int
+}
+
+// take tells whether one more warning is logged this minute, and whether it is the first past the bound.
+func (w *warnBound) take(now time.Time) (warn, past bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if m := now.Unix() / 60; m != w.minute {
+		w.minute, w.n = m, 0
+	}
+	w.n++
+	return w.n <= secondFactorWarns, w.n == secondFactorWarns+1
 }
 
 // serveSecondFactor reads one request within secondFactorLineTime, finds who asks (SYSTEM alone on the sign-in's pipe)

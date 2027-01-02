@@ -192,6 +192,28 @@ func TestSecondFactorPipe(t *testing.T) {
 	}
 }
 
+// The warnings of asks not answered: secondFactorWarns a minute, the next told, then none until the next minute.
+func TestWarnBound(t *testing.T) {
+	var w warnBound
+	now := time.Unix(1_800_000_000, 0)
+	warns, pasts := 0, 0
+	for range 3 * secondFactorWarns {
+		warn, past := w.take(now)
+		if warn {
+			warns++
+		}
+		if past {
+			pasts++
+		}
+	}
+	if warns != secondFactorWarns || pasts != 1 {
+		t.Errorf("%d warned, %d told past", warns, pasts)
+	}
+	if warn, _ := w.take(now.Add(time.Minute)); !warn {
+		t.Error("the next minute not warned")
+	}
+}
+
 // ResolveAccount: this computer's own user, by its name as Windows reads it; no one else.
 func TestResolveAccount(t *testing.T) {
 	me, err := user.Current()
