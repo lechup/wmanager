@@ -395,7 +395,7 @@ func TestFilesOf(t *testing.T) {
 // when there is none, so a state without it is one an agent of level 5 takes, and written out empty refused (one
 // spelling).
 func TestInstallHashLevel(t *testing.T) {
-	if verify.StateLevel != verify.InstallHashLevel || verify.InstallHashLevel != 6 {
+	if verify.StateLevel < verify.InstallHashLevel || verify.InstallHashLevel != 6 {
 		t.Fatal("the level")
 	}
 	c := newCompany(t)

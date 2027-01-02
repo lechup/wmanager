@@ -2024,3 +2024,32 @@ started keep Windows' own case): the server compares them so.
 **Not tried:** a day of real work's network, a laptop on Wi-Fi, a read while SRUM writes (the shadow copy is the
 database at one moment).
 
+## Trial 71: the notice's window and the sign-in's legal notice (v1.5, 44e-3b)
+
+On the test machine `pro` (Windows 11 Pro, Polish), 2027-01-01 and 02, the Windows tests run as `SYSTEM` by a task,
+the employee's account `emp1` signed in by Windows itself (`AutoAdminLogon`), as on a computer whose sign-in can't
+show the notice.
+
+- **The window** (`wmanager-agent activity-notice`, started by the gathering's side as the service starts it): shown
+  at the first look, in `emp1`'s session and as `emp1`, the notice of 10 languages of 4,000 characters each (40,515
+  characters) whole in its text to scroll, the Polish letters as they are, the caption cut at the window's width
+  with an ellipsis, the OK focused. Alt+F4 doesn't close it. Enter on the OK, and a click on it, gave the OK, told
+  at once: counted, no window again; not counted (`WMANAGER_NOTICE_REFUSE=1`), shown again a minute later; ended by
+  killing its process (which the employee may do, the process being theirs), shown again a minute later.
+- **Found and fixed:** Tab and Enter did nothing once in the text: a multi-line edit control keeps them, the window
+  being no dialog. The window takes them itself: Tab the text and the OK in turn, Enter the OK.
+- **The sign-in's legal notice:** the agent's of 10 languages (40,517 characters) shown whole at the sign-in, to
+  scroll by the wheel to its end, the caption on three lines.
+- **Winlogon's older place** (`Winlogon\LegalNoticeCaption` and `LegalNoticeText`): its notice is shown while the
+  policy's place is empty, and hidden once the policy's holds one. The agent's would hide a company's notice kept
+  there, so such a one holds the sign-in as an automatic sign-in does (`LegalNotice.Held`: true with it, false
+  without it and with no automatic sign-in), and the window shows the agent's.
+- **A `REG_MULTI_SZ` text:** shown by Windows (its first line). The agent reads it as not text, another's: left as
+  it is, the window showing the agent's.
+
+**What it decides:** nothing new: the window's way holds, and a notice in Winlogon's older place counts as the
+company's own.
+
+**Not tried:** the window in a Remote Desktop session, with two employees signed in at once, at a high DPI; Windows
+signing in by itself after an update's restart (ARSO: does the legal notice hold it, is its sign-in counted?); the
+whole in the service with a signed state, left to the stage-8 test before 2.0.

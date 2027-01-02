@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +29,9 @@ import (
 // token, its samples summed per person and day (agent/internal/activity) and kept in a folder of the agent's own; and
 // the sources besides (sources_windows.go). The service runs it while the agent runs (part 44e-3), Gathering telling
 // it whether gathering is on (its helpers started only then; its sources' periods closed and Windows' settings set
-// back once it isn't), CueSources when gathering turns on or off; cancelling Run stops neither.
+// back once it isn't), CueSources when gathering turns on or off; cancelling Run stops neither. Where the sign-in
+// can't show the statistics' notice, Notice gives it to show in the employees' sessions (part 44e-3b), in a window
+// of its own (wmanager-agent activity-notice) until an employee presses its OK (NoticeOK).
 type Activity struct {
 	Dir    string // where the days are kept: a folder under ProgramData, SYSTEM's and the administrators' only
 	Helper string // the program the helper runs: the agent's own, in its folder under Program Files
@@ -36,6 +39,10 @@ type Activity struct {
 	// Gathering tells whether gathering is on at a time, as the state says (part 44e); nil: off
 	Gathering    func(time.Time) bool
 	SourcesEvery time.Duration // how often the sources are read; 0: SourcesEvery
+	// Notice is the statistics' notice to show in the employees' sessions, with its announced day (ok false: none);
+	// NoticeOK is told an employee pressed the OK of a notice it gave, false when it isn't counted (shown again)
+	Notice   func() (announced, caption, text string, ok bool)
+	NoticeOK func(announced, caption, text string) bool
 
 	g     *activity.Gatherer
 	ss    *activity.Sessions
@@ -56,8 +63,35 @@ type Activity struct {
 	helpersOn   bool // the helpers started: gathering on at the last look
 	mu          sync.Mutex
 	procs       map[uint64]helperProc // the helpers running, by their start's Gen
+	notices     map[noticeKey]noticeShown
+	noticeEnded map[noticeKey]time.Time // when each session's notice window last ended, by its OK or not
 	wg          sync.WaitGroup
 }
+
+// noticeKey is a session by its sign-in: the notice shown in it one window at a time.
+type noticeKey struct {
+	id    uint32
+	logon int64
+}
+
+// noticeShown is a notice's window shown in a session: its process, its pipes' ends the service reads and writes (the
+// notice given on its input), and the notice it shows.
+type noticeShown struct {
+	proc                     windows.Handle
+	out, in                  *os.File
+	announced, caption, text string
+}
+
+// stop ends the window and closes its pipes (cancelling a read or a write the window's account would hold on).
+func (n noticeShown) stop() {
+	windows.TerminateProcess(n.proc, 0)
+	n.out.Close()
+	n.in.Close()
+}
+
+// NoticeAgain is how long after a notice's window ended otherwise than by a counted OK (ended by the employee, or
+// failing to start) it is shown again in the session.
+const NoticeAgain = time.Minute
 
 // helperProc is a helper running: its process, and its pipe's end the service reads.
 type helperProc struct {
@@ -113,6 +147,7 @@ func (a *Activity) Run(ctx context.Context) error {
 	a.ss = activity.NewSessions(a.g)
 	a.kick = make(chan struct{}, 1)
 	a.procs = map[uint64]helperProc{}
+	a.notices, a.noticeEnded = map[noticeKey]noticeShown{}, map[noticeKey]time.Time{}
 	a.daily()
 	dates, err := a.store.Dates()
 	if err != nil {
@@ -210,12 +245,26 @@ func (a *Activity) look() {
 			a.ss = activity.NewSessions(a.g)
 		}
 	}
-	if !on {
+	var announced, caption, text string
+	show := false
+	if a.Notice != nil {
+		announced, caption, text, show = a.Notice()
+	}
+	a.endNotices(func(n noticeShown) bool {
+		return !show || n.announced != announced || n.caption != caption || n.text != text
+	})
+	if !on && !show {
 		return
 	}
 	list, err := readSessions()
 	if err != nil {
 		a.Log.Warn("the activity: the sessions not read", "err", err)
+		return
+	}
+	if show {
+		a.showNotice(now, list, announced, caption, text)
+	}
+	if !on {
 		return
 	}
 	starts := a.ss.Look(now, list)
@@ -250,8 +299,8 @@ func (a *Activity) kickAfter(wait time.Duration) {
 	}
 }
 
-// endAll ends the helpers (the service stops; each would end at its next line anyway, its pipe closed) and waits for
-// their ends to be read.
+// endAll ends the helpers (the service stops; each would end at its next line anyway, its pipe closed) and the
+// notice's windows, and waits for their ends to be read.
 func (a *Activity) endAll() {
 	a.mu.Lock()
 	for _, p := range a.procs {
@@ -259,27 +308,148 @@ func (a *Activity) endAll() {
 		p.out.Close()
 	}
 	a.mu.Unlock()
+	a.endNotices(func(noticeShown) bool { return true })
 	a.wg.Wait()
 }
 
-// start starts a helper in a session with its token, on its desktop, its standard output a pipe that only it gets.
+// endNotices ends the notice's windows which end says to (the notice shown no more, or another one to show).
+func (a *Activity) endNotices(end func(noticeShown) bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, n := range a.notices {
+		if end(n) {
+			n.stop()
+		}
+	}
+}
+
+// showNotice shows the notice in each employee's session connected without its window: one ended otherwise than
+// by a counted OK shown again after NoticeAgain.
+func (a *Activity) showNotice(now time.Time, list []activity.Session, announced, caption, text string) {
+	input, err := json.Marshal(noticeInput{Caption: caption, Text: text})
+	if err != nil {
+		a.Log.Warn("the statistics' notice: not given to its window", "err", err)
+		return
+	}
+	a.mu.Lock()
+	here := map[noticeKey]bool{}
+	for _, s := range list {
+		here[noticeKey{s.ID, s.Logon}] = true
+	}
+	for k := range a.noticeEnded {
+		if !here[k] {
+			delete(a.noticeEnded, k) // a session gone
+		}
+	}
+	a.mu.Unlock()
+	for _, s := range list {
+		k := noticeKey{s.ID, s.Logon}
+		a.mu.Lock()
+		_, shown := a.notices[k]
+		ended, was := a.noticeEnded[k]
+		a.mu.Unlock()
+		if !s.Active || shown || was && now.Sub(ended) < NoticeAgain {
+			continue
+		}
+		proc, out, in, pid, err := a.spawn(s.ID, "activity-notice", true)
+		a.mu.Lock()
+		if err != nil {
+			a.noticeEnded[k] = now
+			a.mu.Unlock()
+			a.Log.Warn("the statistics' notice: its window didn't start", "session", s.ID, "err", err, "again in",
+				NoticeAgain.String())
+			a.kickAfter(NoticeAgain)
+			continue
+		}
+		n := noticeShown{proc, out, in, announced, caption, text}
+		a.notices[k] = n
+		a.mu.Unlock()
+		a.Log.Info("the statistics' notice shown in its window", "session", s.ID, "pid", pid, "announced", announced)
+		a.wg.Add(2)
+		go func() { // more than a pipe's buffer: given while the window reads it (stop cancels it)
+			defer a.wg.Done()
+			in.Write(input)
+			in.Close()
+		}()
+		go a.readNotice(k, n)
+	}
+}
+
+// readNotice waits for a notice's window to end, and tells its OK; one ended otherwise is shown again.
+func (a *Activity) readNotice(k noticeKey, n noticeShown) {
+	defer a.wg.Done()
+	line, _ := io.ReadAll(io.LimitReader(n.out, 8))
+	n.out.Close()
+	counted := false
+	if s := strings.TrimRight(string(line), "\r\n"); s == "ok" && a.NoticeOK != nil {
+		counted = a.NoticeOK(n.announced, n.caption, n.text)
+	}
+	var code uint32
+	windows.WaitForSingleObject(n.proc, 10_000)
+	if err := windows.GetExitCodeProcess(n.proc, &code); err != nil {
+		code = 1
+	}
+	// The notice it showed still the one to show: shown again after NoticeAgain; another (a text changed), at once
+	still := false
+	if !counted && a.Notice != nil {
+		announced, caption, text, show := a.Notice()
+		still = show && announced == n.announced && caption == n.caption && text == n.text
+	}
+	a.mu.Lock() // out of the windows first: endNotices never terminates a handle closed, whose value Windows gives again
+	delete(a.notices, k)
+	if counted || still {
+		a.noticeEnded[k] = time.Now()
+	}
+	a.mu.Unlock()
+	n.in.Close()
+	windows.CloseHandle(n.proc)
+	switch {
+	case counted:
+		a.Log.Info("the statistics' notice: an employee pressed its OK", "session", k.id)
+		a.kickAfter(time.Millisecond) // the other sessions' windows ended at once
+	case still:
+		a.Log.Info("the statistics' notice: its window ended without a counted OK", "session", k.id, "exit",
+			fmt.Sprintf("%#x", code), "again in", NoticeAgain.String())
+		a.kickAfter(NoticeAgain)
+	default:
+		a.Log.Info("the statistics' notice: its window ended, its notice to show no more", "session", k.id)
+		a.kickAfter(time.Millisecond) // another in its place at once, or none
+	}
+}
+
+// start starts a helper in a session.
 func (a *Activity) start(st activity.Start) {
 	began := time.Now()
-	failed := func(err error) {
+	proc, pr, _, pid, err := a.spawn(st.ID, "activity", false)
+	if err != nil {
 		wait := a.ss.Ended(st, 0, time.Now())
 		a.Log.Warn("the activity: the helper didn't start", "session", st.ID, "err", err, "again in", wait.String())
 		a.kickAfter(wait)
-	}
-	var token windows.Token
-	if err := windows.WTSQueryUserToken(st.ID, &token); err != nil {
-		failed(fmt.Errorf("the session's token: %w", err))
 		return
+	}
+	a.mu.Lock()
+	a.procs[st.Gen] = helperProc{proc, pr}
+	a.mu.Unlock()
+	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pid,
+		"took", time.Since(began).Round(time.Millisecond))
+	a.wg.Add(1)
+	go a.read(st, pr, proc)
+}
+
+// spawn starts the agent's program (Helper) with args in a session with its token, on its desktop, its standard
+// output a pipe that only it gets; shown (the notice's), its windows shown and its standard input a pipe too, else
+// hidden with none. It gives the process, the pipes' ends the service reads and writes (in nil when hidden), and its
+// id.
+func (a *Activity) spawn(id uint32, args string, shown bool) (proc windows.Handle, out, in *os.File, pid uint32,
+	err error) {
+	var token windows.Token
+	if err := windows.WTSQueryUserToken(id, &token); err != nil {
+		return 0, nil, nil, 0, fmt.Errorf("the session's token: %w", err)
 	}
 	defer token.Close()
 	env, err := token.Environ(false)
 	if err != nil {
-		failed(fmt.Errorf("the account's environment: %w", err))
-		return
+		return 0, nil, nil, 0, fmt.Errorf("the account's environment: %w", err)
 	}
 	var block []uint16
 	for _, kv := range env {
@@ -289,58 +459,65 @@ func (a *Activity) start(st activity.Start) {
 	block = append(block, 0)
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		failed(err)
-		return
+		return 0, nil, nil, 0, err
 	}
-	wh := windows.Handle(pw.Fd())
-	if err := windows.SetHandleInformation(wh, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
+	defer pw.Close() // the child's end of it only
+	handles := []windows.Handle{windows.Handle(pw.Fd())}
+	var inR, inW *os.File
+	if shown {
+		if inR, inW, err = os.Pipe(); err != nil {
+			pr.Close()
+			return 0, nil, nil, 0, err
+		}
+		defer inR.Close()
+		handles = append(handles, windows.Handle(inR.Fd()))
+	}
+	fail := func(err error) (windows.Handle, *os.File, *os.File, uint32, error) {
 		pr.Close()
-		pw.Close()
-		failed(err)
-		return
+		if inW != nil {
+			inW.Close()
+		}
+		return 0, nil, nil, 0, err
+	}
+	for _, h := range handles {
+		if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
+			return fail(err)
+		}
 	}
 	attrs, err := windows.NewProcThreadAttributeList(1)
 	if err != nil {
-		pr.Close()
-		pw.Close()
-		failed(err)
-		return
+		return fail(err)
 	}
 	defer attrs.Delete()
-	handles := []windows.Handle{wh}
-	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), unsafe.Sizeof(handles[0])); err != nil {
-		pr.Close()
-		pw.Close()
-		failed(err)
-		return
+	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]),
+		uintptr(len(handles))*unsafe.Sizeof(handles[0])); err != nil {
+		return fail(err)
 	}
 	desktop, _ := windows.UTF16PtrFromString(`winsta0\default`)
 	si := &windows.StartupInfoEx{
 		StartupInfo: windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfoEx{})), Desktop: desktop,
-			Flags: windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW, ShowWindow: windows.SW_HIDE,
-			StdOutput: wh, StdErr: wh},
+			Flags: windows.STARTF_USESTDHANDLES, StdOutput: handles[0], StdErr: handles[0]},
 		ProcThreadAttributeList: attrs.List(),
 	}
-	cmdline, _ := windows.UTF16PtrFromString(`"` + a.Helper + `" activity`)
+	priority := uint32(windows.NORMAL_PRIORITY_CLASS)
+	if !shown {
+		si.Flags |= windows.STARTF_USESHOWWINDOW
+		si.ShowWindow = windows.SW_HIDE
+		priority = windows.BELOW_NORMAL_PRIORITY_CLASS
+	}
+	if inR != nil {
+		si.StdInput = handles[1]
+	}
+	cmdline, _ := windows.UTF16PtrFromString(`"` + a.Helper + `" ` + args)
 	cwd, _ := windows.UTF16PtrFromString(filepath.Dir(a.Helper))
 	var pi windows.ProcessInformation
-	err = windows.CreateProcessAsUser(token, nil, cmdline, nil, nil, true,
-		windows.CREATE_NO_WINDOW|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT|
-			windows.BELOW_NORMAL_PRIORITY_CLASS, &block[0], cwd, &si.StartupInfo, &pi)
-	pw.Close() // the helper's end of it only
-	if err != nil {
-		pr.Close()
-		failed(err)
-		return
+	if err := windows.CreateProcessAsUser(token, nil, cmdline, nil, nil, true,
+		windows.CREATE_NO_WINDOW|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT|priority,
+		&block[0], cwd, &si.StartupInfo, &pi); err != nil {
+		return fail(err)
 	}
 	windows.CloseHandle(pi.Thread)
-	a.mu.Lock()
-	a.procs[st.Gen] = helperProc{pi.Process, pr}
-	a.mu.Unlock()
-	a.Log.Info("the activity: a helper started", "session", st.ID, "pid", pi.ProcessId,
-		"took", time.Since(began).Round(time.Millisecond))
-	a.wg.Add(1)
-	go a.read(st, pr, pi.Process)
+	return pi.Process, pr, inW, pi.ProcessId, nil
 }
 
 // read takes a helper's lines until it ends, then tells its end; a line it may not give ends it.
