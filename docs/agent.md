@@ -467,10 +467,10 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
   purposes, so it can't plant on other computers what the agent would take as its own. That holds for the commands,
   not against a script meaning harm: a script runs as SYSTEM, the key's one user, and could use the key itself (as it
   could the computer's key); what keeps a script from the agent's own secrets is the administrators' signature on
-  each script, as for all a script does as SYSTEM (a hacked server runs none of its own). Both check the state applied as the payload's view
-  is checked (`wmanager-agent verify`): `seal` seals only to computers it lists, each once, whose sealing key the server
-  passes on and checks (the rest unsealed, with why: exit code 3); `open` opens only what a computer it lists sealed
-  to this one, for that name and job (exit code 1 otherwise). Neither makes the key: `open` opens the one the service
+  each script, as for all a script does as SYSTEM (a hacked server runs none of its own). Both check the state
+  applied as the payload's view is checked (`wmanager-agent verify`): `seal` seals only to computers it lists, each
+  once, whose sealing key the server passes on and checks (the rest unsealed, with why: exit code 3); `open` opens
+  only what a computer it lists sealed to this one, for that name and job (exit code 1 otherwise). Neither makes the key: `open` opens the one the service
   made (`winagent.OpenSealKey`, "no sealing key yet" before it), and refuses one not wmanager's, left for the service
   to replace. How a blob goes from one computer to the other is the script's (a share, a file of a run); it is signed,
   and opens only where it was sealed to. What a script must take care of:
@@ -480,8 +480,11 @@ and its checks (45a-2); the key given to the server and passed on (45a-3); the `
     can give an older one of the same name and job again. A job label of its own for each value (its version, its
     date) keeps an old value from opening as the new one.
   - **The bytes** are taken and given as they are. Windows PowerShell's own pipe to a program turns characters
-    outside ASCII to `?` and adds a line end: run it as the payload runs `wmanager-agent verify` (a process with
-    UTF-8 pipes, `Invoke-WmAgentVerify` in `lib/Common.ps1`), or seal a secret's base64.
+    outside ASCII to `?` and adds a line end, and a process's `StandardInput` writes in the console's code page
+    (.NET Framework has no encoding of its own for it). So a script writes the secret's bytes to
+    `StandardInput.BaseStream` (`[Text.UTF8Encoding]::new($false).GetBytes(...)`, then `Close()`), or seals its
+    base64; and reads what `open` gives with `StandardOutputEncoding` set to UTF-8, as `Invoke-WmAgentVerify`
+    (`lib/Common.ps1`) reads `wmanager-agent verify`'s.
   - **Many computers:** a Windows command line holds about 32,000 characters, so about 490 ids; more in more runs.
 - **Sealing** (`seal.Seal`): a random AES-256 key seals the secret with AES-GCM (a random 12-byte nonce), the
   ciphertext bound to who sealed it, to whom, for what purpose and job; the AES key is wrapped by the receiver's
