@@ -197,20 +197,50 @@ type Checker struct {
 	Log   *slog.Logger
 
 	mu sync.Mutex
+
+	logMu     sync.Mutex
+	logMinute int64
+	logCount  map[string]int
+}
+
+// askerLogs is how many asks of one asker not SYSTEM are logged a minute: any program of a signed-in account can ask
+// at will, and the log is kept to a size (the review of 45b-1); every ask of SYSTEM's, a sign-in's, is logged.
+const askerLogs = 20
+
+// logged tells whether an ask of a's is logged, the first past the minute's bound telling so.
+func (c *Checker) logged(a Asker) bool {
+	if a.System() {
+		return true
+	}
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	if m := c.Now().Unix() / 60; m != c.logMinute || c.logCount == nil {
+		c.logMinute, c.logCount = m, map[string]int{}
+	}
+	c.logCount[a.SID]++
+	n := c.logCount[a.SID]
+	if n == askerLogs+1 {
+		c.Log.Warn("second factor: more asks of this asker not logged this minute", "asker", a.SID)
+	}
+	return n <= askerLogs
 }
 
 // Check answers a request the asker sent, fail closed: an error anywhere refuses.
 func (c *Checker) Check(a Asker, line []byte) Reply {
 	r, err := ParseRequest(line)
 	if err != nil {
-		c.Log.Warn("second factor: a request refused", "asker", a.SID, "err", err)
+		if c.logged(a) {
+			c.Log.Warn("second factor: a request refused", "asker", a.SID, "err", err)
+		}
 		return c.no(WhyRequest)
 	}
 	rep, account := c.check(a, r)
 	attrs := []any{"asker", a.SID, "scenario", r.Scenario, "account", account, "why", rep.Why}
-	if rep.OK {
+	switch {
+	case !c.logged(a):
+	case rep.OK:
 		c.Log.Info("second factor: passed", attrs...)
-	} else {
+	default:
 		c.Log.Warn("second factor: refused", attrs...)
 	}
 	return rep

@@ -48,6 +48,8 @@ var (
 	errSecondFactorRequestTooLong   = errors.New("second factor: a request longer than a line")
 	errSecondFactorImpersonationBad = errors.New("second factor: the asker's token not left")
 	errSecondFactorNotSystem        = errors.New("second factor: the sign-in's pipe asked by an account not SYSTEM")
+	errSecondFactorLeft             = errors.New("second factor: the asker left before a line")
+	errSecondFactorNoLine           = errors.New("second factor: no line within its time")
 )
 
 // ServeSecondFactor serves the provider's pipes until ctx ends, each request answered by check with who asks (their
@@ -118,8 +120,16 @@ func ServeSecondFactor(ctx context.Context, check func(secondfactor.Asker, []byt
 				case errors.Is(err, errSecondFactorStopped):
 					return
 				case errors.Is(err, errSecondFactorImpersonationBad):
-					log.Error("second factor: an ask not answered", "err", err)
-				case err != nil && !errors.Is(err, windows.ERROR_NO_DATA):
+					// This thread still the asker's: the goroutine ends locked to it, so Go ends the thread, and
+					// the instance is closed (the others keep the name)
+					log.Error("second factor: an ask not answered, its instance ended", "err", err)
+					return
+				case errors.Is(err, windows.ERROR_NO_DATA), errors.Is(err, errSecondFactorLeft),
+					errors.Is(err, errSecondFactorNoLine):
+					// An asker that left or said nothing: any program of a signed-in account can do it at will,
+					// so not a warning each time
+					log.Debug("second factor: an ask ended before its line", "err", err)
+				case err != nil:
 					log.Warn("second factor: an ask not answered", "err", err)
 					time.Sleep(50 * time.Millisecond) // no loop at full speed on an error that stays
 				}
@@ -147,11 +157,14 @@ func serveSecondFactor(h, stop windows.Handle, system bool, check func(secondfac
 		n, err := pipeIO(h, stop, lineBy, func(o *windows.Overlapped) error {
 			return windows.ReadFile(h, buf, nil, o)
 		})
+		if errors.Is(err, errSecondFactorAskTookTooLong) {
+			return errSecondFactorNoLine
+		}
 		if err != nil {
 			return err
 		}
 		if n == 0 {
-			return errors.New("second factor: the asker left before a line")
+			return errSecondFactorLeft
 		}
 		line = append(line, buf[:n]...)
 	}
@@ -263,7 +276,7 @@ func pipeAsker(h windows.Handle) (secondfactor.Asker, error) {
 	var tok windows.Token
 	terr := windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_QUERY, true, &tok)
 	if err := windows.RevertToSelf(); err != nil {
-		// The thread left as the asker: not given back to Go (the goroutine ends locked, its thread with it)
+		// The thread left as the asker: not given back to Go (its goroutine ends, locked to it, and Go ends the thread)
 		if terr == nil {
 			tok.Close()
 		}

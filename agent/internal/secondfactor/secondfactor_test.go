@@ -1,12 +1,14 @@
 package secondfactor
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -205,6 +207,57 @@ func TestStepsBounded(t *testing.T) {
 	}
 	if err := s.Take("emp1", 2); err == nil {
 		t.Error("not a SID, kept")
+	}
+}
+
+// countHandler counts the log's lines by message.
+type countHandler struct {
+	mu *sync.Mutex
+	n  map[string]int
+}
+
+func (h countHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h countHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.n[r.Message]++
+	return nil
+}
+func (h countHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h countHandler) WithGroup(string) slog.Handler      { return h }
+
+// The log: every ask of SYSTEM's, at most askerLogs a minute of another asker's, the first past them told.
+func TestCheckLogsBounded(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	h := countHandler{&sync.Mutex{}, map[string]int{}}
+	c := &Checker{
+		Resolve: func(user, domain string) (Account, error) { return Account{"S-1-5-21-1-2-3-1003", true}, nil },
+		Covered: func(string) (bool, error) { return false, nil },
+		Factor:  func(string) (Factor, error) { return Factor{}, errors.New("not covered") },
+		Words:   func(key string) string { return key },
+		Now:     func() time.Time { return now },
+		Log:     slog.New(h),
+	}
+	prog, system := Asker{"S-1-5-21-1-2-3-1003"}, Asker{systemSID}
+	for range 30 {
+		c.Check(prog, []byte("1\tcredui\tother\t.\t\n"))
+		c.Check(prog, []byte("nonsense\n"))
+		c.Check(system, []byte("1\tlogon\tother\t.\t\n"))
+	}
+	if got := h.n["second factor: passed"] + h.n["second factor: a request refused"]; got != askerLogs {
+		t.Errorf("a program's asks logged %d times, not %d", got, askerLogs)
+	}
+	if h.n["second factor: more asks of this asker not logged this minute"] != 1 {
+		t.Errorf("the bound told %d times", h.n["second factor: more asks of this asker not logged this minute"])
+	}
+	if h.n["second factor: refused"] != 30 {
+		t.Errorf("SYSTEM's asks logged %d times, not 30", h.n["second factor: refused"])
+	}
+	before := h.n["second factor: passed"]
+	now = now.Add(time.Minute)
+	c.Check(prog, []byte("1\tcredui\tother\t.\t\n"))
+	if h.n["second factor: passed"] != before+1 {
+		t.Error("the next minute's ask not logged")
 	}
 }
 
